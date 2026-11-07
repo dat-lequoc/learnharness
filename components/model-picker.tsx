@@ -259,9 +259,7 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 		// never re-enter through this door. (The DERIVED display level never
 		// rides — it belongs to the OLD model; the fresh pick's level comes
 		// from the fresh model's own ladder.)
-		const nextLevel =
-				? "high"
-				: populateLevel(storedLevel, m.supportedLevels);
+		const nextLevel = m.supportedLevels.includes("high") ? "high" : populateLevel(storedLevel, m.supportedLevels);
 		apply(m.provider, m.id, nextLevel);
 	};
 
@@ -330,7 +328,6 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 			</Hint>
 			<AntigravityQuotaPill provider={effectiveProvider} modelId={effectiveId} />
 
-			{/* The shared dropdown body (extracted 2026-09-20): the agent
 			    settings' slot selects and the setup dialog use the exact same
 			    one. */}
 			{open === "model" && (
