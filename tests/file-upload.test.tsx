@@ -81,17 +81,6 @@ describe("file upload to /tmp", () => {
 				onSend={() => {}}
 				onStop={() => {}}
 				canSend={false}
-				initialAttachments={[
-					{
-						id: "att_1",
-						name: "homework.pdf",
-						path: "/tmp/homework.pdf",
-						size: 1024,
-						type: "application/pdf",
-					},
-				]}
-			/>,
-		);
 		assert.ok(html.includes('data-testid="attach-file-button"'), "attach button rendered");
 		assert.ok(html.includes('data-testid="attachment-chips"'), "chips container rendered");
 		assert.ok(html.includes("/tmp/homework.pdf"), "shows /tmp path on chip");
