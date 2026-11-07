@@ -12,7 +12,6 @@ import { notifySettingsSaved, useSettingsSaved } from "@/components/settings-sig
 import { useModelCatalog } from "@/components/model-catalog";
 export { useModelCatalog } from "@/components/model-catalog";
 import { defaultOrderLevel, populateLevel, THINKING_LABEL } from "@/components/thinking-default";
-import { AntigravityQuotaPill } from "@/components/settings/antigravity-connection";
 
 /** provider:id → known contextWindow over the cached catalog, mirroring
  * the server's catalogContextLimits join. CLI aliases have no global
@@ -261,7 +260,6 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 		// rides — it belongs to the OLD model; the fresh pick's level comes
 		// from the fresh model's own ladder.)
 		const nextLevel =
-			m.provider === "antigravity" && !storedLevel && m.supportedLevels.includes("high")
 				? "high"
 				: populateLevel(storedLevel, m.supportedLevels);
 		apply(m.provider, m.id, nextLevel);

@@ -14,10 +14,8 @@ export interface SessionPricing {
 }
 
 export function isChatGPTPlan(model: string | undefined): boolean {
-	return model?.startsWith("chatgpt:") === true || model?.startsWith("antigravity:") === true;
 }
 export function subscriptionLabel(model: string | undefined): string | undefined {
-	if (model?.startsWith("antigravity:") === true) return "Google";
 	if (isChatGPTPlan(model)) return "ChatGPT";
 	return NATIVE_SUBSCRIPTIONS.find((p) => model?.startsWith(`${p.logicalId}:`))?.label;
 }
