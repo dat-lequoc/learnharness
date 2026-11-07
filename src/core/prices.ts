@@ -13,8 +13,7 @@ export interface SessionPricing {
 	turnCosts: Record<string, number | null>;
 }
 
-export function isChatGPTPlan(model: string | undefined): boolean {
-}
+export function isChatGPTPlan(model: string | undefined): boolean { return false; }
 export function subscriptionLabel(model: string | undefined): string | undefined {
 	if (isChatGPTPlan(model)) return "ChatGPT";
 	return NATIVE_SUBSCRIPTIONS.find((p) => model?.startsWith(`${p.logicalId}:`))?.label;
