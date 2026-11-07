@@ -23,12 +23,9 @@ import { readTool } from "./tools/read.ts";
 import { lsTool } from "./tools/ls.ts";
 import { findTool } from "./tools/find.ts";
 import { grepTool } from "./tools/grep.ts";
-<<<<<<< HEAD
 import { createExecTools } from "./tools/exec-tools.ts";
 import type { AccessMode } from "../core/access-mode.ts";
-=======
 import { createShowImageTool } from "./tools/show-image.ts";
->>>>>>> upstream/main
 import { healToolRecord } from "./tools/heal.ts";
 import type { GraphStore } from "../core/ports.ts";
 
@@ -49,7 +46,7 @@ export type { ProbeDoneContext } from "./tools/probe.ts";
  *   throws ToolInputError, which pi's loop converts to an error tool
  *   result the model retries on), then returns the synthetic
  *   "question posed" placeholder (questionResult: terminate: true — the
- *   turn ends; the call streams to the browser in `input-available`
+ *   turn ends; the call streams to the browser in 
  *   state; the learner answers in the dock; the client grades and sends
  *   the verdict with addToolOutput). Input schemas live in
  *   core/question-core. Question tools opt into SEQUENTIAL execution so
@@ -63,7 +60,7 @@ export type { ProbeDoneContext } from "./tools/probe.ts";
  */
 
 /** GLM wobble guard (owner-approved, 2026-09-26): models sometimes emit
- *  `options` as a JSON-encoded string instead of an array; pi runs this
+ *   as a JSON-encoded string instead of an array; pi runs this
  *  BEFORE schema validation, so a double-encoded call lands instead of
  *  bouncing back as a validation error + wasted retry turn. NOTE: pi
  *  persists the tool call with its RAW arguments — the client coerces
@@ -131,18 +128,18 @@ export const askUserQuestionTool: AgentTool<typeof askInputSchema> = {
  *  JSON.stringify renders the wire text, so the escaping the model sees
  *  is by construction the correct one. Exported for the description pins. */
 export const quizExampleBody = {
-	question: "A signal is $y=\\sin(2x)$ and $\\frac{dx}{dt}=3$. What is $\\frac{dy}{dt}$?",
+	question: "A signal is =\sin(2x)$ and $\frac{dx}{dt}=3$. What is $\frac{dy}{dt}127",
 	options: [
-		{ label: "$6\\cos(2x)$", value: "a" },
-		{ label: "$2\\cos(2x)$", value: "b" },
-		{ label: "$3\\cos(2x)$", value: "c" },
+		{ label: "\cos(2x)$", value: "a" },
+		{ label: "\cos(2x)$", value: "b" },
+		{ label: "\cos(2x)$", value: "c" },
 	],
 	explanation:
-		"The phase changes twice as fast as $x$; multiply by the sine's slope:\n$$\n\\frac{dy}{dt}=\\cos(2x)\\cdot2\\cdot3=6\\cos(2x)\n$$",
+		"The phase changes twice as fast as $; multiply by the sine's slope:\n2344075\n\frac{dy}{dt}=\cos(2x)\cdot2\cdot3=6\cos(2x)\n2344075",
 	correctAnswer: "a",
 };
 
-/** The quiz mechanics every variant shares; `delta` appends the variant's
+/** The quiz mechanics every variant shares;  appends the variant's
  *  own fields (its NAME among them — the probe-phase tools self-reference
  *  as probe/recall, owner 2026-10-09). All mechanics, zero doctrine — plus
  *  the one sanctioned example (above). */
@@ -158,10 +155,10 @@ function quizDescription(delta: { name: "quiz" | "probe"; nodeId: boolean; types
 		"field lets the learner attach his reasoning to ANY answer; it reaches you only when non-empty. " +
 		"No free-text answers — for non-graded questions use ask_user_question instead. " +
 		(delta.types
-			? "Every call declares `type` — the question's role in the teaching cycle; the field's own description says when each kind fires. "
+			? "Every call declares  — the question's role in the teaching cycle; the field's own description says when each kind fires. "
 			: "") +
 		(delta.nodeId
-			? "Set `nodeId` (required) to the plan node this question is about — validated at call time against the session's plan map. For off-map checks use ask_user_question. "
+			? "Set  (required) to the plan node this question is about — validated at call time against the session's plan map. For off-map checks use ask_user_question. "
 			: "") +
 		"ONE question per turn: call a single " +
 		delta.name +
@@ -172,9 +169,7 @@ function quizDescription(delta: { name: "quiz" | "probe"; nodeId: boolean; types
 	const example = delta.nodeId ? { type: "check" as const, nodeId: "chain-rule", ...quizExampleBody } : quizExampleBody;
 	return (
 		base +
-		"\nExample arguments — copy the escaping exactly: inside JSON strings a LaTeX backslash is \\\\ and a newline is \\n.\n```json\n" +
-		JSON.stringify(example, null, 2) +
-		"\n```" +
+		"\nExample arguments — copy the escaping exactly: inside JSON strings a LaTeX backslash is \\ and a newline is \n.\n" +
 		(delta.nodeId ? " The example's nodeId is illustrative — copy an exact id from this session's plan_init." : "")
 	);
 }
@@ -182,7 +177,7 @@ function quizDescription(delta: { name: "quiz" | "probe"; nodeId: boolean; types
 /** The explain mechanics (free-recall quizzing): the commitment rule is
  *  the GRADING CONTRACT — mechanics, not doctrine. The softer doctrine
  *  (near-miss reading, genuine gaps) lives in the shared prompt chunk.
- *  `name`: the teach tool self-references as explain, the probe variant
+ *  : the teach tool self-references as explain, the probe variant
  *  as recall (owner 2026-10-09). */
 function explainDescription(name: "explain" | "recall", nodeId: boolean): string {
 	return (
@@ -194,20 +189,20 @@ function explainDescription(name: "explain" | "recall", nodeId: boolean): string
 		"sees the question. When his answer returns, grade it strictly against the commitment — never revise it " +
 		"after seeing his words. He sees the committed answer on submit. " +
 		(nodeId
-			? "Set `nodeId` (required) to the plan node this question is about — validated at call time against the session's plan map. "
+			? "Set  (required) to the plan node this question is about — validated at call time against the session's plan map. "
 			: "") +
 		"ONE question per turn: call a single " + name + ", then end your turn — his answer determines the next."
 	);
 }
 
-/** The prober's multiple-choice quizzing tool — named `probe`, not
- *  `quiz` (owner, 2026-10-09): the probe and teach schemas differ
- *  (neither `type` nor `nodeId` exists while probing), and a shared name
+/** The prober's multiple-choice quizzing tool — named , not
+ *   (owner, 2026-10-09): the probe and teach schemas differ
+ *  (neither  nor  exists while probing), and a shared name
  *  invited the model to carry its probe-phase call shape into teaching
- *  — the first teach quiz after plan_init dropped `nodeId` on exactly
+ *  — the first teach quiz after plan_init dropped  on exactly
  *  that habit (the tools_fails_2 incident). Distinct names make the
  *  phase boundary visible in the transcript itself: history written by
- *  `probe` never lies about what `quiz` requires. */
+ *   never lies about what  requires. */
 export const probeQuizTool: AgentTool<typeof probeQuizInputSchema> = {
 	name: "probe",
 	label: "probe",
@@ -246,11 +241,11 @@ export function teachExplainToolFor(
 
 /** The prober's free-recall variant (no nodeId — same pattern as the
  *  probe quiz). */
-/** The prober's free-recall variant — named `recall`, not `explain`
- *  (owner, 2026-10-09), for the same phase-boundary reason as `probe`:
- *  the teach explain adds `type` and `nodeId`; a shared name carried the
+/** The prober's free-recall variant — named , not 
+ *  (owner, 2026-10-09), for the same phase-boundary reason as :
+ *  the teach explain adds  and ; a shared name carried the
  *  probe call shape into teaching. Old probe-phase records keep the
- *  `explain` name and parse identically (the display seam accepts
+ *   name and parse identically (the display seam accepts
  *  both). */
 export const probeExplainTool: AgentTool<typeof explainInputBase> = {
 	name: "recall",
@@ -288,7 +283,7 @@ export interface ProberToolContext extends ProbeDoneContext {
 
 /** The prober's tool set: probe quiz (no nodeId) + ask + the learner-fs
  *  set + probe_done + the two phase-omnipresent job dispatch tools +
- *  (wave 7, gated) the graph-map reader. `enabled` is the resolved
+ *  (wave 7, gated) the graph-map reader.  is the resolved
  *  settings seam (core/pending.ts): any tool explicitly false is dropped
  *  from the registry. probe_done stays always-on regardless — it is how
  *  the phase ENDS; a prober that can never conclude is a lockout. */
