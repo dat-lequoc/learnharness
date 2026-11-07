@@ -94,7 +94,7 @@ export interface ResearcherRunOptions {
 export async function runResearcherAgent(prompt: string, opts: ResearcherRunOptions = {}): Promise<string> {
 	const tools = Object.values(createWebTools(opts.search ?? (() => null)));
 	if (opts.pdfDir) tools.push(...Object.values(createPdfReadTools(opts.pdfDir)));
-	const { text } = await runSubagent(tools, {
+	const initial = await runSubagent(tools, {
 		role: "researcher",
 		prompt,
 		engine: opts.engine,
@@ -105,7 +105,34 @@ export async function runResearcherAgent(prompt: string, opts: ResearcherRunOpti
 		onToolStart: opts.onToolStart,
 		chatId: opts.chatId,
 	});
-	return text;
+	if (initial.text.trim()) return initial.text;
+
+	// If the model spent all 12 turns calling tools and ended on a toolResult
+	// without writing its final brief, run one tool-less synthesis turn over
+	// the gathered evidence so the research work is never lost.
+	if (initial.newMessages.length > 0 && !opts.abortSignal?.aborted) {
+		const synthesis = await runSubagent([], {
+			role: "researcher",
+			messages: [
+				{ role: "user", content: prompt, timestamp: Date.now() },
+				...initial.newMessages,
+				{
+					role: "user",
+					content:
+						"You have reached the tool-call limit. Do not call any more tools — synthesize everything you gathered above and write your final research brief now in the required format (## Summary, ## Findings, ## Sources, ## Gaps).",
+					timestamp: Date.now(),
+				},
+			],
+			engine: opts.engine,
+			systemPrompt: INSTRUCTIONS,
+			maxTurns: 1,
+			abortSignal: opts.abortSignal,
+			onUsage: opts.onUsage,
+			chatId: opts.chatId,
+		});
+		if (synthesis.text.trim()) return synthesis.text;
+	}
+	return initial.text;
 }
 
 export type ResearcherAgent = ReturnType<typeof runResearcherAgent>;

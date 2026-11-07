@@ -375,6 +375,7 @@ export const MessageResponse = memo(
         )}
         components={mdComponents}
         plugins={streamdownPlugins}
+        remend={{ htmlTags: false }}
         {...props}
       >
         {content}

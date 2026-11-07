@@ -1,13 +1,19 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { Button } from "@/components/ui/button";
 import { joinDictation, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
 import { cn } from "@/lib/utils";
 import { repairMathForDisplay } from "@/src/core";
+import {
+	AttachFileButton,
+	AttachmentChips,
+	formatMessageWithUploads,
+	useFileAttachments,
+} from "@/components/file-upload";
 
 /**
  * The practice dock (practice sessions, owner design 2026-10-04): an
@@ -38,6 +44,7 @@ export interface PracticeDockProps {
 	/** Collapse state, owned by the DockOverlay. */
 	expanded: boolean;
 	onExpand: () => void;
+	onCollapse?: () => void;
 	/** text — POST {type:"thinking"} (one lane; the register is read from the text). */
 	onSubmit: (text: string) => void;
 	/** Escape in the thinking field stops dictation (threaded from the page). */
@@ -49,12 +56,13 @@ export interface PracticeDockProps {
 	compactionRunning?: boolean;
 }
 
-export function PracticeDock({ problemCallId, input, expanded, onExpand, onSubmit, onEscape, compactionRunning = false }: PracticeDockProps) {
+export function PracticeDock({ problemCallId, input, expanded, onExpand, onCollapse, onSubmit, onEscape, compactionRunning = false }: PracticeDockProps) {
 	const [thinking, setThinking] = useState("");
 	// Ref MIRRORS the field ("nothing gets lost", the question-dock
 	// discipline): a submit resuming after `await finishDictation()` reads
 	// the tail, never a stale closure.
 	const thinkingRef = useRef("");
+	const attachments = useFileAttachments();
 
 	useDictationTarget(
 		useCallback(
@@ -69,11 +77,12 @@ export function PracticeDock({ problemCallId, input, expanded, onExpand, onSubmi
 	);
 
 	const submit = () => {
-		if (compactionRunning) return;
-		const text = thinkingRef.current.trim();
+		if (compactionRunning || attachments.uploading) return;
+		const text = formatMessageWithUploads(thinkingRef.current, attachments.filesRef.current).trim();
 		if (text.length === 0) return;
 		thinkingRef.current = "";
 		setThinking("");
+		attachments.clearFiles();
 		onSubmit(text);
 	};
 
@@ -101,13 +110,27 @@ export function PracticeDock({ problemCallId, input, expanded, onExpand, onSubmi
 
 	/* ── the expanded form ── */
 	return (
-		<div data-testid="practice-dock" data-problem={problemCallId}>
+		<div data-testid="practice-dock" data-problem={problemCallId} className="flex max-h-[var(--dock-max-h,75dvh)] flex-col">
 			{/* The agent's half: the 'Problem' eyebrow (mirroring the quiz
 			    cards' label row — owner round, 2026-10-05) + the statement,
 			    markdown + LaTeX rendered, capped by the measured column
 			    (--dock-max-h; the old fixed 40vh cut long problems short). */}
-			<div className="max-h-[var(--dock-max-h,40vh)] overflow-y-auto px-4 pt-3 pb-2">
-				<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Problem</div>
+			<div className="max-h-[var(--dock-max-h,40vh)] min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-3 pb-2">
+				<div className="mb-1 flex items-center justify-between gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+					<span>Problem</span>
+					{onCollapse && (
+						<button
+							type="button"
+							onClick={onCollapse}
+							aria-label="Minimize problem"
+							data-testid="practice-dock-collapse"
+							className="-mr-1 flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-normal normal-case tracking-normal text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+						>
+							<span>Hide</span>
+							<ChevronDownIcon className="size-3.5" />
+						</button>
+					)}
+				</div>
 				<div className="lh-prose text-[15px]">
 					<MessageResponse>{typeof input.statement === "string" ? repairMathForDisplay(input.statement) : input.statement}</MessageResponse>
 				</div>
@@ -117,17 +140,28 @@ export function PracticeDock({ problemCallId, input, expanded, onExpand, onSubmi
 			    Shift+Enter makes a newline — less to decide about. */}
 			<div
 				data-testid="practice-thinking-field"
-				className="m-1.5 rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
+				onDragOver={attachments.handleDragOver}
+				onDrop={attachments.handleDrop}
+				className="m-1.5 shrink-0 rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
 			>
 				<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
 					YOUR THINKING
 				</div>
+				<AttachmentChips
+					files={attachments.files}
+					uploading={attachments.uploading}
+					draggingOver={attachments.draggingOver}
+					error={attachments.error}
+					onRemove={attachments.removeFile}
+					onDismissError={() => attachments.setError(null)}
+				/>
 				<textarea
 					value={thinking}
 					onChange={(e) => {
 						thinkingRef.current = e.target.value;
 						setThinking(e.target.value);
 					}}
+					onPaste={attachments.handlePaste}
 					onKeyDown={(e) => {
 						// Esc ends dictation — stopPropagation claims it (the
 						// keyboard machine) so the window chain doesn't also fire.
@@ -155,13 +189,20 @@ export function PracticeDock({ problemCallId, input, expanded, onExpand, onSubmi
 				    one p-1 row. Corner radii concentric: shell 16 − m-1.5 (6) =
 				    field 10 − p-1 (4) = button 6. */}
 				<div className="flex items-center justify-between gap-2 p-1">
-					<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
-						{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
-					</span>
+					<div className="flex items-center gap-1.5 pl-1">
+						<AttachFileButton
+							size="sm"
+							uploading={attachments.uploading}
+							onPickFiles={(fl) => void attachments.addFiles(fl)}
+						/>
+						<span aria-hidden className="text-xs text-muted-foreground">
+							{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
+						</span>
+					</div>
 					<Button
 						type="button"
 						data-testid="practice-send"
-						disabled={thinking.trim().length === 0 || compactionRunning}
+						disabled={(thinking.trim().length === 0 && attachments.files.length === 0) || compactionRunning || attachments.uploading}
 						onClick={() => submit()}
 						className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"
 					>

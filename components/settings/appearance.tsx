@@ -110,12 +110,15 @@ export function staleVarNames(
 interface AppearanceContextValue {
 	/** Resolved appearance; factory until the record arrives. */
 	appearance: ReturnType<typeof resolveAppearance>;
+	/** The active visual theme ("dark" | "light") after resolving "system". */
+	effectiveTheme: "dark" | "light";
 	/** Called by the settings page after a successful section PUT. */
 	onAppearanceChange: (delta: AppearanceSettings | undefined) => void;
 }
 
 const AppearanceContext = createContext<AppearanceContextValue>({
 	appearance: resolveAppearance(undefined),
+	effectiveTheme: "dark",
 	onAppearanceChange: () => {},
 });
 
@@ -125,10 +128,39 @@ export function useAppearance() {
 
 export function AppearanceProvider({ children }: { children: React.ReactNode }) {
 	const [delta, setDelta] = useState<AppearanceSettings | undefined>(undefined);
+	const [systemLight, setSystemLight] = useState(false);
 	const appliedRef = useRef<string>("");
 
+	useEffect(() => {
+		if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+		const mq = window.matchMedia("(prefers-color-scheme: light)");
+		setSystemLight(mq.matches);
+		const onChange = (e: MediaQueryListEvent) => setSystemLight(e.matches);
+		mq.addEventListener("change", onChange);
+		return () => mq.removeEventListener("change", onChange);
+	}, []);
+
+	const resolved = useMemo(() => resolveAppearance(delta), [delta]);
+	const effectiveTheme: "dark" | "light" =
+		resolved.mode === "system" ? (systemLight ? "light" : "dark") : resolved.mode;
+
+	useEffect(() => {
+		if (typeof document === "undefined") return;
+		const root = document.documentElement;
+		root.classList.toggle("dark", effectiveTheme === "dark");
+		root.classList.toggle("light", effectiveTheme === "light");
+		root.style.colorScheme = resolved.mode === "system" ? "light dark" : effectiveTheme;
+		try {
+			window.localStorage.setItem("lh-theme-mode", resolved.mode);
+		} catch {}
+		const metaTheme = document.querySelector('meta[name="theme-color"]');
+		if (metaTheme) {
+			metaTheme.setAttribute("content", effectiveTheme === "light" ? "#f8f7f4" : "#141414");
+		}
+	}, [effectiveTheme, resolved.mode]);
+
 	// The vars apply on every change — stringified as the change signal.
-	const vars = useMemo(() => appearanceVars(resolveAppearance(delta)), [delta]);
+	const vars = useMemo(() => appearanceVars(resolved), [resolved]);
 	const key = useMemo(() => JSON.stringify(vars), [vars]);
 	// REMOVAL is half the job (owner repro, fix wave): a later write that
 	// OMITS a var (empty field = factory, serif toggle back on) must clear
@@ -178,8 +210,8 @@ export function AppearanceProvider({ children }: { children: React.ReactNode }) 
 	}, []);
 
 	const value = useMemo(
-		() => ({ appearance: resolveAppearance(delta), onAppearanceChange }),
-		[delta, onAppearanceChange],
+		() => ({ appearance: resolved, effectiveTheme, onAppearanceChange }),
+		[resolved, effectiveTheme, onAppearanceChange],
 	);
 	return <AppearanceContext.Provider value={value}>{children}</AppearanceContext.Provider>;
 }

@@ -91,6 +91,7 @@ const CHROME_CANDIDATES = [
 	"/usr/bin/google-chrome-stable",
 	"/usr/bin/chromium",
 	"/usr/bin/chromium-browser",
+	path.join(os.homedir(), ".cache", "ms-playwright", "chrome-headless-wrapper.sh"),
 ];
 
 export function resolveChromeExecutablePath(): string | null {

@@ -13,6 +13,7 @@ import { ChatGPTRequestCycle, type ChatGPTDispatchLifecycle } from "../agent/cha
 import { reconstructRequestCause } from "../core/native-messages.ts";
 import { createJobRunner } from "../agent/subagents/runner.ts";
 import { createExtractionPipeline } from "../agent/subagents/extraction.ts";
+import { readAccessMode } from "../agent/tools/exec-tools.ts";
 import type { ModelRole } from "../../config.ts";
 import {
 	deliverJobResult,
@@ -415,6 +416,7 @@ export async function handleChatInput(
 							searchAvailable,
 						},
 						...(graphToolsEnabled(effective) ? { graph: { chatStore: stores.chatStore, graphStore: stores.graphStore } } : {}),
+						accessMode: readAccessMode(),
 					},
 					agentOpts,
 				)
@@ -428,6 +430,7 @@ export async function handleChatInput(
 						// The registry drop's signal (2026-09-20): no live engine
 						// = no research tool in the teacher's registry.
 						searchAvailable,
+						accessMode: readAccessMode(),
 					},
 					agentOpts,
 				)
@@ -446,6 +449,7 @@ export async function handleChatInput(
 						// knowledge graph through tools when the gate opens —
 						// graph master switch AND the agent.graphTools toggle.
 						...(graphToolsEnabled(effective) ? { graphStore: stores.graphStore } : {}),
+						accessMode: readAccessMode(),
 					},
 					agentOpts,
 				);

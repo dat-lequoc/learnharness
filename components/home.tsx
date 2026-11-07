@@ -9,6 +9,12 @@ import { SetupDialog } from "@/components/setup-dialog";
 import { ComposerActions, NodePickerControl } from "@/components/composer-actions";
 import { useStrongKeyless, useZeroKeys, ZeroKeysPill } from "@/components/setup-cta";
 import { DictationBar, joinDictation, useDictation } from "@/components/dictation";
+import {
+	AttachFileButton,
+	AttachmentChips,
+	formatMessageWithUploads,
+	useFileAttachments,
+} from "@/components/file-upload";
 import { useFieldCycle } from "@/components/field-cycle";
 import { SidebarToggle } from "@/components/sidebar";
 import { StatsBar } from "@/components/stats-bar";
@@ -97,6 +103,7 @@ export function Home({
 	const [chainSelectOpen, setChainSelectOpen] = useState(false);
 	// The chain table is CONTROLLED off this id set (the lifted pick).
 	const pickedIds = useMemo(() => new Set(practiceProps.map((p) => p.id)), [practiceProps]);
+	const attachments = useFileAttachments();
 
 	/* FINISH DICTATION FIRST (owner, 2026-10-01): Enter may arrive while a
 	 * run is live with the topic still deferred in the run's buffer — stop
@@ -111,8 +118,9 @@ export function Home({
 		void dictation.finish().then(() => begin());
 	};
 	const begin = async () => {
-		const t = topicRef.current.trim();
-		if (!t || busy) return;
+		const pendingFiles = attachments.filesRef.current;
+		const t = formatMessageWithUploads(topicRef.current, pendingFiles).trim();
+		if (!t || busy || attachments.uploading) return;
 		// Unconfigured: the send INTERCEPTS into the setup flow (the draft
 		// stays in the textarea; the learner sends it after Save).
 		if (!configured) {
@@ -131,6 +139,7 @@ export function Home({
 			return;
 		}
 		setBusy(true);
+		attachments.clearFiles();
 		try {
 			// The map context (owner, 2026-10-04): picks in EITHER mode ride
 			// the CREATION as graphContext — the server writes a
@@ -242,49 +251,66 @@ export function Home({
 						)}
 					/>
 					<form
-						className="flex items-end gap-1.5 rounded-2xl border bg-card p-1.5 shadow-lg"
-					onSubmit={(e) => {
-						e.preventDefault();
-						void start();
-					}}
-				>
-					<textarea
-						ref={topicInputRef}
-						value={topic}
-						onChange={(e) => {
-							topicRef.current = e.target.value;
-							setTopic(e.target.value);
+						className="flex flex-col rounded-2xl border bg-card shadow-lg"
+						onDragOver={attachments.handleDragOver}
+						onDrop={attachments.handleDrop}
+						onSubmit={(e) => {
+							e.preventDefault();
+							void start();
 						}}
-						onKeyDown={(e) => {
-							// Esc ends dictation (the dictate decisions: click-again or
-							// Esc) — stopPropagation claims it (keyboard wave A) so
-							// the window chain doesn't also abort a turn.
-							if (e.key === "Escape" && dictation.active) {
-								e.preventDefault();
-								e.stopPropagation();
-								dictation.cancel();
-								return;
-							}
-							if (e.key === "Enter" && !e.shiftKey) {
-								e.preventDefault();
-								void start();
-							}
-						}}
-						placeholder={mode === "practice" ? "What do you want to practice?" : "What do you want to learn?"}
-						autoFocus
-						rows={1}
-						className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
-					/>
-					{/* No tooltip on the start square — the ↵ glyph is the
-					    affordance (owner, subtlety round 2026-09-25). */}
-					<button
-						type="submit"
-						aria-label="Start session"
-						disabled={(!topic.trim() && !dictation.active) || busy}
-						className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-primary text-primary-foreground transition-colors hover:opacity-90 disabled:opacity-40"
 					>
-						<CornerDownLeftIcon className="size-5" />
-					</button>
+						<AttachmentChips
+							files={attachments.files}
+							uploading={attachments.uploading}
+							draggingOver={attachments.draggingOver}
+							error={attachments.error}
+							onRemove={attachments.removeFile}
+							onDismissError={() => attachments.setError(null)}
+						/>
+						<div className="flex items-end gap-1.5 p-1.5">
+							<AttachFileButton
+								uploading={attachments.uploading}
+								onPickFiles={(fl) => void attachments.addFiles(fl)}
+							/>
+							<textarea
+								ref={topicInputRef}
+								value={topic}
+								onChange={(e) => {
+									topicRef.current = e.target.value;
+									setTopic(e.target.value);
+								}}
+								onPaste={attachments.handlePaste}
+								onKeyDown={(e) => {
+									// Esc ends dictation (the dictate decisions: click-again or
+									// Esc) — stopPropagation claims it (keyboard wave A) so
+									// the window chain doesn't also abort a turn.
+									if (e.key === "Escape" && dictation.active) {
+										e.preventDefault();
+										e.stopPropagation();
+										dictation.cancel();
+										return;
+									}
+									if (e.key === "Enter" && !e.shiftKey) {
+										e.preventDefault();
+										void start();
+									}
+								}}
+								placeholder={mode === "practice" ? "What do you want to practice?" : "What do you want to learn?"}
+								autoFocus
+								rows={1}
+								className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
+							/>
+							{/* No tooltip on the start square — the ↵ glyph is the
+							    affordance (owner, subtlety round 2026-09-25). */}
+							<button
+								type="submit"
+								aria-label="Start session"
+								disabled={(!topic.trim() && attachments.files.length === 0 && !dictation.active) || busy || attachments.uploading}
+								className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-primary text-primary-foreground transition-colors hover:opacity-90 disabled:opacity-40"
+							>
+								<CornerDownLeftIcon className="size-5" />
+							</button>
+						</div>
 					</form>
 					{/* Same as the chat view's under-composer stats bar (owner) — no
 					    session yet, so the LEFT side renders nothing (wave 7 sweep)

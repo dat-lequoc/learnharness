@@ -117,8 +117,9 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 		void window.lh?.getZoom?.().then(setZoomVar);
 
 		const stored = localStorage.getItem(STORAGE_KEY);
-		// Default: open (first run introduces the sidebar).
-		setOpen(stored === null ? true : stored === "1");
+		// Default: open on desktop, closed on narrow mobile screens (< 768px) so
+		// first load on a phone doesn't cover the main view.
+		setOpen(stored === null ? window.innerWidth >= 768 : stored === "1");
 		setMounted(true);
 		return () => off?.();
 	}, []);
@@ -633,9 +634,26 @@ function SessionsSidebar() {
 		// freshness (S6) — no interval, nothing standing.
 	}, [open, pathname, refresh]);
 
+	const closeOnMobile = useCallback(() => {
+		if (typeof window !== "undefined" && window.innerWidth < 768 && open) {
+			toggle();
+		}
+	}, [open, toggle]);
+
 	return (
+		<>
+			{open && (
+				<div
+					aria-hidden="true"
+					onClick={toggle}
+					className="fixed inset-0 z-40 bg-background/60 md:hidden"
+				/>
+			)}
 		<aside
-			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200", open ? "w-72" : "w-0")}
+			className={cn(
+				"sidebar-motion shrink-0 overflow-hidden duration-200 max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:shadow-2xl",
+				open ? "w-72" : "w-0",
+			)}
 			aria-hidden={!open}
 		>
 			<div className="flex h-full w-72 flex-col border-r bg-background">
@@ -661,6 +679,7 @@ function SessionsSidebar() {
 					>
 						<Link
 							href="/"
+							onClick={closeOnMobile}
 							aria-label="Home"
 							className="lh-no-drag flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50"
 						>
@@ -688,7 +707,10 @@ function SessionsSidebar() {
 					<button
 						type="button"
 						data-testid="new-session"
-						onClick={() => void newSession()}
+						onClick={() => {
+							closeOnMobile();
+							void newSession();
+						}}
 						className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 					>
 						<PlusIcon className="size-3" />
@@ -698,7 +720,10 @@ function SessionsSidebar() {
 					<button
 						type="button"
 						data-testid="new-session-practice"
-						onClick={() => router.push("/chat/new?mode=practice")}
+						onClick={() => {
+							closeOnMobile();
+							router.push("/chat/new?mode=practice");
+						}}
 						className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 					>
 						<DumbbellIcon className="size-3" />
@@ -818,6 +843,7 @@ function SessionsSidebar() {
 									kbdSelected={i === kbdIndex}
 									onOpen={() => {
 										setKbdIndex(null);
+										closeOnMobile();
 										router.push(`/chat/${c.id}`);
 									}}
 									onContextMenu={(e) => openContext(e, c)}
@@ -927,6 +953,7 @@ function SessionsSidebar() {
 					onDeleted={onDeleted}
 				/>
 			</aside>
+		</>
 	);
 }
 

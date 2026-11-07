@@ -28,7 +28,7 @@
  */
 
 import { cloneElement, isValidElement, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { CheckIcon, CopyIcon, MaximizeIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, LayoutListIcon, MaximizeIcon, Table2Icon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
 	CodeBlock,
@@ -37,10 +37,11 @@ import {
 	useIsCodeFenceIncomplete,
 } from "streamdown";
 import type { ExtraProps } from "streamdown";
-import { MERMAID_FONT_SIZE, renderMermaid } from "@/components/mermaid-render";
+import { MERMAID_FONT_SIZE, renderMathInLabelText, renderMermaid } from "@/components/mermaid-render";
 import { MermaidError } from "@/components/mermaid-error";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { chartSize, useSessionMermaid } from "@/components/session-overlay";
+import { useAppearance } from "@/components/settings/appearance";
 import { Hint } from "@/components/ui/hint";
 
 // ─── The one affordance: the hover-reveal corner copy ────────────────────────
@@ -143,6 +144,7 @@ function MermaidInline({ chart }: { chart: string }) {
 	const [error, setError] = useState<string | null>(null);
 	const [attempt, setAttempt] = useState(0);
 	const overlay = useSessionMermaid();
+	const { effectiveTheme } = useAppearance();
 	const incomplete = useIsCodeFenceIncomplete();
 	// The font-parity cap (owner rule, 2026-09-19): the house CSS
 	// (`max-width: 100% !important`) overrides mermaid's own natural-size cap,
@@ -166,7 +168,7 @@ function MermaidInline({ chart }: { chart: string }) {
 		let cancelled = false;
 		setSvg(null);
 		setError(null);
-		renderMermaid(chart)
+		renderMermaid(chart, effectiveTheme)
 			.then((s) => {
 				if (!cancelled) setSvg(s);
 			})
@@ -176,7 +178,7 @@ function MermaidInline({ chart }: { chart: string }) {
 		return () => {
 			cancelled = true;
 		};
-	}, [chart, attempt, incomplete]);
+	}, [chart, attempt, incomplete, effectiveTheme]);
 
 	if (incomplete || (svg === null && error === null)) {
 		return (
@@ -194,7 +196,9 @@ function MermaidInline({ chart }: { chart: string }) {
 		<div data-testid="md-mermaid" data-streamdown="mermaid" className="group/md relative my-4">
 			<div
 				ref={holderRef}
-				className="mx-auto flex w-full justify-center"
+				onClick={overlay ? () => overlay.openMermaid(chart) : undefined}
+				title={overlay ? "Click to open full-screen zoom view" : undefined}
+				className={cn("mx-auto flex w-full justify-center overflow-x-auto", overlay && "cursor-zoom-in")}
 				style={capW === null ? undefined : { maxWidth: `${capW}px` }}
 				dangerouslySetInnerHTML={{ __html: svg ?? "" }}
 			/>
@@ -239,6 +243,14 @@ export function MarkdownCode(props: ComponentProps<"code"> & ExtraProps) {
 
 	// Inline code: no data-block (the pre handler stamps block fences only).
 	if (!("data-block" in props)) {
+		const rawInline = codeSource(children).trim();
+		if (
+			/^(?:[A-Za-z]_(?:\{[^}]+\}|[0-9]+|[A-Za-z])(?:\^(?:\{[^}]+\}|[A-Za-z0-9*+-]+))?|[A-Za-z]\^(?:\{[^}]+\}|[A-Za-z0-9*+-]+)|p_(?:theta|phi)(?:\([^)]+\))?|k\*(?:\s*=\s*[0-9]+)?)$/.test(
+				rawInline,
+			)
+		) {
+			return <span dangerouslySetInnerHTML={{ __html: renderMathInLabelText(rawInline) }} />;
+		}
 		return (
 			<code className={cn("rounded bg-muted px-1.5 py-0.5 font-mono text-sm", className)} data-streamdown="inline-code" {...rest}>
 				{children}
@@ -368,16 +380,68 @@ export function MarkdownBlockquote(props: ComponentProps<"blockquote"> & ExtraPr
 
 // ─── Tables (the Streamdown `table` override) ────────────────────────────────
 
+/** Clean text label from a <th> element (stripping duplicate .katex-mathml nodes). */
+function extractHeaderLabel(th: Element): string {
+	const clone = th.cloneNode(true) as Element;
+	for (const mathml of Array.from(clone.querySelectorAll(".katex-mathml"))) {
+		mathml.remove();
+	}
+	return (clone.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+/** Stamp `data-col-label` on each tbody <td> from its column's <th> so mobile
+ *  stacked-card CSS (`td[data-col-label]::before`) can display the column header
+ *  above each cell while keeping the cell's full KaTeX/Markdown DOM intact. */
+function syncTableColumnLabels(table: HTMLTableElement): void {
+	const headers = Array.from(table.querySelectorAll("thead th")).map(extractHeaderLabel);
+	if (headers.length === 0) return;
+	for (const row of Array.from(table.querySelectorAll("tbody tr"))) {
+		const cells = Array.from(row.querySelectorAll("td"));
+		for (let i = 0; i < cells.length; i++) {
+			const label = headers[i];
+			if (label) {
+				cells[i]!.setAttribute("data-col-label", label);
+			}
+		}
+	}
+}
+
 /** A plain PROSE table: no wrapper box, no button rows — just the table
  *  (streamdown's inner cells keep their padding/typography; the hairline
  *  rules live in globals.css on the data-streamdown attributes) inside a
  *  horizontal-scroller for wide ones, with the corner copy. The copy
- *  serializes the REAL DOM table (the library's own extractor → Markdown). */
+ *  serializes the REAL DOM table (the library's own extractor → Markdown).
+ *  On mobile (<640px), defaults to Stacked Row Cards (`data-mobile-cards="true"`)
+ *  with a corner toggle button to switch between Cards and Grid Table view. */
 export function MarkdownTable(props: ComponentProps<"table"> & ExtraProps) {
 	const { children, node, ...rest } = props;
 	const ref = useRef<HTMLTableElement>(null);
+	const [mobileCards, setMobileCards] = useState(true);
+
+	useEffect(() => {
+		const el = ref.current;
+		if (!el) return;
+		syncTableColumnLabels(el);
+		const observer = new MutationObserver(() => syncTableColumnLabels(el));
+		observer.observe(el, { childList: true, subtree: true });
+		return () => observer.disconnect();
+	}, [children]);
+
 	return (
 		<div className="group/md relative my-4" data-testid="md-table">
+			<button
+				type="button"
+				aria-label={mobileCards ? "Switch to grid table view" : "Switch to stacked card view"}
+				title={mobileCards ? "Switch to table grid" : "Switch to stacked cards"}
+				data-testid="md-table-view-toggle"
+				onClick={(e) => {
+					blurAfterPointerClick(e);
+					setMobileCards((v) => !v);
+				}}
+				className=" absolute top-1 right-8 z-10 flex size-6 items-center justify-center rounded-md text-muted-foreground/70 transition-opacity hover:bg-accent hover:text-foreground sm:hidden"
+			>
+				{mobileCards ? <Table2Icon className="size-3.5" /> : <LayoutListIcon className="size-3.5" />}
+			</button>
 			<CopyCorner
 				// Contained in the table's top-right corner (owner note, 2026-09-19:
 				// the old -top-3 lifted only half the 24px button above the 12px
@@ -397,6 +461,7 @@ export function MarkdownTable(props: ComponentProps<"table"> & ExtraProps) {
 				// 16px chat text for a consistent look).
 					className="w-full border-collapse"
 					data-streamdown="table"
+					data-mobile-cards={mobileCards ? "true" : "false"}
 					{...rest}
 				>
 					{children}

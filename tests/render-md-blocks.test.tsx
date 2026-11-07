@@ -18,6 +18,7 @@ import { ThinkingBlock, setAllUserThinkingOpen } from "@/components/thinking-blo
 import { MermaidOverlay, SessionMermaidContext, chartSize } from "../components/session-overlay.tsx";
 import { PlanPopup } from "../components/plan-block.tsx";
 import { MarkdownCode, codeSource } from "../components/md-blocks.tsx";
+import { normalizeWideSubgraphs, renderMathInLabelText, renderMathInMermaidSvg } from "../components/mermaid-render.ts";
 
 function render(md: string): string {
 	return renderToStaticMarkup(<MessageResponse mode="static">{md}</MessageResponse>);
@@ -58,6 +59,46 @@ describe("md-blocks — mermaid", () => {
 		assert.ok(!html.includes("graph TD"), "chart source is not leaked as text");
 		// No chat page mounted → no overlay context → no expand button.
 		assert.ok(!html.includes('data-testid="md-mermaid-expand"'), "expand hidden without a session context");
+	});
+
+	it("normalizeWideSubgraphs stacks disconnected top-level subgraphs vertically in TD flowcharts while leaving connected subgraphs untouched", () => {
+		const disconnected = [
+			"flowchart TD",
+			'    subgraph P2["Teacher Prefix 1: Evaluating Fatal Turn k* = 2"]',
+			'        M2_0["msg[0]: System"] --> M2_1["msg[1]: User + Global r^G"]',
+			"    end",
+			'    subgraph P8["Teacher Prefix 2: Evaluating Fatal Turn k* = 8"]',
+			'        M8_0["msg[0]: System"] --> M8_1["msg[1]: User + Global r^G"]',
+			"    end",
+		].join("\n");
+		const out = normalizeWideSubgraphs(disconnected, false);
+		assert.match(out, /direction LR/);
+		assert.match(out, /P2 ~~~ P8/);
+
+		const connected = [
+			"flowchart TD",
+			'    subgraph Forward["1. Forward"]',
+			"        In1 --> In7",
+			"    end",
+			"    In1 --> H1",
+			'    subgraph LossMask["2. Loss"]',
+			"        H1 --> Zero",
+			"    end",
+		].join("\n");
+		assert.equal(normalizeWideSubgraphs(connected, false), connected);
+	});
+
+	it("renderMathInLabelText and renderMathInMermaidSvg render formulas inside Mermaid labels as KaTeX while leaving snake_case code untouched", () => {
+		const rendered = renderMathInLabelText("msg[1]: User + Global r^G + Local r_12^L (NO r_8^L!)");
+		assert.ok(rendered.includes('class="katex"'), "renders KaTeX spans for r^G, r_12^L, r_8^L");
+		assert.ok(rendered.includes("msg[1]:"), "preserves msg[1]:");
+
+		const codeLabel = renderMathInLabelText("Check ignore_nan and allow_nan in simplejson.dumps");
+		assert.ok(!codeLabel.includes('class="katex"'), "snake_case identifiers are not treated as math");
+
+		const svg = '<svg><g><span class="nodeLabel"><p>Teacher Distribution p_phi(v) and H_{k*}</p></span></g></svg>';
+		const outSvg = renderMathInMermaidSvg(svg);
+		assert.ok(outSvg.includes('class="katex"'), "renders KaTeX inside nodeLabel spans");
 	});
 });
 

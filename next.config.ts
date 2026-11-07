@@ -1,6 +1,18 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+	basePath: "/ports/p/3480",
+	async redirects() {
+		return [
+			{
+				source: "/",
+				destination: "/ports/p/3480",
+				basePath: false,
+				permanent: false,
+			},
+		];
+	},
+	allowedDevOrigins: ["127.0.0.1", "localhost", "*.local", "10.*", "192.168.*", "172.*"],
 	// Desktop target (Electron wrapper, 2026-09-17): standalone output = a
 	// self-contained .next/standalone/server.js the Electron shell spawns
 	// on 127.0.0.1. Harmless for plain web deploys (extra build output).
