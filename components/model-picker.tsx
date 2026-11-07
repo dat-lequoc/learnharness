@@ -326,10 +326,6 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 				<span aria-hidden className="text-xs text-muted-foreground">▾</span>
 			</button>
 			</Hint>
-			<AntigravityQuotaPill provider={effectiveProvider} modelId={effectiveId} />
-
-			    settings' slot selects and the setup dialog use the exact same
-			    one. */}
 			{open === "model" && (
 				<MenuShell
 					anchorRef={containerRef}
