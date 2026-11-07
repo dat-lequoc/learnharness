@@ -1,16 +1,10 @@
 "use client";
 
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ArrowRightIcon, CornerDownLeftIcon, SquareIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Hint } from "@/components/ui/hint";
-import {
-	AttachFileButton,
-	AttachmentChips,
-	formatMessageWithUploads,
-	useFileAttachments,
-	type UploadedFile,
-} from "@/components/file-upload";
-import { BashConfirmBanner } from "@/components/access-mode-control";
+import { PathInput } from "@/components/path-input";
+import { AttachFilesButton } from "@/components/attach-files-button";
 
 /**
  * The chat composer — content row ONLY (the persistent rounded shell lives in
@@ -44,6 +38,68 @@ export function enterAction(state: {
 	return "none";
 }
 
+/**
+ * Session composer with local keystroke state. The owning Chat keeps the
+ * current draft in a ref for send/dictation, so typing doesn't rerender the
+ * transcript; revision signals explicit parent-driven draft resets.
+ */
+export function ChatSessionComposer({
+	busy,
+	value,
+	revision,
+	onChange,
+	onSend,
+	onStop,
+	sendAllowed,
+	dictationActive,
+	autoFocus,
+	inputRef,
+	onEscape,
+	placeholder,
+	nextProblem,
+	onNext,
+}: {
+	busy: boolean;
+	value: string;
+	revision: number;
+	onChange: (value: string) => void;
+	onSend: () => void;
+	onStop: () => void;
+	sendAllowed: boolean;
+	dictationActive: boolean;
+	autoFocus?: boolean;
+	inputRef?: React.RefObject<HTMLDivElement | null>;
+	onEscape?: () => void;
+	placeholder?: string;
+	nextProblem?: boolean;
+	onNext?: () => void;
+}) {
+	const [draft, setDraft] = useState(value);
+	useLayoutEffect(() => { setDraft(value); }, [revision, value]);
+	const canSend = sendAllowed && (draft.trim().length > 0 || dictationActive);
+	const applyDraft = useCallback((next: string) => {
+		setDraft(next);
+		onChange(next);
+	}, [onChange]);
+
+	return (
+		<Composer
+			busy={busy}
+			value={draft}
+			onChange={applyDraft}
+			onSend={onSend}
+			onStop={onStop}
+			canSend={canSend}
+			autoFocus={autoFocus}
+			inputRef={inputRef}
+			onEscape={onEscape}
+			placeholder={placeholder}
+			nextProblem={nextProblem}
+			onNext={onNext}
+		/>
+	);
+}
+
 export function Composer({
 	busy,
 	value,
@@ -57,7 +113,6 @@ export function Composer({
 	placeholder = "Ask, answer, or steer the lesson…",
 	nextProblem = false,
 	onNext,
-	initialAttachments,
 }: {
 	busy: boolean;
 	value: string;
@@ -68,7 +123,7 @@ export function Composer({
 	autoFocus?: boolean;
 	/** The page's handle to the textarea — the dictation-end focus (owner,
 	 *  2026-10-01): a run ending hands the cursor to the bare composer. */
-	inputRef?: React.RefObject<HTMLTextAreaElement | null>;
+	inputRef?: React.RefObject<HTMLDivElement | null>;
 	/** Escape while a dictation runs stops it (STT wave, 2026-09-17). No-op
 	 *  when absent — Esc otherwise means nothing in the composer. */
 	onEscape?: () => void;
@@ -83,98 +138,68 @@ export function Composer({
 	/** The signal's dispatcher (send({type:"next"})) — the chip and the
 	 *  empty-Enter share it. */
 	onNext?: () => void;
-	/** Optional initial attachments (for static render tests). */
-	initialAttachments?: readonly UploadedFile[];
 }) {
-	const attachments = useFileAttachments();
-	const visibleFiles = initialAttachments ?? attachments.files;
-	const effectiveCanSend = (canSend || visibleFiles.length > 0) && !attachments.uploading;
-
 	const act = () => {
-		const action = enterAction({ busy, canSend: effectiveCanSend, nextProblem });
+		const action = enterAction({ busy, canSend, nextProblem });
 		if (action === "stop") onStop();
-		else if (action === "send") {
-			const pendingFiles =
-				attachments.filesRef.current.length > 0
-					? attachments.filesRef.current
-					: (initialAttachments ?? []);
-			if (pendingFiles.length > 0) {
-				const combined = formatMessageWithUploads(value, pendingFiles);
-				attachments.clearFiles();
-				onChange(combined);
-			}
-			onSend();
-		} else if (action === "next") onNext?.();
+		else if (action === "send") onSend();
+		else if (action === "next") onNext?.();
 	};
+	const ownInputRef = useRef<HTMLDivElement>(null);
+	const editorRef = inputRef ?? ownInputRef;
 	return (
 		<form
 			data-testid="composer"
-			className="flex flex-col"
-			onDragOver={attachments.handleDragOver}
-			onDrop={attachments.handleDrop}
+			className="flex items-end gap-1.5 p-1.5"
 			onSubmit={(e) => {
 				e.preventDefault();
 				act();
 			}}
 		>
-			<BashConfirmBanner busy={busy} />
-			<AttachmentChips
-				files={visibleFiles}
-				uploading={attachments.uploading}
-				draggingOver={attachments.draggingOver}
-				error={attachments.error}
-				onRemove={attachments.removeFile}
-				onDismissError={() => attachments.setError(null)}
+			<PathInput
+				ref={editorRef}
+				value={value}
+				onValueChange={onChange}
+				defaultDropTarget
+				onKeyDown={(e) => {
+					// Esc ends dictation before anything else Esc might someday mean
+					// here (the dictate decisions: click-again or Esc to stop).
+					// stopPropagation claims the Esc (keyboard wave A): the
+					// window-level chain must not also abort a turn under us.
+					if (e.key === "Escape" && onEscape) {
+						e.preventDefault();
+						e.stopPropagation();
+						onEscape();
+						return;
+					}
+					// Chat convention: Enter sends, Shift+Enter is a newline.
+					// ⌘/Ctrl+Enter also sends — the universal submit shortcut
+					// across every input in the app (thinking field, answers).
+					if (e.key === "Enter" && (e.metaKey || e.ctrlKey || !e.shiftKey)) {
+						e.preventDefault();
+						act();
+					}
+				}}
+				placeholder={placeholder}
+				autoFocus={autoFocus}
+				className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
 			/>
-			<div className="flex items-end gap-1.5 p-1.5">
-				<AttachFileButton
-					uploading={attachments.uploading}
-					onPickFiles={(fl) => void attachments.addFiles(fl)}
-				/>
-				<textarea
-					ref={inputRef}
-					value={value}
-					onChange={(e) => onChange(e.target.value)}
-					onPaste={attachments.handlePaste}
-					onKeyDown={(e) => {
-						// Esc ends dictation before anything else Esc might someday mean
-						// here (the dictate decisions: click-again or Esc to stop).
-						// stopPropagation claims the Esc (keyboard wave A): the
-						// window-level chain must not also abort a turn under us.
-						if (e.key === "Escape" && onEscape) {
-							e.preventDefault();
-							e.stopPropagation();
-							onEscape();
-							return;
-						}
-						// Chat convention: Enter sends, Shift+Enter is a newline.
-						// ⌘/Ctrl+Enter also sends — the universal submit shortcut
-						// across every input in the app (thinking field, answers).
-						if (e.key === "Enter" && (e.metaKey || e.ctrlKey || !e.shiftKey)) {
-							e.preventDefault();
-							act();
-						}
-					}}
-					placeholder={placeholder}
-					autoFocus={autoFocus}
-					rows={1}
-					className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
-				/>
-				{/* The button follows the text (owner report 2026-10-03): while
-					 a turn runs WITH text typed it stays the SEND affordance
-					 (click = steer — steering must be clickable, not Enter-only);
-					 only an empty composer morphs it to Stop. ESC keeps its
-					 confirm-popup abort in every state, so stop is never
-					 unreachable. No tooltip — the ↵ glyph is the affordance
-					 (owner, subtlety round 2026-09-25).
+			<AttachFilesButton editorRef={editorRef} />
+			{/* The button follows the text (owner report 2026-10-03): while
+				 a turn runs WITH text typed it stays the SEND affordance
+				 (click = steer — steering must be clickable, not Enter-only);
+				 only an empty composer morphs it to Stop. ESC keeps its
+				 confirm-popup abort in every state, so stop is never
+				 unreachable. No tooltip — the ↵ glyph is the affordance
+				 (owner, subtlety round 2026-09-25).
 
-					 THE NEXT MORPH (owner round 16 refinement, 2026-10-06): an
-					 empty composer in the practice pause morphs the button into
-					 a wide green NEXT PROBLEM — the affordance IS the button
-					 (click and Enter share one lane), and typing anything
-					 returns the regular send. The green is the app's correct-
-					 answer register (answered-card's green-500/600). */}
-				{nextProblem && !busy && !effectiveCanSend ? (
+				 THE NEXT MORPH (owner round 16 refinement, 2026-10-06): an
+				 empty composer in the practice pause morphs the button into
+				 a wide green NEXT PROBLEM — the affordance IS the button
+				 (click and Enter share one lane), and typing anything
+				 returns the regular send. The green is the app's correct-
+				 answer register (answered-card's green-500/600). */}
+				{nextProblem && !busy && !canSend ? (
 					<button
 						type="submit"
 						data-testid="next-problem-button"
@@ -187,19 +212,18 @@ export function Composer({
 				) : (
 					<button
 						type="submit"
-						aria-label={busy && !effectiveCanSend ? "Stop" : "Send"}
-						disabled={!busy && !effectiveCanSend}
+						aria-label={busy && !canSend ? "Stop" : "Send"}
+						disabled={!busy && !canSend}
 						className={cn(
 							"flex size-10 shrink-0 items-center justify-center rounded-[10px] transition-colors",
-							busy && !effectiveCanSend
+							busy && !canSend
 								? "bg-secondary text-foreground hover:bg-accent"
 								: "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40",
 						)}
 					>
-						{busy && !effectiveCanSend ? <SquareIcon className="size-4" /> : <CornerDownLeftIcon className="size-5" />}
+						{busy && !canSend ? <SquareIcon className="size-4" /> : <CornerDownLeftIcon className="size-5" />}
 					</button>
 				)}
-			</div>
 		</form>
 	);
 }

@@ -252,7 +252,7 @@ export function MarkdownCode(props: ComponentProps<"code"> & ExtraProps) {
 			return <span dangerouslySetInnerHTML={{ __html: renderMathInLabelText(rawInline) }} />;
 		}
 		return (
-			<code className={cn("rounded bg-muted px-1.5 py-0.5 font-mono text-sm", className)} data-streamdown="inline-code" {...rest}>
+			<code className={cn("rounded px-1.5 py-0.5 font-mono text-sm", className)} data-streamdown="inline-code" {...rest}>
 				{children}
 			</code>
 		);

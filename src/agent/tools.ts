@@ -23,8 +23,12 @@ import { readTool } from "./tools/read.ts";
 import { lsTool } from "./tools/ls.ts";
 import { findTool } from "./tools/find.ts";
 import { grepTool } from "./tools/grep.ts";
+<<<<<<< HEAD
 import { createExecTools } from "./tools/exec-tools.ts";
 import type { AccessMode } from "../core/access-mode.ts";
+=======
+import { createShowImageTool } from "./tools/show-image.ts";
+>>>>>>> upstream/main
 import { healToolRecord } from "./tools/heal.ts";
 import type { GraphStore } from "../core/ports.ts";
 
@@ -32,7 +36,7 @@ export { jobTools };
 export type { ProbeDoneContext } from "./tools/probe.ts";
 
 /**
- * The agent-split tool composition (docs/probe-teach-split.md §1): the
+ * The agent-split tool composition (docs/archive/probe-teach-split.md §1): the
  * PROBER and the TEACHER are different agents with different tool sets.
  * The question tools share a NAME but are genuinely DIFFERENT tools —
  * the prober's quiz has NO nodeId field at all (its declaration is built
@@ -465,6 +469,9 @@ export function createTeacherTools(
 			find: findTool,
 			grep: grepTool,
 			...createExecTools({ chatId: ctx.chatId, accessMode: ctx.accessMode }),
+			// The learner-image display twin of read (issue #363): teacher
+			// only, always on — it shows the learner their own file.
+			show_image: createShowImageTool(ctx),
 			...planTools(ctx),
 			...jobTools({ chatId: ctx.chatId, jobStore: ctx.jobStore, spawn: ctx.spawn, searchAvailable: ctx.searchAvailable }),
 		},
