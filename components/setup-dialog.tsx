@@ -51,6 +51,7 @@ import { Hint } from "@/components/ui/hint";
 import { type ProviderKeyInfo, CUSTOM_PROVIDER_INFO, CustomEndpointSetup } from "@/components/settings/keys-section";
 import { ProviderMenuList } from "@/components/settings/model-menu";
 import { ChatGPTBackgroundAccess } from "@/components/settings/chatgpt-connection";
+import { AntigravityConnection } from "@/components/settings/antigravity-connection";
 import { NativeSubscriptionBackgroundAccess, SubscriptionConnections } from "@/components/settings/subscription-connections";
 import { defaultOrderLevel, populateLevel, THINKING_LABEL } from "@/components/thinking-default";
 import { ThinkingMenuList } from "@/components/settings/model-menu";
@@ -225,7 +226,11 @@ export function SetupKeysBody({
 					</p>
 				)}
 			</div>
-			<div className="mt-2 border-t border-border/60 pt-4"><h3 className="mb-3 font-ui text-xs text-muted-foreground">Subscriptions</h3><SubscriptionConnections setup /></div>
+			<div className="mt-2 border-t border-border/60 pt-4">
+				<h3 className="mb-3 font-ui text-xs text-muted-foreground">Subscriptions</h3>
+				<div className="mb-3"><AntigravityConnection setup /></div>
+				<SubscriptionConnections setup />
+			</div>
 		</div>
 	);
 }

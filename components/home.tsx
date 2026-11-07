@@ -15,6 +15,12 @@ import { StatsBar } from "@/components/stats-bar";
 import { OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { PathInput } from "@/components/path-input";
 import { AttachFilesButton } from "@/components/attach-files-button";
+import {
+	AttachFileButton,
+	AttachmentChips,
+	formatMessageWithUploads,
+	useFileAttachments,
+} from "@/components/file-upload";
 import { SessionStarter } from "@/components/start-session";
 import type { TurnUsage } from "@/src/core";
 
@@ -97,6 +103,7 @@ export function Home({
 	const [chainSelectOpen, setChainSelectOpen] = useState(false);
 	// The chain table is CONTROLLED off this id set (the lifted pick).
 	const pickedIds = useMemo(() => new Set(practiceProps.map((p) => p.id)), [practiceProps]);
+	const attachments = useFileAttachments();
 
 	/* FINISH DICTATION FIRST (owner, 2026-10-01): Enter may arrive while a
 	 * run is live with the topic still deferred in the run's buffer — stop
@@ -111,8 +118,9 @@ export function Home({
 		void dictation.finish().then(() => begin());
 	};
 	const begin = async () => {
-		const t = topicRef.current.trim();
-		if (!t || startingRef.current) return;
+		const pendingFiles = attachments.filesRef.current;
+		const t = formatMessageWithUploads(topicRef.current, pendingFiles).trim();
+		if (!t || startingRef.current || attachments.uploading) return;
 		// Unconfigured: the send INTERCEPTS into the setup flow (the draft
 		// stays in the textarea; the learner sends it after Save).
 		if (!configured) {
@@ -138,6 +146,7 @@ export function Home({
 		startingRef.current = true;
 		setBusy(true);
 		setStartError(false);
+		attachments.clearFiles();
 		try {
 			// The map context (owner, 2026-10-04): picks in EITHER mode ride
 			// the CREATION as graphContext — the server writes a
@@ -245,50 +254,66 @@ export function Home({
 					{startError && <p role="alert" className="mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
 					<form
 						data-attachment-composer=""
-						className="flex items-end gap-1.5 rounded-2xl border bg-card p-1.5 shadow-lg"
-					onSubmit={(e) => {
-						e.preventDefault();
-						void start();
-					}}
-				>
-					<PathInput
-						ref={topicInputRef}
-						value={topic}
-						onValueChange={(value) => {
-							topicRef.current = value;
-							setTopic(value);
+						className="flex flex-col rounded-2xl border bg-card shadow-lg"
+						onDragOver={attachments.handleDragOver}
+						onDrop={attachments.handleDrop}
+						onSubmit={(e) => {
+							e.preventDefault();
+							void start();
 						}}
-						defaultDropTarget
-						onKeyDown={(e) => {
-							// Esc ends dictation (the dictate decisions: click-again or
-							// Esc) — stopPropagation claims it (keyboard wave A) so
-							// the window chain doesn't also abort a turn.
-							if (e.key === "Escape" && dictation.active) {
-								e.preventDefault();
-								e.stopPropagation();
-								dictation.cancel();
-								return;
-							}
-							if (e.key === "Enter" && !e.shiftKey) {
-								e.preventDefault();
-								void start();
-							}
-						}}
-						placeholder={mode === "practice" ? "What do you want to practice?" : "What do you want to learn?"}
-						autoFocus
-						className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
-					/>
-					<AttachFilesButton editorRef={topicInputRef} />
-					{/* No tooltip on the start square — the ↵ glyph is the
-					    affordance (owner, subtlety round 2026-09-25). */}
-					<button
-						type="submit"
-						aria-label="Start session"
-						disabled={(!topic.trim() && !dictation.active) || busy}
-						className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-primary text-primary-foreground transition-colors hover:opacity-90 disabled:opacity-40"
 					>
-						<CornerDownLeftIcon className="size-5" />
-					</button>
+						<AttachmentChips
+							files={attachments.files}
+							uploading={attachments.uploading}
+							draggingOver={attachments.draggingOver}
+							error={attachments.error}
+							onRemove={attachments.removeFile}
+							onDismissError={() => attachments.setError(null)}
+						/>
+						<div className="flex items-end gap-1.5 p-1.5">
+							<AttachFileButton
+								uploading={attachments.uploading}
+								onPickFiles={(fl) => void attachments.addFiles(fl)}
+							/>
+							<PathInput
+								ref={topicInputRef}
+								value={topic}
+								onValueChange={(value) => {
+									topicRef.current = value;
+									setTopic(value);
+								}}
+								defaultDropTarget
+								onKeyDown={(e) => {
+									// Esc ends dictation (the dictate decisions: click-again or
+									// Esc) — stopPropagation claims it (keyboard wave A) so
+									// the window chain doesn't also abort a turn.
+									if (e.key === "Escape" && dictation.active) {
+										e.preventDefault();
+										e.stopPropagation();
+										dictation.cancel();
+										return;
+									}
+									if (e.key === "Enter" && !e.shiftKey) {
+										e.preventDefault();
+										void start();
+									}
+								}}
+								placeholder={mode === "practice" ? "What do you want to practice?" : "What do you want to learn?"}
+								autoFocus
+								className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
+							/>
+							<AttachFilesButton editorRef={topicInputRef} />
+							{/* No tooltip on the start square — the ↵ glyph is the
+							    affordance (owner, subtlety round 2026-09-25). */}
+							<button
+								type="submit"
+								aria-label="Start session"
+								disabled={(!topic.trim() && attachments.files.length === 0 && !dictation.active) || busy || attachments.uploading}
+								className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-primary text-primary-foreground transition-colors hover:opacity-90 disabled:opacity-40"
+							>
+								<CornerDownLeftIcon className="size-5" />
+							</button>
+						</div>
 					</form>
 					{/* Same as the chat view's under-composer stats bar (owner) — no
 					    session yet, so the LEFT side renders nothing (wave 7 sweep)

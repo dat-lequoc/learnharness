@@ -2401,6 +2401,7 @@ function DockOverlay({
 									reveal={revealPending}
 									phase={phase}
 									onExpand={expandAndReveal}
+									onCollapse={() => setExpanded(false)}
 									onSubmit={onSubmitAnswer}
 									initialDraft={initialQuestionDraft}
 									onSaveDraft={onSaveQuestionDraft}
@@ -2417,6 +2418,7 @@ function DockOverlay({
 										setExpanded(true);
 										void suppressFoldDuringReveal();
 									}}
+									onCollapse={() => setExpanded(false)}
 									onSubmit={onSubmitThinking}
 									onEscape={dictationCancel}
 									compactionRunning={compactionRunning}

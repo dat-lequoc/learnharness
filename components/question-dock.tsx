@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDownIcon, ChevronRightIcon, PlayIcon } from "lucide-react";
+import { ArrowDownIcon, ChevronDownIcon, ChevronRightIcon, PlayIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { finishDictation, isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
@@ -39,6 +39,12 @@ import {
 	type Phase3,
 } from "@/src/core";
 import { CONFIDENCE_COLORS, confidenceRailStyle } from "@/components/confidence-rail";
+import {
+	AttachFileButton,
+	AttachmentChips,
+	formatMessageWithUploads,
+	useFileAttachments,
+} from "@/components/file-upload";
 
 /**
  * The question dock — a pending quiz/ask REPLACES the chat composer: the
@@ -74,6 +80,7 @@ export interface QuestionDockProps {
 	 */
 	reveal?: boolean;
 	onExpand: () => void;
+	onCollapse?: () => void;
 	onSubmit: (output: QuestionAnswerData) => void;
 	/** Restore only this call's unconfirmed submission after recovery. */
 	initialDraft?: QuestionFormDraft;
@@ -106,6 +113,7 @@ export function QuestionDock({
 	expanded,
 	reveal = false,
 	onExpand,
+	onCollapse,
 	onSubmit,
 	initialDraft,
 	onSaveDraft,
@@ -159,6 +167,7 @@ export function QuestionDock({
 					input={parsed}
 					phase={phase}
 					active={expanded}
+					onCollapse={onCollapse}
 					onSubmit={onSubmit}
 					initialDraft={initialDraft}
 					onSaveDraft={onSaveDraft}
@@ -256,6 +265,7 @@ function QuestionDockForm({
 	input,
 	phase = "probe",
 	active,
+	onCollapse,
 	onSubmit,
 	initialDraft,
 	onSaveDraft,
@@ -367,11 +377,13 @@ function QuestionDockForm({
 	);
 
 	const toggle = (idx: number) => setSel(toggleOption(selectMode, sel, idx));
+	const attachments = useFileAttachments();
 
 	const canSubmit =
-		qd.mode === "text"
-			? text.trim().length > 0
-			: sel.dontKnow || (sel.otherSelected && other.trim().length > 0) || sel.selected.size > 0;
+		!attachments.uploading &&
+		(qd.mode === "text"
+			? text.trim().length > 0 || attachments.files.length > 0
+			: sel.dontKnow || (sel.otherSelected && other.trim().length > 0) || sel.selected.size > 0 || attachments.files.length > 0);
 
 	const submit = () => {
 		if (!canSubmit || compactionRunning) return;
@@ -389,12 +401,22 @@ function QuestionDockForm({
 	};
 	const doSubmit = () => {
 		if (!canSubmit) return;
+		const pendingFiles = attachments.filesRef.current;
+		const textWithFiles =
+			qd.mode === "text"
+				? formatMessageWithUploads(answerTextRef.current, pendingFiles)
+				: undefined;
+		const thinkingWithFiles =
+			qd.mode !== "text"
+				? formatMessageWithUploads(thinkingTextRef.current, pendingFiles).trim() || undefined
+				: undefined;
+		attachments.clearFiles();
 		const req: AnswerRequest = {
 			dontKnow: sel.dontKnow,
 			values: [...sel.selected].map((i) => qd.options[i]!.value),
 			other: sel.otherSelected ? other : undefined,
-			text: qd.mode === "text" ? answerTextRef.current : undefined,
-			thinking: qd.mode !== "text" ? thinkingTextRef.current.trim() || undefined : undefined,
+			text: textWithFiles,
+			thinking: thinkingWithFiles,
 			// Always sent on quiz answers (owner: 50 must mean 50, never
 			// "untouched"); buildAnswer drops it on "I don't know".
 			confidence: kind === "quiz" ? CONFIDENCE_STOPS[confIdx] : undefined,
@@ -563,19 +585,33 @@ function QuestionDockForm({
 			    Capped by the measured column (--dock-max-h; the old fixed 55dvh cut
 			    long questions short — owner round, 2026-10-05). */}
 			<div data-dock-scroll-area="" data-session-find-root="" className="max-h-[var(--dock-max-h,55dvh)] overflow-y-auto px-4 pt-3">
-				<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-					{toolName === "probe"
-						? "Probe"
-						: toolName === "recall"
-							? "Recall"
-							: kind === "quiz"
-								? qd.questionType === "predict"
-									? "Prediction"
-									: "Check"
-									: kind === "explain"
-										? "Explain"
-											: "Question"}
-					{qd.mode === "multi-select" && " · select all that apply"}
+				<div className="mb-1 flex items-center justify-between gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+					<span>
+						{toolName === "probe"
+							? "Probe"
+							: toolName === "recall"
+								? "Recall"
+								: kind === "quiz"
+									? qd.questionType === "predict"
+										? "Prediction"
+										: "Check"
+										: kind === "explain"
+											? "Explain"
+												: "Question"}
+						{qd.mode === "multi-select" && " · select all that apply"}
+					</span>
+					{onCollapse && (
+						<button
+							type="button"
+							onClick={onCollapse}
+							aria-label="Minimize question"
+							data-testid="question-dock-collapse"
+							className="-mr-1 flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-normal normal-case tracking-normal text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+						>
+							<span>Hide</span>
+							<ChevronDownIcon className="size-3.5" />
+						</button>
+					)}
 				</div>
 				<div className="mb-3 font-medium">
 					<ToolContentResponse>{qd.question}</ToolContentResponse>
@@ -912,12 +948,19 @@ function QuestionDockForm({
 						/>
 					)}
 					<div className="flex items-center justify-between gap-2 p-1">
-						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
-								{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
-						</span>
+						<div className="flex items-center gap-1.5 pl-1">
+							<AttachFileButton
+								size="sm"
+								uploading={attachments.uploading}
+								onPickFiles={(fl) => void attachments.addFiles(fl)}
+							/>
+							<span aria-hidden className="text-xs text-muted-foreground">
+									{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
+							</span>
+						</div>
 						<Button
 							type="submit"
-							disabled={!canSubmit || compactionRunning}
+							disabled={!canSubmit || compactionRunning || attachments.uploading}
 							className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"
 						>
 							Submit answer

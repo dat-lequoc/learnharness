@@ -35,5 +35,6 @@ export function splitQualified(id: string): { provider: string | null; id: strin
 export function prettyModel(id: string, qualified = false): string {
 	const { provider, id: bare } = qualified ? splitQualified(id) : { provider: null, id };
 	const short = bare.includes("/") ? bare.slice(bare.lastIndexOf("/") + 1) : bare;
-	return provider ? `${short} · ${provider}` : short;
+	const displayProvider = provider === "antigravity" ? "google" : provider;
+	return displayProvider ? `${short} · ${displayProvider}` : short;
 }

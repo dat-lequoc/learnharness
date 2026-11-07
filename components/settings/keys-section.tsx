@@ -35,6 +35,7 @@ import {
 	type CustomModelOverride,
 } from "@/src/core";
 import { SettingsGroup } from "./controls.tsx";
+import { AntigravityConnection } from "./antigravity-connection.tsx";
 import { SubscriptionConnections } from "./subscription-connections.tsx";
 import { ClaudeCodeInstallationStatus } from "./claude-code-status.tsx";
 import { ProviderMenuList } from "./model-menu.tsx";
@@ -572,6 +573,7 @@ export function KeysSection({
 			</SettingsGroup>
 
 			<SettingsGroup label="Subscriptions" testid="group-subscriptions">
+				<div data-testid="group-antigravity" className="mb-2 border-b border-border/50 pb-2.5"><AntigravityConnection /></div>
 				<SubscriptionConnections />
 			</SettingsGroup>
 

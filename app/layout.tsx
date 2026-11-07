@@ -20,7 +20,7 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
 	title: "Learning Harness",
 	description: "A teacher agent with a memory — sessions, quizzes, and a knowledge graph of what you know.",
-	manifest: "/ports/p/3480/manifest.webmanifest",
+	manifest: "/manifest.webmanifest",
 	appleWebApp: {
 		capable: true,
 		title: "LearnHarness",
@@ -28,16 +28,16 @@ export const metadata: Metadata = {
 	},
 	icons: {
 		icon: [
-			{ url: "/ports/p/3480/favicon.ico", sizes: "any" },
-			{ url: "/ports/p/3480/icon.svg", type: "image/svg+xml" },
-			{ url: "/ports/p/3480/icon-192.png", sizes: "192x192", type: "image/png" },
-			{ url: "/ports/p/3480/icon-512.png", sizes: "512x512", type: "image/png" },
+			{ url: "/favicon.ico", sizes: "any" },
+			{ url: "/icon.svg", type: "image/svg+xml" },
+			{ url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+			{ url: "/icon-512.png", sizes: "512x512", type: "image/png" },
 		],
-		apple: [{ url: "/ports/p/3480/apple-icon.png", sizes: "180x180", type: "image/png" }],
+		apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
 	},
 };
 
-const BASE_API_SCRIPT = `(function(){try{var m=localStorage.getItem("lh-theme-mode");var l=m==="light"||(m==="system"&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: light)").matches);if(l){document.documentElement.classList.remove("dark");document.documentElement.classList.add("light")}}catch(e){}var B="/ports/p/3480";function fix(u){return typeof u==="string"&&/^\\/(api|worklets|siwc)\\b/.test(u)?B+u:u}var f=window.fetch;if(f)window.fetch=function(i,init){return f.call(this,fix(i),init)};var ES=window.EventSource;if(typeof ES==="function"){var NES=function(u,c){return new ES(fix(u),c)};NES.prototype=ES.prototype;NES.CONNECTING=ES.CONNECTING;NES.OPEN=ES.OPEN;NES.CLOSED=ES.CLOSED;window.EventSource=NES}if(typeof AudioWorklet==="function"&&AudioWorklet.prototype&&AudioWorklet.prototype.addModule){var am=AudioWorklet.prototype.addModule;AudioWorklet.prototype.addModule=function(u,o){return am.call(this,fix(u),o)}}})();`;
+const BASE_API_SCRIPT = `(function(){try{var m=localStorage.getItem("lh-theme-mode");var l=m==="light"||(m==="system"&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: light)").matches);if(l){document.documentElement.classList.remove("dark");document.documentElement.classList.add("light")}}catch(e){}var B=typeof location==="object"&&location.pathname.indexOf("/ports/p/3480")===0?"/ports/p/3480":"";function fix(u){return B&&typeof u==="string"&&/^\\/(api|worklets|siwc)\\b/.test(u)?B+u:u}var f=window.fetch;if(f)window.fetch=function(i,init){return f.call(this,fix(i),init)};var ES=window.EventSource;if(typeof ES==="function"){var NES=function(u,c){return new ES(fix(u),c)};NES.prototype=ES.prototype;NES.CONNECTING=ES.CONNECTING;NES.OPEN=ES.OPEN;NES.CLOSED=ES.CLOSED;window.EventSource=NES}if(typeof AudioWorklet==="function"&&AudioWorklet.prototype&&AudioWorklet.prototype.addModule){var am=AudioWorklet.prototype.addModule;AudioWorklet.prototype.addModule=function(u,o){return am.call(this,fix(u),o)}}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
 	return (
