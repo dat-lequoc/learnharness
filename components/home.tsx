@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
 import { CornerDownLeftIcon, DumbbellIcon } from "lucide-react";
 import { GraphView } from "@/components/graph-view";
 import { MinimalHome } from "@/components/minimal-home";
@@ -10,17 +11,13 @@ import { ComposerActions, NodePickerControl } from "@/components/composer-action
 import { useModelSetup, selectedModelUnavailable, openModelPicker, ZeroKeysPill } from "@/components/setup-cta";
 import { DictationBar, joinDictation, useDictation } from "@/components/dictation";
 import { useFieldCycle } from "@/components/field-cycle";
+import { useOptionalInteractionLayers } from "./interaction-layers";
+import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { SidebarToggle } from "@/components/sidebar";
 import { StatsBar } from "@/components/stats-bar";
 import { OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { PathInput } from "@/components/path-input";
 import { AttachFilesButton } from "@/components/attach-files-button";
-import {
-	AttachFileButton,
-	AttachmentChips,
-	formatMessageWithUploads,
-	useFileAttachments,
-} from "@/components/file-upload";
 import { SessionStarter } from "@/components/start-session";
 import type { TurnUsage } from "@/src/core";
 
@@ -40,7 +37,12 @@ export function Home({
 	 * changing the setting applies on the next visit home. */
 	rendering?: boolean;
 }) {
+	const controller = useOptionalInteractionLayers();
 	const router = useRouter();
+	const pathname = usePathname();
+	const bodyRef = useRef<HTMLDivElement>(null);
+	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === "/", viewKey: "/", bodyRef });
+	const chromeStyle = useSurfaceChromeStyle(surfaceTarget);
 	const [topic, setTopic] = useState("");
 	/* The topic MIRROR ("nothing gets lost" round, 2026-10-01 — same
 	 * mechanics as the chat composer, owner's consistency ruling): a
@@ -89,9 +91,9 @@ export function Home({
 			dictationWasActiveRef.current = true;
 		} else if (dictationWasActiveRef.current) {
 			dictationWasActiveRef.current = false;
-			topicInputRef.current?.focus();
+			if (isInteractionScopeEligible(topicInputRef.current, controller)) topicInputRef.current!.focus();
 		}
-	}, [dictation.active]);
+	}, [dictation.active, controller]);
 
 	/* PRACTICE MODE (owner, 2026-10-04): the graph composer's teach |
 	 *  practice switch — practice creates a kind:"practice" session and
@@ -103,7 +105,6 @@ export function Home({
 	const [chainSelectOpen, setChainSelectOpen] = useState(false);
 	// The chain table is CONTROLLED off this id set (the lifted pick).
 	const pickedIds = useMemo(() => new Set(practiceProps.map((p) => p.id)), [practiceProps]);
-	const attachments = useFileAttachments();
 
 	/* FINISH DICTATION FIRST (owner, 2026-10-01): Enter may arrive while a
 	 * run is live with the topic still deferred in the run's buffer — stop
@@ -118,9 +119,8 @@ export function Home({
 		void dictation.finish().then(() => begin());
 	};
 	const begin = async () => {
-		const pendingFiles = attachments.filesRef.current;
-		const t = formatMessageWithUploads(topicRef.current, pendingFiles).trim();
-		if (!t || startingRef.current || attachments.uploading) return;
+		const t = topicRef.current.trim();
+		if (!t || startingRef.current) return;
 		// Unconfigured: the send INTERCEPTS into the setup flow (the draft
 		// stays in the textarea; the learner sends it after Save).
 		if (!configured) {
@@ -146,7 +146,6 @@ export function Home({
 		startingRef.current = true;
 		setBusy(true);
 		setStartError(false);
-		attachments.clearFiles();
 		try {
 			// The map context (owner, 2026-10-04): picks in EITHER mode ride
 			// the CREATION as graphContext — the server writes a
@@ -186,6 +185,7 @@ export function Home({
 			    MINIMAL HOME — a quiet knowledge-base summary + the graph
 			    chrome's survivors; data, extraction, and the pick flow are
 			    untouched, and the chain table stays behind its button. */}
+			<div ref={bodyRef} className="absolute inset-0">
 			<main className="absolute inset-0">
 				{rendering ? (
 					<GraphView
@@ -204,16 +204,6 @@ export function Home({
 				)}
 			</main>
 
-			{/* Header floats over the graph — pointer-events-none except the
-			    toggle, so the canvas stays draggable/hoverable around it. Carries
-			    no app-region of its own: the strip's drag comes from the mask
-			    div above, and the toggle's lh-no-drag subtracts from it (it is
-			    later in the tree, so the subtraction sticks). */}
-			<header className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 px-3 py-2">
-				<div className="pointer-events-auto">
-					<SidebarToggle />
-				</div>
-			</header>
 
 			{/* New session — same floating blob as the chat composer, docked
 			    OVER the graph (no gradient: the graph runs clean under it to the
@@ -254,66 +244,52 @@ export function Home({
 					{startError && <p role="alert" className="mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
 					<form
 						data-attachment-composer=""
-						className="flex flex-col rounded-2xl border bg-card shadow-lg"
-						onDragOver={attachments.handleDragOver}
-						onDrop={attachments.handleDrop}
-						onSubmit={(e) => {
-							e.preventDefault();
-							void start();
+						className="flex items-end gap-1.5 rounded-2xl border bg-card p-1.5 shadow-lg"
+					onSubmit={(e) => {
+						e.preventDefault();
+						void start();
+					}}
+				>
+					<PathInput
+						ref={topicInputRef}
+						value={topic}
+						onValueChange={(value) => {
+							topicRef.current = value;
+							setTopic(value);
 						}}
+						defaultDropTarget
+						onKeyDown={(e) => {
+							if (!isInteractionScopeEligible(e.currentTarget, controller)) return;
+							// Esc ends dictation (the dictate decisions: click-again or
+							// Esc) — stopPropagation claims it (keyboard wave A) so
+							// the window chain doesn't also abort a turn.
+							if (e.key === "Escape" && dictation.active) {
+								controller?.claimEscape(e);
+								e.preventDefault();
+								e.stopPropagation();
+								dictation.cancel();
+								return;
+							}
+							if (e.key === "Enter" && !e.shiftKey) {
+								e.preventDefault();
+								void start();
+							}
+						}}
+						placeholder={mode === "practice" ? "What do you want to practice?" : "What do you want to learn?"}
+						autoFocus
+						className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
+					/>
+					<AttachFilesButton editorRef={topicInputRef} />
+					{/* No tooltip on the start square — the ↵ glyph is the
+					    affordance (owner, subtlety round 2026-09-25). */}
+					<button
+						type="submit"
+						aria-label="Start session"
+						disabled={(!topic.trim() && !dictation.active) || busy}
+						className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-primary text-primary-foreground transition-colors hover:opacity-90 disabled:opacity-40"
 					>
-						<AttachmentChips
-							files={attachments.files}
-							uploading={attachments.uploading}
-							draggingOver={attachments.draggingOver}
-							error={attachments.error}
-							onRemove={attachments.removeFile}
-							onDismissError={() => attachments.setError(null)}
-						/>
-						<div className="flex items-end gap-1.5 p-1.5">
-							<AttachFileButton
-								uploading={attachments.uploading}
-								onPickFiles={(fl) => void attachments.addFiles(fl)}
-							/>
-							<PathInput
-								ref={topicInputRef}
-								value={topic}
-								onValueChange={(value) => {
-									topicRef.current = value;
-									setTopic(value);
-								}}
-								defaultDropTarget
-								onKeyDown={(e) => {
-									// Esc ends dictation (the dictate decisions: click-again or
-									// Esc) — stopPropagation claims it (keyboard wave A) so
-									// the window chain doesn't also abort a turn.
-									if (e.key === "Escape" && dictation.active) {
-										e.preventDefault();
-										e.stopPropagation();
-										dictation.cancel();
-										return;
-									}
-									if (e.key === "Enter" && !e.shiftKey) {
-										e.preventDefault();
-										void start();
-									}
-								}}
-								placeholder={mode === "practice" ? "What do you want to practice?" : "What do you want to learn?"}
-								autoFocus
-								className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
-							/>
-							<AttachFilesButton editorRef={topicInputRef} />
-							{/* No tooltip on the start square — the ↵ glyph is the
-							    affordance (owner, subtlety round 2026-09-25). */}
-							<button
-								type="submit"
-								aria-label="Start session"
-								disabled={(!topic.trim() && attachments.files.length === 0 && !dictation.active) || busy || attachments.uploading}
-								className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-primary text-primary-foreground transition-colors hover:opacity-90 disabled:opacity-40"
-							>
-								<CornerDownLeftIcon className="size-5" />
-							</button>
-						</div>
+						<CornerDownLeftIcon className="size-5" />
+					</button>
 					</form>
 					{/* Same as the chat view's under-composer stats bar (owner) — no
 					    session yet, so the LEFT side renders nothing (wave 7 sweep)
@@ -346,6 +322,17 @@ export function Home({
 					/>
 				</div>
 			</div>
+
+			<SurfaceRegion target={surfaceTarget} />
+			</div>
+			{/* Floating host chrome stays outside page-content coverage, after
+			    the region at the same owned-surface rank. The drag mask remains
+			    first so later controls retain their Electron no-drag carve-outs. */}
+			<header style={chromeStyle} className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 px-3 py-2">
+				<div className="pointer-events-auto">
+					<SidebarToggle />
+				</div>
+			</header>
 
 			{/* First-run setup (unconfigured): the CTA's target and the send
 			    interception's landing surface — stage 1 is the self-contained
