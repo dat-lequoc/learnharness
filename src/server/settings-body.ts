@@ -245,17 +245,9 @@ export function parseAppearanceSettingsBody(body: unknown): SettingsBodyResult<A
 	const raw = asRecord(body);
 	if (!raw) return { ok: false, error: "Invalid JSON body" };
 	const settings: AppearanceSettings = {};
-<<<<<<< HEAD
-	if (raw.mode !== undefined) {
-		if (raw.mode !== "dark" && raw.mode !== "light" && raw.mode !== "system") {
-			return { ok: false, error: "mode must be \"dark\", \"light\", or \"system\"" };
-		}
-		settings.mode = raw.mode;
-=======
 	if (raw.theme !== undefined) {
 		if (!isThemeId(raw.theme)) return { ok: false, error: "theme must be a theme id (lowercase slug)" };
 		settings.theme = raw.theme;
->>>>>>> upstream/main
 	}
 	if (raw.background !== undefined) {
 		const parsed = parseHexOrNull(raw.background, "background");

@@ -940,11 +940,7 @@ export async function handleChatInput(
 						return {
 							chatStore: stores.chatStore,
 							engine: kickEngine,
-<<<<<<< HEAD
-							canStart: () => fresh.compaction.enabled && connectionBackgroundAllowed(spec.provider),
-=======
-							canStart: () => !isTurnRunning(chatId) && connectionBackgroundAllowed(spec.provider),
->>>>>>> upstream/main
+							canStart: () => fresh.compaction.enabled && !isTurnRunning(chatId) && connectionBackgroundAllowed(spec.provider),
 							modelId: kickModelId,
 							kind: freshRecord.kind === "practice" ? "practice" : hasProbeDone(freshRecord.messages) ? "teach" : "probe",
 							includeReasoning: fresh.compaction.includeReasoning,

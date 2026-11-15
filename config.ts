@@ -156,4 +156,6 @@ export const THEMES_DIR = path.join(/* turbopackIgnore: true */ DATA_ROOT, "them
  */
 export const AUTH_FILE = process.env.LH_AUTH_FILE
 	? path.resolve(/* turbopackIgnore: true */ process.env.LH_AUTH_FILE)
-	: path.join(/* turbopackIgnore: true */ ROOT, "auth.json");
+	: process.env.LH_DATA_DIR
+		? path.join(/* turbopackIgnore: true */ DATA_ROOT, "auth.json")
+		: path.join(/* turbopackIgnore: true */ ROOT, "auth.json");
