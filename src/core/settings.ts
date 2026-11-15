@@ -398,12 +398,6 @@ export interface MdRenderingSettings {
 
 /** Appearance settings — theme, color overrides, type, markdown emphasis. */
 export interface AppearanceSettings {
-<<<<<<< HEAD
-	/** "dark" | "light" | "system" (default dark). */
-	mode?: "dark" | "light" | "system";
-	/** The one user-chosen color; everything else derives per-mode in code.
-	 *  null = the mode's default background. */
-=======
 	/** The active theme id (core/themes.ts presets or a custom file under
 	 *  THEMES_DIR). Absent or gone = "default". The theme declares the
 	 *  mode (dark/light) — the old `mode`/`lightBackground` keys are no
@@ -411,7 +405,6 @@ export interface AppearanceSettings {
 	theme?: string;
 	/** The background override (null = the theme's). Kept at its pre-theme
 	 *  key so existing records keep their color. */
->>>>>>> upstream/main
 	background?: string | null;
 	/** Per-color overrides on top of the theme (null/absent = the theme's).
 	 *  Preserved across theme switches. Bold/italic live in mdRendering. */
@@ -528,11 +521,7 @@ export interface FactorySettings {
 	general: Required<GeneralSettings>;
 	dictation: Required<DictationSettings>;
 	appearance: {
-<<<<<<< HEAD
-		mode: "dark" | "light" | "system";
-=======
 		theme: string;
->>>>>>> upstream/main
 		background: string | null;
 		colors: AppearanceColorOverrides;
 		fontFamily: string | null;
@@ -794,14 +783,10 @@ function sanitizeMdRendering(raw: unknown): MdRenderingSettings {
 
 function sanitizeAppearance(raw: Record<string, unknown>): AppearanceSettings {
 	const out: AppearanceSettings = {};
-<<<<<<< HEAD
-	if (raw.mode === "dark" || raw.mode === "light" || raw.mode === "system") out.mode = raw.mode;
-=======
 	// Theme wave (2026-11-04): `mode`/`lightBackground` (light-mode wave)
 	// are no longer read — the theme declares the mode. Dropped here like
 	// the graph's dead rungs; the next appearance write flushes them.
 	if (isThemeId(raw.theme)) out.theme = raw.theme;
->>>>>>> upstream/main
 	if (raw.background !== undefined) out.background = sanitizeHexOrNull(raw.background);
 	if (raw.colors !== null && typeof raw.colors === "object" && !Array.isArray(raw.colors)) {
 		const colors: AppearanceColorOverrides = {};
@@ -915,11 +900,7 @@ export function sanitizeUserSettings(raw: unknown): UserSettings | null {
 	if (r.graph !== null && typeof r.graph === "object" && !Array.isArray(r.graph)) {
 		out.graph = sanitizeGraph(r.graph as Record<string, unknown>);
 	}
-<<<<<<< HEAD
-	if (r.compaction !== undefined && r.compaction !== null && typeof r.compaction === "object" && !Array.isArray(r.compaction)) {
-=======
 	if (r.compaction !== undefined && r.compaction !== null && typeof r.compaction === "object") {
->>>>>>> upstream/main
 		out.compaction = sanitizeCompaction(r.compaction as Record<string, unknown>);
 	}
 	// Unknown top-level keys ride along untouched (forward-compat). One
