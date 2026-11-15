@@ -391,6 +391,12 @@ export function parseCompactionSettingsBody(body: unknown): SettingsBodyResult<C
 	const raw = asRecord(body);
 	if (!raw) return { ok: false, error: "Invalid JSON body" };
 	const settings: CompactionSettings = {};
+	if (raw.enabled !== undefined) {
+		if (typeof raw.enabled !== "boolean") {
+			return { ok: false, error: "enabled must be a boolean" };
+		}
+		settings.enabled = raw.enabled;
+	}
 	if (raw.thresholdTokens !== undefined) {
 		if (typeof raw.thresholdTokens !== "number" || !Number.isFinite(raw.thresholdTokens)) {
 			return { ok: false, error: "thresholdTokens must be a number" };

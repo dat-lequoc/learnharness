@@ -89,4 +89,82 @@ for (const asset of [
 	}
 }
 
+// 4) Dual-path proxy compatibility: allow `.next/standalone/server.js` to serve
+//    both direct root requests (`http://localhost:3480/...`) and DSH proxied
+//    requests (`http://localhost:3080/ports/p/3480/...`) seamlessly.
+const serverJsPath = path.join(STANDALONE, "server.js");
+const serverJsRaw = fs.readFileSync(serverJsPath, "utf8");
+if (!serverJsRaw.includes("__LH_DUAL_PATH_SHIM__")) {
+	const shim = `
+// __LH_DUAL_PATH_SHIM__
+import http from 'node:http';
+process.env.LH_DATA_DIR ||= '/home/nightfury/dsh-plugins/learnharness/data';
+process.env.LH_AUTH_FILE ||= '/home/nightfury/dsh-plugins/learnharness/data/auth.json';
+process.env.CHROME_PATH ||= '/home/nightfury/.cache/ms-playwright/chrome-headless-wrapper.sh';
+const _origEmit = http.Server.prototype.emit;
+const _PREFIX = '/ports/p/3480';
+const _HEAD_SHIM = '<script>(function(){var B="/ports/p/3480";window.TURBOPACK_CHUNK_BASE_PATH=B+"/"+"_next/";})();</script>';
+const _rewriteAssets = (str) => str
+  .replace(/(\\\\"|"|'|\\()(\\/(?:_next\\/|fonts\\/|manifest\\.webmanifest\\b|favicon\\.ico\\b|icon\\.svg\\b|icon-192\\.png\\b|icon-512\\.png\\b|apple-icon\\.png\\b|siwc\\/|worklets\\/))/g, '$1' + _PREFIX + '$2')
+  .replace(/<head([^>]*)>/i, '<head$1>' + _HEAD_SHIM);
+http.Server.prototype.emit = function(ev, req, res, ...rest) {
+  if (ev === 'request' && req && typeof req.url === 'string' && (req.url === _PREFIX || req.url.startsWith(_PREFIX + '/') || req.url.startsWith(_PREFIX + '?'))) {
+    req.url = req.url.slice(_PREFIX.length) || '/';
+    if (!req.url.startsWith('/')) req.url = '/' + req.url;
+    req.headers['accept-encoding'] = 'identity';
+    const origSetHeader = res.setHeader.bind(res);
+    res.setHeader = function(name, val) {
+      if (typeof name === 'string' && name.toLowerCase() === 'link' && typeof val === 'string') {
+        val = val.replace(/<\\/(?!\\/|ports\\/p\\/)/g, '<' + _PREFIX + '/');
+      }
+      if (typeof name === 'string' && name.toLowerCase() === 'location' && typeof val === 'string' && val.startsWith('/') && !val.startsWith(_PREFIX)) {
+        val = _PREFIX + val;
+      }
+      return origSetHeader(name, val);
+    };
+    const origWriteHead = res.writeHead.bind(res);
+    const origWrite = res.write.bind(res);
+    const origEnd = res.end.bind(res);
+    let shouldRewrite = false;
+    res.writeHead = function(code, statusOrHeaders, maybeHeaders) {
+      const hdrs = (typeof statusOrHeaders === 'object' && statusOrHeaders !== null) ? statusOrHeaders : maybeHeaders;
+      const ct = String((hdrs && (hdrs['content-type'] || hdrs['Content-Type'])) || res.getHeader('content-type') || '');
+      if (/text\\/(html|css|x-component)/i.test(ct)) {
+        shouldRewrite = true;
+        res.removeHeader('content-length');
+        if (hdrs) { delete hdrs['content-length']; delete hdrs['Content-Length']; }
+      }
+      if (hdrs && typeof hdrs.link === 'string') {
+        hdrs.link = hdrs.link.replace(/<\\/(?!\\/|ports\\/p\\/)/g, '<' + _PREFIX + '/');
+      }
+      return origWriteHead(code, statusOrHeaders, maybeHeaders);
+    };
+    res.write = function(chunk, enc, cb) {
+      if (!shouldRewrite) {
+        const ct = String(res.getHeader('content-type') || '');
+        if (/text\\/(html|css|x-component)/i.test(ct)) {
+          shouldRewrite = true;
+          res.removeHeader('content-length');
+        }
+      }
+      if (shouldRewrite && chunk) {
+        const text = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : typeof chunk === 'string' ? chunk : null;
+        if (text !== null) return origWrite(Buffer.from(_rewriteAssets(text), 'utf8'), enc, cb);
+      }
+      return origWrite(chunk, enc, cb);
+    };
+    res.end = function(chunk, enc, cb) {
+      if (shouldRewrite && chunk && typeof chunk !== 'function') {
+        const text = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : typeof chunk === 'string' ? chunk : null;
+        if (text !== null) return origEnd(Buffer.from(_rewriteAssets(text), 'utf8'), enc, cb);
+      }
+      return origEnd(chunk, enc, cb);
+    };
+  }
+  return _origEmit.call(this, ev, req, res, ...rest);
+};
+`;
+	fs.writeFileSync(serverJsPath, shim + "\n" + serverJsRaw, "utf8");
+}
+
 console.log("[build-server] server payload ready:", STANDALONE);

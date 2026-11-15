@@ -465,6 +465,9 @@ export interface GraphSettings {
  * everything" until the window rule binds.
  */
 export interface CompactionSettings {
+	/** Master switch for automatic context compaction ("COMPACTING CONTEXT…").
+	 *  FACTORY DEFAULT false (disabled by default). */
+	enabled?: boolean;
 	thresholdTokens?: number;
 }
 
@@ -525,7 +528,7 @@ export const FACTORY_SETTINGS: FactorySettings = {
 		mdRendering: { headingWeight: 900, boldColor: null, italicColor: null },
 	},
 	graph: { enabled: true, rendering: true, extractionChunkTokens: 4096 },
-	compaction: { thresholdTokens: 150_000 },
+	compaction: { enabled: false, thresholdTokens: 150_000 },
 };
 
 /** The chunk budget's validated floor (GraphSettings.extractionChunkTokens
@@ -798,6 +801,9 @@ export const COMPACTION_THRESHOLD_FLOOR = 32_000;
 
 function sanitizeCompaction(raw: Record<string, unknown>): CompactionSettings {
 	const out: CompactionSettings = {};
+	if (typeof raw.enabled === "boolean") {
+		out.enabled = raw.enabled;
+	}
 	const rawTokens = raw.thresholdTokens;
 	if (typeof rawTokens === "number" && Number.isFinite(rawTokens) && rawTokens > 0) {
 		out.thresholdTokens = Math.max(COMPACTION_THRESHOLD_FLOOR, Math.floor(rawTokens));
@@ -848,9 +854,9 @@ export function sanitizeUserSettings(raw: unknown): UserSettings | null {
 	}
 	if (r.graph !== null && typeof r.graph === "object" && !Array.isArray(r.graph)) {
 		out.graph = sanitizeGraph(r.graph as Record<string, unknown>);
-		if (r.compaction !== undefined && r.compaction !== null && typeof r.compaction === "object") {
-			out.compaction = sanitizeCompaction(r.compaction as Record<string, unknown>);
-		}
+	}
+	if (r.compaction !== undefined && r.compaction !== null && typeof r.compaction === "object" && !Array.isArray(r.compaction)) {
+		out.compaction = sanitizeCompaction(r.compaction as Record<string, unknown>);
 	}
 	// Unknown top-level keys ride along untouched (forward-compat). One
 	// known-DEAD key is stripped instead of riding: `chat` (the old

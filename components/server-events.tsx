@@ -119,9 +119,111 @@ const EventsContext = createContext<ReturnType<typeof createNotifyHub> | null>(n
 /** Transport adapters may also be mounted in isolation with an injected bridge. */
 export function useNotifyHub() { return useContext(EventsContext); }
 
+/** Play a soft two-note completion chime via Web Audio API when a turn or
+ *  compaction finishes while the learner is away from the tab/window. */
+function playCompletionChime(): void {
+	try {
+		const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+		if (!Ctx) return;
+		const ctx = new Ctx();
+		const now = ctx.currentTime;
+		const notes = [523.25, 659.25]; // C5 -> E5
+		notes.forEach((freq, i) => {
+			const osc = ctx.createOscillator();
+			const gain = ctx.createGain();
+			osc.type = "sine";
+			osc.frequency.setValueAtTime(freq, now + i * 0.11);
+			gain.gain.setValueAtTime(0.0001, now + i * 0.11);
+			gain.gain.exponentialRampToValueAtTime(0.07, now + i * 0.11 + 0.02);
+			gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.11 + 0.22);
+			osc.connect(gain);
+			gain.connect(ctx.destination);
+			osc.start(now + i * 0.11);
+			osc.stop(now + i * 0.11 + 0.24);
+		});
+		setTimeout(() => { void ctx.close().catch(() => {}); }, 600);
+	} catch {}
+}
+
+function notifyBackgroundCompletion(kind: "turn" | "compaction", chatId: string): void {
+	if (typeof document === "undefined" || typeof window === "undefined") return;
+	const inactive = document.hidden || !document.hasFocus();
+	if (!inactive) return;
+
+	// 1. Update document title with a visible "● Ready — " badge until user focuses the tab
+	const READY_PREFIX = "● Ready — ";
+	if (!document.title.startsWith(READY_PREFIX)) {
+		document.title = READY_PREFIX + document.title;
+	}
+
+	// 2. Play gentle audio chime
+	playCompletionChime();
+
+	// 3. Fire Web Notification if granted
+	try {
+		if ("Notification" in window && Notification.permission === "granted") {
+			const n = new Notification("LearnHarness — Ready", {
+				body: kind === "compaction" ? "Context compaction finished." : "Agent finished running — ready for you.",
+				icon: "/icon-192.png",
+				tag: `lh-done-${chatId}`,
+			});
+			n.onclick = () => {
+				try { window.focus(); } catch {}
+				n.close();
+			};
+		}
+	} catch {}
+}
+
 export function ServerEventsProvider({ children, connect }: { children: ReactNode; connect?: () => NotifySource }) {
 	const hub = useMemo(() => createNotifyHub(), []);
 	useEffect(() => wireSource((connect ?? openEventsChannel)(), hub), [hub, connect]);
+
+	useEffect(() => {
+		if (typeof window === "undefined" || typeof document === "undefined") return;
+		const activeTurns = new Set<string>();
+		const activeCompactions = new Set<string>();
+
+		const requestNotifPermissionOnce = () => {
+			try {
+				if ("Notification" in window && Notification.permission === "default") {
+					void Notification.requestPermission().catch(() => {});
+				}
+			} catch {}
+		};
+		window.addEventListener("pointerdown", requestNotifPermissionOnce, { once: true });
+		window.addEventListener("keydown", requestNotifPermissionOnce, { once: true });
+
+		const clearTitleBadge = () => {
+			if (!document.hidden && document.title.startsWith("● Ready — ")) {
+				document.title = document.title.slice("● Ready — ".length);
+			}
+		};
+		window.addEventListener("focus", clearTitleBadge);
+		document.addEventListener("visibilitychange", clearTitleBadge);
+
+		const offTurn = hub.subscribe("turn-settled", (p: { chatId: string }) => {
+			notifyBackgroundCompletion("turn", p.chatId);
+		});
+		const offCompaction = hub.subscribe("compaction-changed", (p: { chatId: string; running: boolean }) => {
+			if (p.running) {
+				activeCompactions.add(p.chatId);
+			} else if (activeCompactions.has(p.chatId)) {
+				activeCompactions.delete(p.chatId);
+				notifyBackgroundCompletion("compaction", p.chatId);
+			}
+		});
+
+		return () => {
+			offTurn();
+			offCompaction();
+			window.removeEventListener("pointerdown", requestNotifPermissionOnce);
+			window.removeEventListener("keydown", requestNotifPermissionOnce);
+			window.removeEventListener("focus", clearTitleBadge);
+			document.removeEventListener("visibilitychange", clearTitleBadge);
+		};
+	}, [hub]);
+
 	return <EventsContext.Provider value={hub}>{children}</EventsContext.Provider>;
 }
 

@@ -228,6 +228,7 @@ export function resolveSettings(record: UserSettings | null): EffectiveSettings 
 			extractionChunkTokens: graph.extractionChunkTokens ?? FACTORY_SETTINGS.graph.extractionChunkTokens,
 		},
 		compaction: {
+			enabled: record?.compaction?.enabled ?? FACTORY_SETTINGS.compaction.enabled,
 			thresholdTokens: record?.compaction?.thresholdTokens ?? FACTORY_SETTINGS.compaction.thresholdTokens,
 		},
 		customProvider: {

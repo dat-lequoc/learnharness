@@ -939,8 +939,20 @@ export function AgentSection({
 
 			<SettingsGroup label="Context" testid="group-context">
 				<SettingsRow
+					label="Auto-compaction"
+					hint={resolvedCompaction.enabled ? "Summarize older history when exceeding threshold" : "Disabled by default"}
+					testid="compaction-row-enabled"
+				>
+					<Toggle
+						checked={!!resolvedCompaction.enabled}
+						onChange={(next) => onCompactionChange({ ...compaction, enabled: next })}
+						label="Auto-compaction"
+					/>
+				</SettingsRow>
+				<SettingsRow
 					label="Compaction threshold"
 					hint={`${resolvedCompaction.thresholdTokens} tok`}
+					dimmed={!resolvedCompaction.enabled}
 					testid="compaction-row-threshold"
 				>
 					<CommitInput
