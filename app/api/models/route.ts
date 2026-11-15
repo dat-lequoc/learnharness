@@ -6,7 +6,8 @@ import { modelCatalog, refreshConnectionCatalog } from "@/src/server";
  * model's SUPPORTED thinking levels (per its thinkingLevelMap). Static
  * catalog: no network, stable within a pi-ai version.
  */
-export async function GET() {
-	await refreshConnectionCatalog();
+export async function GET(request?: Request) {
+	const refresh = request ? new URL(request.url).searchParams.get("refresh") === "1" : false;
+	await refreshConnectionCatalog(undefined, refresh);
 	return Response.json(modelCatalog(), { headers: { "Cache-Control": "no-store" } });
 }

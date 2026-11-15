@@ -11,6 +11,7 @@ import { useInteractionLayers } from "@/components/interaction-layers";
 import { isInputShortcutScopeEligible } from "@/components/plugin-input-focus";
 import { ModelPickerPill } from "@/components/model-picker-pill";
 import { Hint } from "@/components/ui/hint";
+import { AntigravityQuotaPill } from "@/components/settings/antigravity-connection";
 import { notifySettingsSaved, useSettingsSaved } from "@/components/settings-signal";
 import { useModelCatalog } from "@/components/model-catalog";
 export { useModelCatalog } from "@/components/model-catalog";
@@ -257,7 +258,10 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 		// never re-enter through this door. (The DERIVED display level never
 		// rides — it belongs to the OLD model; the fresh pick's level comes
 		// from the fresh model's own ladder.)
-		const nextLevel = populateLevel(storedLevel, m.supportedLevels);
+		const nextLevel =
+			m.provider === "antigravity" && m.supportedLevels.includes("high") && storedLevel === undefined
+				? "high"
+				: populateLevel(storedLevel, m.supportedLevels);
 		apply(m.provider, m.id, nextLevel);
 	};
 
@@ -272,6 +276,7 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 
 	return (
 		<div ref={containerRef} className="relative flex items-center gap-1.5" data-testid="model-control">
+			<AntigravityQuotaPill provider={effectiveProvider} modelId={effectiveId} />
 			<Hint
 				label={effectiveId ? `${effectiveProvider ? `${effectiveProvider}:` : ""}${effectiveId}` : "Model selector"}
 				action="open-model-picker"

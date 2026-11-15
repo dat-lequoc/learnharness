@@ -31,6 +31,28 @@ function fetchCatalog(revalidate = false): void {
 		.finally(() => { if (generation === catalogGeneration) catalogInflight = undefined; });
 }
 
+export async function discoverModelCatalog(): Promise<void> {
+	const generation = ++catalogGeneration;
+	catalogInflight = undefined;
+	catalogError = false;
+	publishCatalog();
+	try {
+		const r = await fetch("/api/models?refresh=1");
+		if (!r.ok) throw new Error(`catalog request failed: ${r.status}`);
+		const c = (await r.json()) as ModelCatalogResponse;
+		if (generation === catalogGeneration) {
+			catalogCache = c;
+			catalogError = false;
+			publishCatalog();
+		}
+	} catch {
+		if (generation === catalogGeneration) {
+			catalogError = true;
+			publishCatalog();
+		}
+	}
+}
+
 export function useModelCatalog(): { catalog: ModelCatalogResponse | undefined; failed: boolean; refresh: () => void } {
 	const [snapshot, setSnapshot] = useState(() => ({ catalog: catalogCache, failed: catalogError }));
 	useEffect(() => {

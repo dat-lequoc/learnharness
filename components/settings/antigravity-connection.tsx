@@ -224,10 +224,24 @@ export function AntigravityConnection({ setup = false }: { setup?: boolean }) {
 								variant="ghost"
 								size="xs"
 								disabled={busy || pending}
-								onClick={() => void fetchAntigravityStatus(true)}
+								onClick={() => {
+									void fetchAntigravityStatus(true).then(() => notifySettingsSaved("models"));
+								}}
 								className="cursor-pointer"
 							>
-								Refresh quota
+								Discover models & quota
+							</Button>
+						)}
+						{status?.dshImportAvailable && (
+							<Button
+								type="button"
+								variant="ghost"
+								size="xs"
+								disabled={busy || pending}
+								onClick={() => void runAction({ action: "import-dsh" }, true)}
+								className="cursor-pointer"
+							>
+								Sync DSH
 							</Button>
 						)}
 						<Button

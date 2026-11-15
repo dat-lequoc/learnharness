@@ -23,6 +23,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ModelCatalogEntry } from "@/src/core";
 import { CLAUDE_CODE_PROVIDER, CUSTOM_PROVIDER, fuzzyScore, subscriptionLabel } from "@/src/core";
 import { formatTokens } from "@/components/usage-format";
+import { discoverModelCatalog } from "@/components/model-catalog";
 import { SearchMenuList } from "./search-menu-list";
 
 function priceLabel(cost: ModelCatalogEntry["cost"]): string {
@@ -60,6 +61,7 @@ export function ModelMenuList({
 	 *  Image-capable ones float to the top. */
 	vision?: boolean;
 }) {
+	const [discovering, setDiscovering] = useState(false);
 	// Vision slot: built-ins must report image input; custom-endpoint models
 	// stay selectable (the endpoint may not report a modality). Image-capable
 	// ones float to the top of the list.
@@ -95,9 +97,21 @@ export function ModelMenuList({
 					</span>
 				</>}
 			/>
-			{footer && (
-				<div className="mt-1 border-t px-2 pt-1.5 text-xs text-muted-foreground">{footer}</div>
-			)}
+			<div className="mt-1 flex items-center justify-between gap-2 border-t px-2 pt-1.5 text-xs text-muted-foreground">
+				<span className="truncate">{footer ?? "Available models"}</span>
+				<button
+					type="button"
+					data-testid="discover-models"
+					disabled={discovering}
+					onClick={() => {
+						setDiscovering(true);
+						void discoverModelCatalog().finally(() => setDiscovering(false));
+					}}
+					className="shrink-0 cursor-pointer font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+				>
+					{discovering ? "Discovering…" : "↻ Discover"}
+				</button>
+			</div>
 		</>
 	);
 }

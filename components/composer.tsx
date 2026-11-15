@@ -5,6 +5,7 @@ import { ArrowRightIcon, CornerDownLeftIcon, SquareIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PathInput } from "@/components/path-input";
 import { AttachFilesButton } from "@/components/attach-files-button";
+import { BashConfirmBanner } from "@/components/access-mode-control";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 
@@ -158,14 +159,16 @@ export function Composer({
 	const ownInputRef = useRef<HTMLDivElement>(null);
 	const editorRef = inputRef ?? ownInputRef;
 	return (
-		<form
-			data-testid="composer"
-			className="flex items-end gap-1.5 p-1.5"
-			onSubmit={(e) => {
-				e.preventDefault();
-				act();
-			}}
-		>
+		<div className="flex flex-col">
+			<BashConfirmBanner />
+			<form
+				data-testid="composer"
+				className="flex items-end gap-1.5 p-1.5"
+				onSubmit={(e) => {
+					e.preventDefault();
+					act();
+				}}
+			>
 			<PathInput
 				ref={editorRef}
 				value={value}
@@ -237,6 +240,7 @@ export function Composer({
 						{busy && !canSend ? <SquareIcon className="size-4" /> : <CornerDownLeftIcon className="size-5" />}
 					</button>
 				)}
-		</form>
+			</form>
+		</div>
 	);
 }
