@@ -23,3 +23,4 @@ Concise log of custom change requests and fixes layered on top of upstream `dat-
 ## 2026-11-15
 
 - **Fix TypeScript compilation and build issues for plugins:** Resolved `Cannot find module 'learnharness-plugin-api'` by updating `tsconfig.json` paths and fixing broken symlinks (`learnharness-plugin-api -> ../../../dist/plugin-sdk`), fixed missing `os` import in `src/agent/subagents/headless.ts`, and removed incompatible code in `tests/file-upload.test.tsx` (`initialAttachments` prop) and `tests/render-md-blocks.test.tsx` (unexported member imports).
+- **Add Gemini 4 Carbon model support:** Enabled `gemini-4-carbon` by updating `src/agent/antigravity.ts` `BUILTIN_MODELS` and `ROUTING` table to match upstream Antigravity plugin capabilities.

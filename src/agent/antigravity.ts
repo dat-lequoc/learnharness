@@ -95,6 +95,14 @@ const BUILTIN_MODELS: AntigravityModelSpec[] = [
 		reasoningEfforts: ["low", "medium", "high"],
 	},
 	{
+		id: "gemini-4-carbon",
+		name: "Gemini 4 Carbon",
+		inputModalities: ["text", "image"],
+		contextWindow: 1048576,
+		maxTokens: 65536,
+		reasoningEfforts: ["low", "medium", "high"],
+	},
+	{
 		id: "gemini-3.8-flash-high",
 		name: "Gemini 3.8 Flash (High)",
 		inputModalities: ["text", "image"],
@@ -227,6 +235,17 @@ const ROUTING: Record<string, { off: string; routing: Record<string, string>; de
 			xhigh: "gemini-4-argon-high",
 		},
 		defaultRequestId: "gemini-4-argon-high",
+	},
+	"gemini-4-carbon": {
+		off: "gemini-4-carbon-low",
+		routing: {
+			minimal: "gemini-4-carbon-low",
+			low: "gemini-4-carbon-low",
+			medium: "gemini-4-carbon-medium",
+			high: "gemini-4-carbon-high",
+			xhigh: "gemini-4-carbon-high",
+		},
+		defaultRequestId: "gemini-4-carbon-high",
 	},
 	"gemini-3.8-flash": {
 		off: "gemini-3.8-flash-low",

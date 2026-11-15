@@ -521,6 +521,10 @@ export function KeysSection({
 						keySource0={custom?.keySource ?? "none"}
 						keyReuseRequired0={custom?.keyReuseRequired ?? false}
 						onReload={async () => { await reload(); discardCustomEditor(); }}
+						onDiscovered={async (discovered) => {
+							// Update manualModels or models here
+							console.log("Discovered models:", discovered);
+						}}
 						baseUrl0={custom?.baseUrl ?? ""}
 						keyPresent={custom?.keyPresent ?? false}
 						models={custom?.models ?? []}
@@ -778,6 +782,7 @@ function CustomEndpointEditor({
 	overrides,
 	manualModels0,
 	onSaved,
+	onDiscovered,
 	onPinsSaved,
 	onCancel,
 	onDelete,
@@ -797,6 +802,7 @@ function CustomEndpointEditor({
 	overrides: Record<string, CustomModelOverride>;
 	manualModels0: readonly string[];
 	onSaved: () => void | Promise<void>;
+	onDiscovered?: (models: CustomModel[]) => void;
 	/** Pins saved — the editor stays open (a form, not a connect). */
 	onPinsSaved: () => void | Promise<void>;
 	onCancel: () => void;
@@ -813,6 +819,7 @@ function CustomEndpointEditor({
 	const [keyPresent, setKeyPresent] = useState(initialKeyPresent);
 	const [keyReuseRequired, setKeyReuseRequired] = useState(keyReuseRequired0);
 	const [authLoading, setAuthLoading] = useState(false);
+	const [discoverLoading, setDiscoverLoading] = useState(false);
 	const [reuseKey, setReuseKey] = useState(false);
 	useEffect(() => {
 		if (authMode !== "apiKey") return;
@@ -951,6 +958,30 @@ function CustomEndpointEditor({
 				>
 					{busy ? "Connecting…" : "Connect"}
 				</button>
+				{onDiscovered && (
+					<button
+						type="button"
+						onClick={async () => {
+							setDiscoverLoading(true);
+							const res = await fetch("/api/custom-provider/discover", {
+								method: "POST",
+								body: JSON.stringify({ baseUrl, apiKey: key }),
+							});
+							const data = await res.json();
+							if (data.ok) {
+								onDiscovered(data.models);
+							} else {
+								setError(data.error);
+							}
+							setDiscoverLoading(false);
+						}}
+						disabled={busy || pinsBusy || discoverLoading || !baseUrl.trim()}
+						data-testid="custom-discover"
+						className="shrink-0 text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
+					>
+						{discoverLoading ? "Discovering…" : "Discover Models"}
+					</button>
+				)}
 				<button
 					type="button"
 					onClick={onCancel}
