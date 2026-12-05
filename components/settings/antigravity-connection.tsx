@@ -73,8 +73,8 @@ function GoogleIcon() {
 
 function barColorClass(percent: number | undefined, groupName: string): string {
 	if (percent === undefined) return "bg-muted-foreground/40";
-	if (percent <= 10) return "bg-red-500";
-	if (percent <= 25) return "bg-amber-500";
+	if (percent <= 10) return "bg-error";
+	if (percent <= 25) return "bg-warning";
 	return /claude|gpt/i.test(groupName) ? "bg-cyan-500" : "bg-emerald-500";
 }
 
@@ -252,7 +252,7 @@ export function AntigravityConnection({ setup = false }: { setup?: boolean }) {
 			)}
 
 			{displayError && (
-				<p role="alert" className="text-xs text-red-400">
+				<p role="alert" className="text-xs text-error">
 					{displayError}
 				</p>
 			)}
