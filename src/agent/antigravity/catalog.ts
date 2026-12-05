@@ -128,7 +128,7 @@ function dataDir(): string {
 }
 
 export function agyConfigPath(): string {
-	return path.join(dataDir(), "antigravity-cli.json");
+	return path.join(/* turbopackIgnore: true */ dataDir(), "antigravity-cli.json");
 }
 
 function readPersistedConfig(): PersistedAgyConfig | null {
