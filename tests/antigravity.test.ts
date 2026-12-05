@@ -26,6 +26,7 @@ import {
 } from "../src/server/index.ts";
 import {
 	agyBinaryOverride,
+	agyLiveProcessIdleTimeoutMs,
 	antigravityModel,
 	createAntigravityStreamFunction,
 	parseAgyModelsOutput,
@@ -391,6 +392,245 @@ stdinRl.once("line", async () => {
 			const text2 = msg2.content.find((b) => b.type === "text");
 			assert.equal(text2?.type === "text" ? text2.text : "", "Result=e^(i*pi)+1=0 img=image/png sys=ok");
 		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("retires parked process immediately if agy times out a held quiz tool and replays learner answer cleanly on a fresh process", async () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "lh-fake-agy-timeout-"));
+		const fakeCliPath = path.join(dir, "fake-agy-timeout.mjs");
+
+		writeFileSync(
+			fakeCliPath,
+			`
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { spawn } from "node:child_process";
+import * as readline from "node:readline";
+
+const cwd = process.cwd();
+const mcpCfg = JSON.parse(fs.readFileSync(path.join(cwd, ".agents", "mcp_config.json"), "utf8"));
+const srv = mcpCfg.mcpServers.learnharness;
+const mcpProc = spawn(srv.command, srv.args, { cwd, env: { ...process.env, ...(srv.env || {}) }, stdio: ["pipe", "pipe", "inherit"] });
+
+const rpcWaiters = new Map();
+let rpcSeq = 1;
+readline.createInterface({ input: mcpProc.stdout }).on("line", (line) => {
+	if (!line.trim()) return;
+	const msg = JSON.parse(line);
+	if (msg.id !== undefined && rpcWaiters.has(msg.id)) {
+		const resolve = rpcWaiters.get(msg.id);
+		rpcWaiters.delete(msg.id);
+		resolve(msg.result);
+	}
+});
+function rpc(method, params) {
+	const id = rpcSeq++;
+	return new Promise((resolve) => {
+		rpcWaiters.set(id, resolve);
+		mcpProc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\\n");
+	});
+}
+function emit(obj) { process.stdout.write(JSON.stringify(obj) + "\\n"); }
+
+readline.createInterface({ input: process.stdin }).once("line", async (raw) => {
+	const userEvent = JSON.parse(raw);
+	const content = String(userEvent?.message?.content || "");
+	emit({ event: "init", conversation_id: "conv-timeout", init: { model: "gemini-4-carbon-high", cwd, agent: "learnharness" } });
+	await rpc("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "fake-agy", version: "1.0.0" } });
+	await rpc("tools/list", {});
+
+	if (content.includes("[tool result probe]")) {
+		// Fresh replay process receives the learner's real answer!
+		const reply = "Replay saw learner answer: " + (content.includes("skip probing") ? "SKIP_PROBING_OK" : "MISSING");
+		emit({ event: "step_update", step_update: { step_index: 1, state: "DONE", step_type: "agent_response", text_delta: reply, usage: { input_tokens: 50, output_tokens: 10, total_tokens: 60 } } });
+		emit({ event: "result", result: { conversation_id: "conv-timeout-2", status: "SUCCESS", response: reply } });
+		mcpProc.stdin.end();
+		process.exit(0);
+	}
+
+	// First process poses a quiz (probe), then simulates agy's 3m0s MCP timeout 60ms later!
+	emit({ event: "step_update", step_update: { step_index: 1, state: "DONE", step_type: "agent_response", usage: { input_tokens: 30, output_tokens: 15, total_tokens: 45 } } });
+	emit({ event: "step_update", step_update: { step_index: 2, state: "ACTIVE", step_type: "tool", tool_name: "call_mcp_tool", tool_info: { name: "call_mcp_tool", parameters: { ServerName: "learnharness", ToolName: "probe", Arguments: { question: "2+2?" } } } } });
+	void rpc("tools/call", { name: "probe", arguments: { question: "2+2?" } });
+
+	setTimeout(() => {
+		emit({ event: "step_update", step_update: { step_index: 2, state: "DONE", step_type: "tool", tool_name: "call_mcp_tool", tool_info: { name: "call_mcp_tool", error: { message: "MCP tool call to server \\"learnharness\\" timed out after 3m0s: context deadline exceeded" } } } });
+		emit({ event: "step_update", step_update: { step_index: 3, state: "DONE", step_type: "agent_response", text_delta: "The quiz prompt timed out while waiting for a response." } });
+		emit({ event: "result", result: { conversation_id: "conv-timeout", status: "SUCCESS", response: "The quiz prompt timed out while waiting for a response." } });
+	}, 60);
+});
+`,
+		);
+
+		let spawnCount = 0;
+		const streamFn = createAntigravityStreamFunction(
+			(_args, options) => {
+				spawnCount++;
+				return spawn(process.execPath, [fakeCliPath], { cwd: options.cwd, env: options.env, stdio: "pipe" });
+			},
+			() => "default",
+		);
+		const probeTool: Tool = {
+			name: "probe",
+			description: "Pose a quiz",
+			parameters: Type.Object({ question: Type.String() }),
+		};
+		const model = {
+			id: "gemini-4-carbon",
+			name: "Gemini 4 Carbon",
+			api: "antigravity-cli" as const,
+			provider: "antigravity",
+			baseUrl: "",
+			reasoning: true,
+			input: ["text", "image"] as ("text" | "image")[],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 1_000_000,
+			maxTokens: 65_536,
+		};
+		const sysMsg: Message = { role: "system", content: "Prober prompt", toolsAdded: [probeTool], timestamp: Date.now() };
+		const userMsg: Message = { role: "user", content: "Teach me the paper", timestamp: Date.now() };
+
+		try {
+			const msg1 = await streamFn(model, normalizeContext({ messages: [sysMsg, userMsg] }), { sessionId: "sess-timeout" }).result();
+			assert.equal(spawnCount, 1);
+			assert.equal(msg1.stopReason, "toolUse");
+			const call = msg1.content.find((b) => b.type === "toolCall");
+			assert.ok(call && call.type === "toolCall");
+
+			// Wait longer than the simulated 60ms CLI timeout so the parked child retires itself
+			await new Promise((r) => setTimeout(r, 180));
+
+			const learnerAnswer: Message = {
+				role: "toolResult",
+				toolCallId: call.id,
+				toolName: "probe",
+				content: [{ type: "text", text: JSON.stringify({ dontKnow: true, thinking: "skip probing" }) }],
+				isError: false,
+				timestamp: Date.now(),
+			};
+			const msg2 = await streamFn(
+				model,
+				normalizeContext({ messages: [sysMsg, userMsg, msg1, learnerAnswer] }),
+				{ sessionId: "sess-timeout" },
+			).result();
+			assert.equal(spawnCount, 2, "stale timed-out agy process must be retired so learner answer replays fresh");
+			assert.equal(msg2.stopReason, "stop");
+			const text2 = msg2.content.find((b) => b.type === "text");
+			assert.equal(text2?.type === "text" ? text2.text : "", "Replay saw learner answer: SKIP_PROBING_OK");
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("idle timeout cleanly retires parked process before agy 3m0s deadline and replays on fresh process", async () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "lh-fake-agy-idle-"));
+		const fakeCliPath = path.join(dir, "fake-agy-idle.mjs");
+		const prevIdle = agyLiveProcessIdleTimeoutMs.current;
+		agyLiveProcessIdleTimeoutMs.current = 80;
+
+		writeFileSync(
+			fakeCliPath,
+			`
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { spawn } from "node:child_process";
+import * as readline from "node:readline";
+
+const cwd = process.cwd();
+const mcpCfg = JSON.parse(fs.readFileSync(path.join(cwd, ".agents", "mcp_config.json"), "utf8"));
+const srv = mcpCfg.mcpServers.learnharness;
+const mcpProc = spawn(srv.command, srv.args, { cwd, env: { ...process.env, ...(srv.env || {}) }, stdio: ["pipe", "pipe", "inherit"] });
+const rpcWaiters = new Map();
+let rpcSeq = 1;
+readline.createInterface({ input: mcpProc.stdout }).on("line", (line) => {
+	if (!line.trim()) return;
+	const msg = JSON.parse(line);
+	if (msg.id !== undefined && rpcWaiters.has(msg.id)) {
+		const resolve = rpcWaiters.get(msg.id);
+		rpcWaiters.delete(msg.id);
+		resolve(msg.result);
+	}
+});
+function rpc(method, params) {
+	const id = rpcSeq++;
+	return new Promise((resolve) => {
+		rpcWaiters.set(id, resolve);
+		mcpProc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\\n");
+	});
+}
+function emit(obj) { process.stdout.write(JSON.stringify(obj) + "\\n"); }
+
+readline.createInterface({ input: process.stdin }).once("line", async (raw) => {
+	const content = String(JSON.parse(raw)?.message?.content || "");
+	emit({ event: "init", conversation_id: "conv-idle", init: { model: "gemini-4-carbon-high", cwd, agent: "learnharness" } });
+	await rpc("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "fake-agy", version: "1.0.0" } });
+	await rpc("tools/list", {});
+
+	if (content.includes("[tool result probe]")) {
+		emit({ event: "step_update", step_update: { step_index: 1, state: "DONE", step_type: "agent_response", text_delta: "FRESH_REPLAY_OK" } });
+		emit({ event: "result", result: { conversation_id: "conv-idle-2", status: "SUCCESS", response: "FRESH_REPLAY_OK" } });
+		mcpProc.stdin.end();
+		process.exit(0);
+	}
+
+	emit({ event: "step_update", step_update: { step_index: 2, state: "ACTIVE", step_type: "tool", tool_name: "call_mcp_tool", tool_info: { name: "call_mcp_tool", parameters: { ServerName: "learnharness", ToolName: "probe", Arguments: { question: "Q?" } } } } });
+	await rpc("tools/call", { name: "probe", arguments: { question: "Q?" } });
+});
+`,
+		);
+
+		let spawnCount = 0;
+		const streamFn = createAntigravityStreamFunction(
+			(_args, options) => {
+				spawnCount++;
+				return spawn(process.execPath, [fakeCliPath], { cwd: options.cwd, env: options.env, stdio: "pipe" });
+			},
+			() => "default",
+		);
+		const probeTool: Tool = { name: "probe", description: "Pose a quiz", parameters: Type.Object({ question: Type.String() }) };
+		const model = {
+			id: "gemini-4-carbon",
+			name: "Gemini 4 Carbon",
+			api: "antigravity-cli" as const,
+			provider: "antigravity",
+			baseUrl: "",
+			reasoning: true,
+			input: ["text", "image"] as ("text" | "image")[],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 1_000_000,
+			maxTokens: 65_536,
+		};
+		const sysMsg: Message = { role: "system", content: "Prober", toolsAdded: [probeTool], timestamp: Date.now() };
+		const userMsg: Message = { role: "user", content: "Start", timestamp: Date.now() };
+
+		try {
+			const msg1 = await streamFn(model, normalizeContext({ messages: [sysMsg, userMsg] }), { sessionId: "sess-idle" }).result();
+			assert.equal(spawnCount, 1);
+			const call = msg1.content.find((b) => b.type === "toolCall");
+			assert.ok(call && call.type === "toolCall");
+
+			// Wait past the 80ms idle timeout so parked process is cleanly killed
+			await new Promise((r) => setTimeout(r, 180));
+
+			const learnerAnswer: Message = {
+				role: "toolResult",
+				toolCallId: call.id,
+				toolName: "probe",
+				content: [{ type: "text", text: "my answer" }],
+				isError: false,
+				timestamp: Date.now(),
+			};
+			const msg2 = await streamFn(
+				model,
+				normalizeContext({ messages: [sysMsg, userMsg, msg1, learnerAnswer] }),
+				{ sessionId: "sess-idle" },
+			).result();
+			assert.equal(spawnCount, 2);
+			const text2 = msg2.content.find((b) => b.type === "text");
+			assert.equal(text2?.type === "text" ? text2.text : "", "FRESH_REPLAY_OK");
+		} finally {
+			agyLiveProcessIdleTimeoutMs.current = prevIdle;
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});

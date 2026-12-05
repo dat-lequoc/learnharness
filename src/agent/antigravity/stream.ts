@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import * as fs from "node:fs";
 import { createInterface } from "node:readline";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -262,7 +263,7 @@ class AgyProcess implements LiveAgyProcess {
 	private signal: AbortSignal | undefined;
 	private workerOwner: AbortSignal | undefined;
 	private admitted: PendingAgyToolCall[] = [];
-	private queuedCall: PendingAgyToolCall | null = null;
+	private queuedCalls: PendingAgyToolCall[] = [];
 	private sawToolStepForTurn = false;
 
 	constructor(
@@ -313,8 +314,9 @@ class AgyProcess implements LiveAgyProcess {
 	}
 
 	handleBridgeCall(call: PendingAgyToolCall): void {
-		if (this.stopping || this.turn.finished) return;
-		this.queuedCall = call;
+		if (this.stopping || this.closed) return;
+		this.queuedCalls.push(call);
+		if (this.turn.finished) return;
 		if (this.sawToolStepForTurn) {
 			this.flushQueuedCall();
 			return;
@@ -329,9 +331,8 @@ class AgyProcess implements LiveAgyProcess {
 	private flushQueuedCall(): void {
 		clearTimeout(this.admitTimer);
 		this.admitTimer = undefined;
-		const call = this.queuedCall;
-		if (!call || this.stopping || this.turn.finished) return;
-		this.queuedCall = null;
+		if (this.stopping || this.turn.finished || this.queuedCalls.length === 0) return;
+		const call = this.queuedCalls.shift()!;
 		this.sawToolStepForTurn = false;
 		this.admitted = [call];
 		this.toolCallIds = [call.id];
@@ -392,7 +393,6 @@ class AgyProcess implements LiveAgyProcess {
 		const admitted = this.admitted;
 		this.admitted = [];
 		this.toolCallIds = [];
-		this.queuedCall = null;
 		this.sawToolStepForTurn = false;
 		clearTimeout(this.admitTimer);
 		this.admitTimer = undefined;
@@ -406,6 +406,9 @@ class AgyProcess implements LiveAgyProcess {
 			const result = results.find((candidate) => candidate.toolCallId === call.id);
 			if (result) this.bridge.resolveToolCall(call, result);
 		}
+		if (this.queuedCalls.length > 0) {
+			this.flushQueuedCall();
+		}
 	}
 
 	kill(): void {
@@ -414,28 +417,68 @@ class AgyProcess implements LiveAgyProcess {
 		this.stopChild();
 	}
 
+	private findTargetPids(): number[] {
+		const pids = new Set<number>();
+		const bridgePid = this.bridge.getAgyPid();
+		if (bridgePid && bridgePid !== process.pid) pids.add(bridgePid);
+		const childPid = this.child.pid;
+		if (childPid) {
+			// Under `my-agy`, `this.child` is root-owned `sudo nsenter`, while its
+			// direct child `agy.bin` runs as the current user and accepts signals.
+			try {
+				const raw = fs.readFileSync(`/proc/${childPid}/task/${childPid}/children`, "utf8").trim();
+				for (const tok of raw.split(/\s+/)) {
+					const n = Number(tok);
+					if (Number.isInteger(n) && n > 1 && n !== process.pid) pids.add(n);
+				}
+			} catch {
+				// non-Linux or child already exited
+			}
+		}
+		return [...pids];
+	}
+
 	private stopChild(): void {
 		removeLiveAgyProcess(this);
+		clearTimeout(this.admitTimer);
+		this.admitTimer = undefined;
 		if (this.stopping || this.closed) return;
 		this.stopping = true;
-		// Close stdin first so `agy --input-format stream-json` exits cleanly (even under `my-agy` nsenter)
+		// Close stdin + Unix-socket MCP bridge immediately so held `tools/call`
+		// requests never hang waiting for `agy`'s internal 3m0s timeout.
 		try {
 			this.child.stdin.end();
 		} catch {
 			// ignore
 		}
+		const targetPids = this.findTargetPids();
+		this.bridge.close().catch(() => {});
+		for (const pid of targetPids) {
+			try {
+				process.kill(pid, "SIGTERM");
+			} catch {
+				// ignore ESRCH/EPERM
+			}
+		}
 		try {
 			this.child.kill("SIGTERM");
 		} catch {
-			// ignore EPERM under sudo/nsenter; closing stdin + bridge exits cleanly
+			// ignore EPERM under sudo/nsenter
 		}
 		this.killTimer = setTimeout(() => {
+			for (const pid of targetPids) {
+				try {
+					process.kill(pid, "SIGKILL");
+				} catch {
+					// ignore
+				}
+			}
 			try {
 				this.child.kill("SIGKILL");
 			} catch {
 				// ignore
 			}
-		}, 1500);
+		}, 1000);
 		this.killTimer.unref();
 	}
 
@@ -455,12 +498,25 @@ class AgyProcess implements LiveAgyProcess {
 		if (this.stopping || !line.trim()) return;
 		const event = parseAgyStreamLine(line);
 		if (!event) return;
-		if (this.turn.finished) return;
+		if (this.turn.finished) {
+			// Parked waiting for Pi's toolResult (e.g. learner answering a quiz).
+			// If `agy` timed out the held MCP call or moved on anyway, immediately
+			// retire this child so it cannot loop in the background or feed stale
+			// output into the learner's next turn (which will cleanly replay fresh).
+			if (
+				event.type === "agentDelta" ||
+				event.type === "result" ||
+				(event.type === "toolStep" && !!event.errorMessage)
+			) {
+				this.kill();
+			}
+			return;
+		}
 
 		this.turn.handleEvent(event);
 		if (event.type === "toolStep" && event.state === "ACTIVE" && event.mcpServer === "learnharness") {
 			this.sawToolStepForTurn = true;
-			if (this.queuedCall) {
+			if (this.queuedCalls.length > 0) {
 				this.flushQueuedCall();
 				return;
 			}

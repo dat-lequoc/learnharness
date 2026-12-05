@@ -5,9 +5,11 @@ export type LiveAgyProcess = {
 	kill(): void;
 };
 
-// Keep parked `agy` processes alive while waiting on a learner answer (question tool),
-// matching Claude Code's 10-minute idle bound before falling back to transcript replay.
-export const AGY_LIVE_PROCESS_IDLE_TIMEOUT_MS = 10 * 60_000;
+// `agy` enforces a 3m0s (180s) deadline on held MCP tool calls. Keep parked
+// processes safely under that ceiling (2m30s) so a slow learner answer cleanly
+// retires the parked child before `agy` times out on its own, then replays on a
+// fresh `agy` process with the learner's real answer.
+export const AGY_LIVE_PROCESS_IDLE_TIMEOUT_MS = 150_000;
 
 /** Test seam for controlling idle timeout in unit tests. */
 export const agyLiveProcessIdleTimeoutMs = { current: AGY_LIVE_PROCESS_IDLE_TIMEOUT_MS };

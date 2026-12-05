@@ -36,7 +36,8 @@ interface McpToolResultPayload {
 export interface AgyToolBridge {
 	cwd: string;
 	socketPath: string;
-	waitForToolCall?: () => Promise<PendingAgyToolCall>;
+	/** User-owned PID of the `agy.bin` parent that spawned `mcp-bridge.mjs` (when connected). */
+	getAgyPid(): number | null;
 	resolveToolCall(call: PendingAgyToolCall, result: ToolResultMessage): void;
 	getPendingToolCalls(): PendingAgyToolCall[];
 	close(): Promise<void>;
@@ -123,7 +124,7 @@ function sendToHost(payload) {
 
 sock.on("connect", () => {
 	connected = true;
-	sock.write(JSON.stringify({ type: "hello", token: authToken }) + "\\n");
+	sock.write(JSON.stringify({ type: "hello", token: authToken, pid: process.pid, ppid: process.ppid }) + "\\n");
 	while (outboundQueue.length > 0) {
 		sock.write(outboundQueue.shift());
 	}
@@ -364,6 +365,7 @@ export async function createAgyTurnWorkspace(options: {
 	);
 
 	let server: net.Server | null = null;
+	let agyPid: number | null = null;
 	const sockets = new Set<net.Socket>();
 	const pendingCalls = new Map<
 		string,
@@ -426,6 +428,9 @@ export async function createAgyTurnWorkspace(options: {
 					if (!authenticated) {
 						if (msg.type === "hello" && typeof msg.token === "string" && constantTimeTokenMatch(authToken, msg.token)) {
 							authenticated = true;
+							if (typeof msg.ppid === "number" && Number.isInteger(msg.ppid) && msg.ppid > 1) {
+								agyPid = msg.ppid;
+							}
 							continue;
 						}
 						socket.destroy();
@@ -530,6 +535,9 @@ export async function createAgyTurnWorkspace(options: {
 	return {
 		cwd,
 		socketPath,
+		getAgyPid(): number | null {
+			return agyPid;
+		},
 		resolveToolCall(call: PendingAgyToolCall, result: ToolResultMessage): void {
 			const entry = pendingCalls.get(call.id);
 			if (!entry) return;
