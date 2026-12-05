@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
 	ANTIGRAVITY_PROVIDER,
 	type AntigravityQuotaBucket,
@@ -9,6 +9,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
 import { notifySettingsSaved, useSettingsSaved } from "@/components/settings-signal";
+import { Toggle } from "./controls";
 
 let cachedStatus: AntigravityStatusResponse | null = null;
 const statusListeners = new Set<(s: AntigravityStatusResponse | null) => void>();
@@ -20,7 +21,7 @@ function publishAntigravityStatus(next: AntigravityStatusResponse | null) {
 
 async function fetchAntigravityStatus(refresh = false): Promise<AntigravityStatusResponse | null> {
 	try {
-		const res = await fetch(refresh ? "/api/antigravity?refresh=1" : "/api/antigravity");
+		const res = await fetch(refresh ? "/api/antigravity?refresh=1" : "/api/antigravity", { cache: "no-store" });
 		if (!res.ok) return cachedStatus;
 		const data = (await res.json()) as AntigravityStatusResponse;
 		publishAntigravityStatus(data);
@@ -109,241 +110,136 @@ export function AntigravityConnection({ setup = false }: { setup?: boolean }) {
 	const status = useAntigravityStatus();
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const [callbackInput, setCallbackInput] = useState("");
-	const [copied, setCopied] = useState(false);
-	const prevLoginStatus = useRef<string | undefined>(undefined);
 
-	const runAction = useCallback(
-		async (payload: Record<string, unknown>, notifySlots = false) => {
-			setBusy(true);
-			setError(null);
-			try {
-				const res = await fetch("/api/antigravity", {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify(payload),
-				});
-				const data = (await res.json().catch(() => ({}))) as AntigravityStatusResponse & { error?: string };
-				if (!res.ok) {
-					setError(data.error ?? `Request failed (${res.status})`);
-					return null;
-				}
-				publishAntigravityStatus(data);
-				notifySettingsSaved("keys");
-				if (notifySlots) notifySettingsSaved("models");
-				return data;
-			} catch {
-				setError("Could not reach server.");
+	const runAction = useCallback(async (payload: Record<string, unknown>, notifySlots = false) => {
+		setBusy(true);
+		setError(null);
+		try {
+			const res = await fetch("/api/antigravity", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(payload),
+			});
+			const data = (await res.json().catch(() => ({}))) as AntigravityStatusResponse & { error?: string };
+			if (!res.ok) {
+				setError(data.error ?? `Request failed (${res.status})`);
 				return null;
-			} finally {
-				setBusy(false);
 			}
-		},
-		[],
-	);
-
-	// Poll while OAuth login is pending in the browser
-	useEffect(() => {
-		const currentLogin = status?.login?.status;
-		if (prevLoginStatus.current === "pending" && currentLogin === "complete") {
+			publishAntigravityStatus(data);
 			notifySettingsSaved("keys");
-			notifySettingsSaved("models");
+			if (notifySlots) notifySettingsSaved("models");
+			return data;
+		} catch {
+			setError("Could not reach server.");
+			return null;
+		} finally {
+			setBusy(false);
 		}
-		prevLoginStatus.current = currentLogin;
+	}, []);
 
-		if (currentLogin !== "pending") return;
-		const timer = setInterval(() => {
-			void fetchAntigravityStatus(false);
-		}, 1500);
-		return () => clearInterval(timer);
-	}, [status?.login?.status]);
-
-	const activeAccount = status?.accounts.find((a) => a.id === status.activeAccountId) ?? status?.accounts[0];
-	const pending = status?.login?.status === "pending";
-	const displayError = error || (status?.login?.status === "error" ? status.login.error : null) || status?.quotaError || null;
+	const enabled = status?.enabled === true;
+	const installed = status?.cliInstalled === true;
+	const active = status?.authenticated === true;
+	const profiles = status?.profiles ?? [];
+	const selectedValue = status?.activeProfile ?? "default";
+	const defaultProfile = profiles.find((p) => p.isDefault);
+	const displayError = error || status?.quotaError || status?.modelsError || null;
 
 	return (
 		<div className="flex flex-col gap-2.5" data-testid="antigravity-connection">
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				<div className="flex flex-wrap items-center gap-2">
-					{activeAccount ? (
-						<>
-							<span className="flex items-center gap-1.5 font-ui text-xs font-medium text-foreground">
-								<GoogleIcon />
-								Google
-							</span>
-							<select
-								aria-label="Google account"
-								value={activeAccount.id}
-								disabled={busy || pending}
-								onChange={(e) => void runAction({ action: "select", accountId: e.target.value }, true)}
-								className="min-w-0 rounded-sm border border-border bg-background px-2 py-1 text-xs text-foreground"
-							>
-								{status?.accounts.map((a) => (
-									<option key={a.id} value={a.id}>
-										{a.email || a.label}
-									</option>
-								))}
-							</select>
-						</>
-					) : (
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							data-testid="antigravity-login"
-							disabled={busy || pending}
-							onClick={() => void runAction({ action: "login" })}
-							className="cursor-pointer gap-2"
-						>
-							<GoogleIcon />
-							Sign in with Google
-						</Button>
-					)}
-
-					{status?.dshImportAvailable && !activeAccount && (
-						<Button
-							type="button"
-							variant="ghost"
-							size="sm"
-							data-testid="antigravity-import-dsh"
-							disabled={busy || pending}
-							onClick={() => void runAction({ action: "import-dsh" }, true)}
-							className="cursor-pointer text-xs text-muted-foreground hover:text-foreground"
-						>
-							Import from DSH
-						</Button>
+				<div className="flex flex-wrap items-center gap-2.5">
+					<span className="flex items-center gap-1.5 font-prose text-(length:--lh-prose-size) text-foreground">
+						<GoogleIcon />
+						Google (agy CLI)
+					</span>
+					<Toggle
+						label="Google (agy CLI)"
+						checked={enabled}
+						disabled={busy || !status}
+						onChange={(next) => void runAction({ action: next ? "enable" : "disable" }, true)}
+					/>
+					{installed && (
+						<span className="font-mono text-[11px] text-muted-foreground">
+							{status?.cliVersion ? `v${status.cliVersion}` : "CLI ready"}
+							{status?.myAgyAvailable ? " · my-agy" : ""}
+							{active && status?.modelCount ? ` · ${status.modelCount} models` : ""}
+						</span>
 					)}
 				</div>
 
-				{activeAccount && (
+				{active && (
 					<div className="flex flex-wrap items-center gap-1.5">
 						{!setup && (
 							<Button
 								type="button"
 								variant="ghost"
 								size="xs"
-								disabled={busy || pending}
-								onClick={() => {
-									void fetchAntigravityStatus(true).then(() => notifySettingsSaved("models"));
-								}}
+								data-testid="antigravity-refresh"
+								disabled={busy}
+								onClick={() => void runAction({ action: "refresh" }, true)}
 								className="cursor-pointer"
 							>
-								Discover models & quota
-							</Button>
-						)}
-						{status?.dshImportAvailable && (
-							<Button
-								type="button"
-								variant="ghost"
-								size="xs"
-								disabled={busy || pending}
-								onClick={() => void runAction({ action: "import-dsh" }, true)}
-								className="cursor-pointer"
-							>
-								Sync DSH
+								{busy ? "Refreshing…" : "Refresh models & quota"}
 							</Button>
 						)}
 						<Button
 							type="button"
 							variant="ghost"
 							size="xs"
-							disabled={busy || pending}
-							onClick={() => void runAction({ action: "login" })}
+							data-testid="antigravity-apply-defaults"
+							disabled={busy}
+							onClick={() => void runAction({ action: "apply-defaults" }, true)}
 							className="cursor-pointer"
 						>
-							Add account
-						</Button>
-						<Button
-							type="button"
-							variant="ghost"
-							size="xs"
-							disabled={busy || pending}
-							onClick={() => void runAction({ action: "remove", accountId: activeAccount.id })}
-							className="cursor-pointer text-red-400 hover:bg-red-500/10 hover:text-red-300"
-						>
-							Disconnect
+							Use as defaults
 						</Button>
 					</div>
 				)}
 			</div>
 
-			{pending && (
-				<div className="flex flex-col gap-2.5 rounded-sm border border-border/60 bg-muted/30 p-3 text-xs">
-					<div className="flex flex-wrap items-center justify-between gap-2">
-						<span className="text-muted-foreground">
-							Open the Google sign-in URL below (or copy it into your browser):
-						</span>
-						<Button
-							type="button"
-							variant="ghost"
-							size="xs"
-							onClick={() => void runAction({ action: "cancel" })}
-						>
-							Cancel
-						</Button>
-					</div>
-					{status?.login?.authUrl && (
-						<div className="flex flex-wrap items-center gap-2">
-							<input
-								type="text"
-								readOnly
-								value={status.login.authUrl}
-								onFocus={(e) => e.currentTarget.select()}
-								aria-label="Google OAuth sign-in URL"
-								className="min-w-0 flex-1 rounded-sm border border-border bg-background px-2 py-1 font-mono text-[11px] text-foreground"
-							/>
-							<Button
-								type="button"
-								variant="outline"
-								size="xs"
-								onClick={() => {
-									if (!status.login.authUrl) return;
-									void navigator.clipboard?.writeText(status.login.authUrl).then(() => {
-										setCopied(true);
-										setTimeout(() => setCopied(false), 1800);
-									});
-								}}
-								className="cursor-pointer"
-							>
-								{copied ? "Copied!" : "Copy URL"}
-							</Button>
-							<a
-								href={status.login.authUrl}
-								target="_blank"
-								rel="noreferrer"
-								className="inline-flex h-6 items-center rounded-sm border border-border bg-background px-2.5 font-ui text-xs text-foreground transition-colors hover:bg-muted"
-							>
-								Open in browser ↗
-							</a>
-						</div>
-					)}
-					<div className="flex items-center gap-2 pt-0.5">
-						<input
-							type="text"
-							value={callbackInput}
-							onChange={(e) => setCallbackInput(e.target.value)}
-							placeholder="Or paste callback URL (http://localhost:51121/oauth-callback?code=...)"
-							className="min-w-0 flex-1 rounded-sm border border-border bg-background px-2 py-1 font-mono text-[11px] text-foreground"
-						/>
-						<Button
-							type="button"
-							variant="outline"
-							size="xs"
-							disabled={!callbackInput.trim() || busy}
-							onClick={() => {
-								void runAction({ action: "callback", callbackUrl: callbackInput }, true);
-								setCallbackInput("");
-							}}
-						>
-							Submit callback
-						</Button>
-					</div>
+			{!installed && status && (
+				<p className="text-xs leading-relaxed text-muted-foreground">
+					<code>agy</code> CLI not found on the server. Install and sign in via <code>agy</code> (or <code>my-agy login</code>) in your terminal—LearnHarness never uses direct Google OAuth.
+				</p>
+			)}
+
+			{installed && enabled && status?.myAgyAvailable && profiles.length > 0 && (
+				<div className="flex flex-wrap items-center gap-2">
+					<span className="text-xs text-muted-foreground">Profile</span>
+					<select
+						aria-label="Google agy CLI profile"
+						data-testid="antigravity-profile-select"
+						value={selectedValue}
+						disabled={busy}
+						onChange={(e) => void runAction({ action: "select", profile: e.target.value }, true)}
+						className="min-w-0 rounded-sm border border-border bg-background px-2 py-1 text-xs text-foreground"
+					>
+						<option value="default">
+							Default{defaultProfile ? ` (${defaultProfile.id}${defaultProfile.email ? ` · ${defaultProfile.email}` : ""})` : ""}
+						</option>
+						{profiles.map((p) => (
+							<option key={p.id} value={p.id}>
+								{p.id}
+								{p.email ? ` · ${p.email}` : ""}
+								{p.container ? ` [${p.container}${p.state && p.state !== "unknown" ? `:${p.state}` : ""}]` : ""}
+							</option>
+						))}
+					</select>
 				</div>
 			)}
 
-			{activeAccount && !setup && status?.quota && status.quota.groups.length > 0 && (
-				<div className="mt-1 flex flex-col gap-2 rounded-sm border border-border/50 bg-card/40 p-2.5" data-testid="antigravity-quota-groups">
+			{installed && enabled && !setup && (
+				<p className="text-xs leading-relaxed text-muted-foreground">
+					Runs through the official <code>agy --output-format stream-json</code> CLI{status?.myAgyAvailable ? " inside your my-agy VPN namespace" : ""}. Sign in and switch accounts externally with <code>{status?.myAgyAvailable ? "my-agy login" : "agy"}</code>.
+				</p>
+			)}
+
+			{active && !setup && status?.quota && status.quota.groups.length > 0 && (
+				<div
+					className="mt-1 flex flex-col gap-2 rounded-sm border border-border/50 bg-card/40 p-2.5"
+					data-testid="antigravity-quota-groups"
+				>
 					{status.quota.groups.map((group) => (
 						<div key={group.displayName} className="flex flex-col gap-0.5">
 							<div className="text-[11px] font-medium text-muted-foreground">{group.displayName}</div>
@@ -366,7 +262,7 @@ export function AntigravityConnection({ setup = false }: { setup?: boolean }) {
 
 /**
  * Compact quota indicator rendered beside ModelControl in the stats/composer
- * bar whenever an Antigravity model is active.
+ * bar whenever an Antigravity (`agy` CLI) model is active.
  */
 export function AntigravityQuotaPill({
 	provider,
@@ -389,10 +285,9 @@ export function AntigravityQuotaPill({
 	const quota = status.quota;
 	const isClaudeOrGpt = modelId ? /^(claude-|gpt-)/i.test(modelId) : false;
 
-	// Prefer 5-hour bucket for the active model's pool, else model-level quota
-	const poolGroup = quota?.groups.find((g) =>
-		isClaudeOrGpt ? /claude|gpt/i.test(g.displayName) : /gemini/i.test(g.displayName),
-	) ?? quota?.groups[0];
+	const poolGroup =
+		quota?.groups.find((g) => (isClaudeOrGpt ? /claude|gpt/i.test(g.displayName) : /gemini/i.test(g.displayName))) ??
+		quota?.groups[0];
 	const activeBucket =
 		poolGroup?.buckets.find((b) => !b.disabled && /5[- ]*hour|5h/i.test(`${b.id} ${b.label} ${b.window ?? ""}`)) ??
 		poolGroup?.buckets.find((b) => !b.disabled);
@@ -403,7 +298,7 @@ export function AntigravityQuotaPill({
 	if (pct === undefined) return null;
 
 	const rounded = Math.round(pct);
-	const hintLabel = `Google quota: ${pct}% remaining${resetLabel ? ` (resets in ${resetLabel})` : ""} — click to refresh`;
+	const hintLabel = `Google (agy CLI) quota: ${pct}% remaining${resetLabel ? ` (resets in ${resetLabel})` : ""} — click to refresh`;
 
 	return (
 		<Hint label={hintLabel} side="bottom">

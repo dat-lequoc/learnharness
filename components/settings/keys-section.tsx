@@ -596,11 +596,11 @@ export function KeysSection({
 			</SettingsGroup>
 
 			<SettingsGroup label="Subscriptions" testid="group-subscriptions">
-				<div data-testid="group-antigravity" className="mb-2 border-b border-border/50 pb-2.5"><AntigravityConnection /></div>
 				<SubscriptionConnections />
 			</SettingsGroup>
 
 			<SettingsGroup label="External CLI" testid="group-external-cli">
+				<div data-testid="group-antigravity" className="mb-3 border-b border-border/50 pb-3"><AntigravityConnection /></div>
 				<ClaudeCodeInstallationStatus />
 			</SettingsGroup>
 

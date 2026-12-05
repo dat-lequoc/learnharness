@@ -1,0 +1,613 @@
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { createInterface } from "node:readline";
+import { isDeepStrictEqual } from "node:util";
+import {
+	createAssistantMessageEventStream,
+	type Api,
+	type AssistantMessage,
+	type AssistantMessageEventStream,
+	type Message,
+	type Model,
+	type SimpleStreamOptions,
+	type StreamFunction,
+	type ToolCall,
+	type ToolResultMessage,
+	type TranscriptContext,
+} from "@earendil-works/pi-ai";
+import { configurationForReuse, conversationForReuse } from "../claude-code/reuse-context.ts";
+import { offerWorkerContinuation } from "../worker-request-admission.ts";
+import { buildAgyEnv, cleanCliOutput, resolveAgyInvocation } from "./binary.ts";
+import { getSelectedAntigravityProfile, resolveAgyModelFlags } from "./catalog.ts";
+import { parseAgyStreamLine, type AgyStreamEvent, type AgyUsage } from "./cli-events.ts";
+import {
+	addLiveAgyProcess,
+	getLiveAgyProcess,
+	removeLiveAgyProcess,
+	type LiveAgyProcess,
+} from "./live-processes.ts";
+import {
+	AGY_AGENT_NAME,
+	createAgyTurnWorkspace,
+	type AgyToolBridge,
+	type PendingAgyToolCall,
+} from "./tool-bridge.ts";
+import { toAgyInput, toAgyStreamJsonInput } from "./transcript.ts";
+
+export interface RunAgyOptions {
+	cwd: string;
+	env: NodeJS.ProcessEnv;
+	profile: string;
+	signal?: AbortSignal;
+}
+
+export type RunAgy = (
+	agyArgs: string[],
+	options: RunAgyOptions,
+) => ChildProcessWithoutNullStreams | null | Promise<ChildProcessWithoutNullStreams | null>;
+
+const ABORT_MESSAGE = "Request was aborted";
+const CLI_NOT_FOUND_MESSAGE = "agy CLI not found. Install Antigravity CLI (or my-agy) on the server.";
+const START_FAILED_MESSAGE = "agy CLI failed to start";
+
+export function toAgyArgs(modelId: string, thinkingLevel: SimpleStreamOptions["reasoning"]): string[] {
+	return [
+		"--agent",
+		AGY_AGENT_NAME,
+		...resolveAgyModelFlags(modelId, thinkingLevel),
+		"--input-format",
+		"stream-json",
+		"--output-format",
+		"stream-json",
+		"--disable-slash-commands",
+		"--dangerously-skip-permissions",
+	];
+}
+
+export function createAgyLauncher(spawnProcess: typeof spawn = spawn): RunAgy {
+	return (agyArgs, options) => {
+		if (options.signal?.aborted) throw new Error(ABORT_MESSAGE);
+		const invocation = resolveAgyInvocation(agyArgs, options.profile);
+		if (!invocation) return null;
+		return spawnProcess(invocation.command, invocation.args, {
+			cwd: options.cwd,
+			env: options.env,
+			stdio: "pipe",
+		});
+	};
+}
+
+function createOutput(model: Model<Api>): AssistantMessage {
+	return {
+		role: "assistant",
+		content: [],
+		api: model.api,
+		provider: model.provider,
+		model: model.id,
+		usage: {
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+			totalTokens: 0,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+		},
+		stopReason: "pending",
+		timestamp: Date.now(),
+	};
+}
+
+class AgyTurn {
+	private readonly output: AssistantMessage;
+	private textContentIndex: number | null = null;
+	private activeStepIndex: number | null = null;
+	private sawStepUsage = false;
+	started = false;
+	finished = false;
+
+	constructor(
+		private readonly stream: AssistantMessageEventStream,
+		model: Model<Api>,
+	) {
+		this.output = createOutput(model);
+	}
+
+	getMessage(): AssistantMessage {
+		return this.output;
+	}
+
+	private ensureStarted(): void {
+		if (this.started) return;
+		this.started = true;
+		this.stream.push({ type: "start", partial: this.output });
+	}
+
+	private appendText(delta: string): void {
+		if (!delta) return;
+		this.ensureStarted();
+		if (this.textContentIndex === null) {
+			this.textContentIndex = this.output.content.length;
+			this.output.content.push({ type: "text", text: "" });
+			this.stream.push({ type: "text_start", contentIndex: this.textContentIndex, partial: this.output });
+		}
+		const block = this.output.content[this.textContentIndex];
+		if (block && block.type === "text") {
+			block.text += delta;
+			this.stream.push({
+				type: "text_delta",
+				contentIndex: this.textContentIndex,
+				delta,
+				partial: this.output,
+			});
+		}
+	}
+
+	private closeTextBlock(): void {
+		if (this.textContentIndex === null) return;
+		const idx = this.textContentIndex;
+		const block = this.output.content[idx];
+		this.textContentIndex = null;
+		if (block && block.type === "text") {
+			this.stream.push({ type: "text_end", contentIndex: idx, content: block.text, partial: this.output });
+		}
+	}
+
+	private applyUsage(usage: AgyUsage, fromStep: boolean): void {
+		if (fromStep) this.sawStepUsage = true;
+		else if (this.sawStepUsage) return;
+		this.output.usage.input = usage.inputTokens;
+		this.output.usage.output = usage.outputTokens;
+		this.output.usage.cacheRead = usage.cacheReadTokens;
+		this.output.usage.cacheWrite = 0;
+		this.output.usage.totalTokens = usage.totalTokens || usage.inputTokens + usage.outputTokens + usage.cacheReadTokens;
+	}
+
+	handleEvent(event: AgyStreamEvent): void {
+		if (this.finished) return;
+
+		switch (event.type) {
+			case "init":
+				return;
+
+			case "agentDelta": {
+				if (this.activeStepIndex !== null && event.stepIndex !== this.activeStepIndex) {
+					this.closeTextBlock();
+				}
+				this.activeStepIndex = event.stepIndex;
+				if (event.textDelta) {
+					this.appendText(event.textDelta);
+				}
+				if (event.usage) {
+					this.applyUsage(event.usage, true);
+				}
+				if (event.state === "DONE") {
+					this.closeTextBlock();
+					this.activeStepIndex = null;
+				}
+				return;
+			}
+
+			case "toolStep": {
+				// Close any open text block before tool execution begins.
+				this.closeTextBlock();
+				this.activeStepIndex = null;
+				return;
+			}
+
+			case "result": {
+				this.closeTextBlock();
+				if (event.usage) {
+					this.applyUsage(event.usage, false);
+				}
+				if (event.status.toUpperCase() !== "SUCCESS") {
+					const msg = event.error || `agy CLI finished with status ${event.status}`;
+					this.fail(msg, event.status.toUpperCase() === "CANCELED" ? "aborted" : "error");
+					return;
+				}
+				// If no streaming deltas arrived (e.g., short one-shot response), emit result.response
+				const hasText = this.output.content.some((b) => b.type === "text" && b.text.length > 0);
+				if (!hasText && event.response) {
+					this.appendText(event.response);
+					this.closeTextBlock();
+				}
+				this.ensureStarted();
+				this.output.stopReason = "stop";
+				this.finished = true;
+				this.stream.push({ type: "done", reason: "stop", message: this.output });
+				this.stream.end();
+				return;
+			}
+		}
+	}
+
+	admitToolCall(call: PendingAgyToolCall): void {
+		if (this.finished) return;
+		this.closeTextBlock();
+		this.ensureStarted();
+
+		const toolCall: ToolCall = {
+			type: "toolCall",
+			id: call.id,
+			name: call.name,
+			arguments: call.arguments,
+		};
+		const contentIndex = this.output.content.length;
+		this.output.content.push(toolCall);
+		this.stream.push({ type: "toolcall_start", contentIndex, partial: this.output });
+		this.stream.push({ type: "toolcall_end", contentIndex, toolCall, partial: this.output });
+
+		this.output.stopReason = "toolUse";
+		this.finished = true;
+		this.stream.push({ type: "done", reason: "toolUse", message: this.output });
+		this.stream.end();
+	}
+
+	fail(message: string, reason: "aborted" | "error"): void {
+		if (this.finished) return;
+		this.closeTextBlock();
+		this.finished = true;
+		this.output.stopReason = reason;
+		this.output.errorMessage = message;
+		this.stream.push({ type: "error", reason, error: this.output });
+		this.stream.end();
+	}
+}
+
+class AgyProcess implements LiveAgyProcess {
+	toolCallIds: string[] = [];
+	private stderr = "";
+	private closed = false;
+	private stopping = false;
+	private killTimer: NodeJS.Timeout | undefined;
+	private admitTimer: NodeJS.Timeout | undefined;
+	private signal: AbortSignal | undefined;
+	private workerOwner: AbortSignal | undefined;
+	private admitted: PendingAgyToolCall[] = [];
+	private queuedCall: PendingAgyToolCall | null = null;
+	private sawToolStepForTurn = false;
+
+	constructor(
+		private readonly child: ChildProcessWithoutNullStreams,
+		private readonly bridge: AgyToolBridge,
+		private turn: AgyTurn,
+		readonly owner: symbol,
+		readonly sessionId: string | undefined,
+		private readonly configuration: unknown,
+		private conversation: unknown[],
+	) {}
+
+	start(stdinLine: string, signal: AbortSignal | undefined): void {
+		this.child.once("close", (code: number | null) => {
+			const detail = cleanCliOutput(this.stderr).trim();
+			const fallback = detail
+				? `agy CLI exited (${code ?? "signal"}): ${detail.slice(-400)}`
+				: `agy CLI exited with code ${code}`;
+			this.handleClose(fallback);
+		});
+
+		this.child.once("error", (error) => {
+			console.error("agy CLI process failed:", error);
+			this.turn.fail(START_FAILED_MESSAGE, "error");
+			this.handleClose(START_FAILED_MESSAGE);
+		});
+
+		this.child.stderr.setEncoding("utf8");
+		this.child.stderr.on("data", (chunk: string) => {
+			this.stderr = (this.stderr + chunk).slice(-65_536);
+		});
+		this.child.stdin.on("error", () => {
+			// Ignore EPIPE when child exits early
+		});
+
+		createInterface({ input: this.child.stdout }).on("line", (line) => {
+			this.handleLine(line);
+		});
+
+		this.setSignal(signal);
+		if (!this.stopping) {
+			try {
+				this.child.stdin.write(`${stdinLine}\n`);
+			} catch {
+				// handled by close/error listeners
+			}
+		}
+	}
+
+	handleBridgeCall(call: PendingAgyToolCall): void {
+		if (this.stopping || this.turn.finished) return;
+		this.queuedCall = call;
+		if (this.sawToolStepForTurn) {
+			this.flushQueuedCall();
+			return;
+		}
+		// Wait briefly for stdout's preceding `agent_response` DONE + `tool` ACTIVE
+		// lines so final text_delta and per-step usage are always attached first.
+		clearTimeout(this.admitTimer);
+		this.admitTimer = setTimeout(() => this.flushQueuedCall(), 150);
+		this.admitTimer.unref();
+	}
+
+	private flushQueuedCall(): void {
+		clearTimeout(this.admitTimer);
+		this.admitTimer = undefined;
+		const call = this.queuedCall;
+		if (!call || this.stopping || this.turn.finished) return;
+		this.queuedCall = null;
+		this.sawToolStepForTurn = false;
+		this.admitted = [call];
+		this.toolCallIds = [call.id];
+		this.turn.admitToolCall(call);
+		this.conversation.push(...structuredClone(conversationForReuse([this.turn.getMessage()])));
+
+		if (this.sessionId) {
+			addLiveAgyProcess(this);
+			const parkedTurn = this.turn;
+			const request = this.signal;
+			offerWorkerContinuation(request, {
+				message: parkedTurn.getMessage(),
+				handoff: (owner) => {
+					if (this.turn !== parkedTurn || this.signal !== request || this.stopping || this.closed) return;
+					this.workerOwner = owner;
+					this.setSignal(owner);
+					return () => {
+						if (this.turn === parkedTurn && this.workerOwner === owner) this.kill();
+					};
+				},
+			});
+		} else {
+			// No session scope for reuse: return the tool call, then replay cleanly next turn
+			this.kill();
+		}
+	}
+
+	canContinue(
+		owner: symbol,
+		sessionId: string | undefined,
+		configuration: unknown,
+		messages: Message[],
+		results: ToolResultMessage[],
+	): boolean {
+		const conversation = conversationForReuse(messages);
+		return (
+			!this.stopping &&
+			!this.closed &&
+			owner === this.owner &&
+			!!sessionId &&
+			sessionId === this.sessionId &&
+			isDeepStrictEqual(configuration, this.configuration) &&
+			isDeepStrictEqual(conversation.slice(0, this.conversation.length), this.conversation) &&
+			conversation.length === this.conversation.length + this.admitted.length &&
+			results.length === this.admitted.length &&
+			new Set(results.map((r) => r.toolCallId)).size === results.length &&
+			this.admitted.every((call) => results.some((r) => r.toolCallId === call.id && r.toolName === call.name))
+		);
+	}
+
+	continueTurn(
+		turn: AgyTurn,
+		messages: Message[],
+		results: ToolResultMessage[],
+		signal: AbortSignal | undefined,
+	): void {
+		removeLiveAgyProcess(this);
+		const admitted = this.admitted;
+		this.admitted = [];
+		this.toolCallIds = [];
+		this.queuedCall = null;
+		this.sawToolStepForTurn = false;
+		clearTimeout(this.admitTimer);
+		this.admitTimer = undefined;
+		this.conversation = structuredClone(conversationForReuse(messages));
+		this.turn = turn;
+		this.workerOwner = undefined;
+		this.setSignal(signal);
+		if (this.stopping) return;
+
+		for (const call of admitted) {
+			const result = results.find((candidate) => candidate.toolCallId === call.id);
+			if (result) this.bridge.resolveToolCall(call, result);
+		}
+	}
+
+	kill(): void {
+		this.workerOwner = undefined;
+		this.setSignal(undefined);
+		this.stopChild();
+	}
+
+	private stopChild(): void {
+		removeLiveAgyProcess(this);
+		if (this.stopping || this.closed) return;
+		this.stopping = true;
+		// Close stdin first so `agy --input-format stream-json` exits cleanly (even under `my-agy` nsenter)
+		try {
+			this.child.stdin.end();
+		} catch {
+			// ignore
+		}
+		try {
+			this.child.kill("SIGTERM");
+		} catch {
+			// ignore EPERM under sudo/nsenter; closing stdin + bridge exits cleanly
+		}
+		this.killTimer = setTimeout(() => {
+			try {
+				this.child.kill("SIGKILL");
+			} catch {
+				// ignore
+			}
+		}, 1500);
+		this.killTimer.unref();
+	}
+
+	private readonly abort = () => {
+		this.turn.fail(ABORT_MESSAGE, "aborted");
+		this.kill();
+	};
+
+	private setSignal(signal: AbortSignal | undefined): void {
+		this.signal?.removeEventListener("abort", this.abort);
+		this.signal = signal;
+		signal?.addEventListener("abort", this.abort, { once: true });
+		if (signal?.aborted) this.abort();
+	}
+
+	private handleLine(line: string): void {
+		if (this.stopping || !line.trim()) return;
+		const event = parseAgyStreamLine(line);
+		if (!event) return;
+		if (this.turn.finished) return;
+
+		this.turn.handleEvent(event);
+		if (event.type === "toolStep" && event.state === "ACTIVE" && event.mcpServer === "learnharness") {
+			this.sawToolStepForTurn = true;
+			if (this.queuedCall) {
+				this.flushQueuedCall();
+				return;
+			}
+		}
+		if (this.turn.finished) {
+			// Turn ended with final response or error: gracefully close `agy`
+			this.kill();
+		}
+	}
+
+	private handleClose(message: string): void {
+		if (this.closed) return;
+		this.closed = true;
+		clearTimeout(this.killTimer);
+		clearTimeout(this.admitTimer);
+		removeLiveAgyProcess(this);
+		this.setSignal(undefined);
+		if (!this.turn.finished) {
+			this.turn.fail(message, "error");
+		}
+		this.bridge.close().catch((error: unknown) => {
+			console.error("agy CLI cleanup failed:", error);
+		});
+	}
+}
+
+function continueLiveProcess(
+	turn: AgyTurn,
+	owner: symbol,
+	sessionId: string | undefined,
+	configuration: unknown,
+	messages: Message[],
+	signal: AbortSignal | undefined,
+): boolean {
+	const assistantIndex = messages.findLastIndex((m) => m.role === "assistant");
+	const assistant = messages[assistantIndex];
+	if (assistant?.role !== "assistant") return false;
+	const ids = assistant.content.flatMap((b) => (b.type === "toolCall" ? [b.id] : []));
+	const proc = getLiveAgyProcess(ids, owner, sessionId);
+	if (!(proc instanceof AgyProcess)) return false;
+
+	const trailing = messages.slice(assistantIndex + 1);
+	const results = trailing.filter((m) => m.role === "toolResult");
+	if (trailing.length !== results.length || !proc.canContinue(owner, sessionId, configuration, messages, results)) {
+		proc.kill();
+		return false;
+	}
+	proc.continueTurn(turn, messages, results, signal);
+	return true;
+}
+
+async function startProcess(
+	runAgy: RunAgy,
+	turn: AgyTurn,
+	model: Model<Api>,
+	context: TranscriptContext,
+	options: SimpleStreamOptions | undefined,
+	owner: symbol,
+	configuration: unknown,
+	profile: string,
+): Promise<void> {
+	if (options?.signal?.aborted) {
+		turn.fail(ABORT_MESSAGE, "aborted");
+		return;
+	}
+
+	const input = toAgyInput(context.messages);
+	let agyProcess: AgyProcess | undefined;
+
+	const bridge = await createAgyTurnWorkspace({
+		systemPrompt: input.systemPrompt,
+		tools: input.tools,
+		attachedImages: input.attachedImages,
+		callbacks: {
+			onCall: (call) => agyProcess?.handleBridgeCall(call),
+			onError: (err) => {
+				turn.fail(err.message, "error");
+				agyProcess?.kill();
+			},
+		},
+	});
+
+	if (options?.signal?.aborted) {
+		turn.fail(ABORT_MESSAGE, "aborted");
+		await bridge.close();
+		return;
+	}
+
+	let child: ChildProcessWithoutNullStreams | null;
+	try {
+		const args = toAgyArgs(model.id, options?.reasoning);
+		child = await runAgy(args, {
+			cwd: bridge.cwd,
+			env: buildAgyEnv(),
+			profile,
+			signal: options?.signal,
+		});
+	} catch (error) {
+		await bridge.close();
+		throw error;
+	}
+
+	if (!child) {
+		turn.fail(CLI_NOT_FOUND_MESSAGE, "error");
+		await bridge.close();
+		return;
+	}
+
+	agyProcess = new AgyProcess(
+		child,
+		bridge,
+		turn,
+		owner,
+		options?.sessionId,
+		configuration,
+		structuredClone(conversationForReuse(context.messages)),
+	);
+	agyProcess.start(toAgyStreamJsonInput(input.promptText), options?.signal);
+}
+
+export function createAntigravityStreamFunction(
+	runAgy: RunAgy = createAgyLauncher(),
+	getProfile: () => string = getSelectedAntigravityProfile,
+): StreamFunction<Api, SimpleStreamOptions> {
+	const owner = Symbol("antigravity agy-cli stream owner");
+	return (model, context, options) => {
+		const stream = createAssistantMessageEventStream();
+		const turn = new AgyTurn(stream, model);
+		const profile = getProfile();
+		const effort = options?.reasoning ?? "default";
+		const configuration = {
+			request: configurationForReuse(model, context, effort),
+			profile,
+		};
+
+		if (continueLiveProcess(turn, owner, options?.sessionId, configuration, context.messages, options?.signal)) {
+			return stream;
+		}
+
+		startProcess(runAgy, turn, model, context, options, owner, configuration, profile).catch((error: unknown) => {
+			const aborted = options?.signal?.aborted === true;
+			const msg = aborted ? ABORT_MESSAGE : error instanceof Error ? error.message : START_FAILED_MESSAGE;
+			turn.fail(msg, aborted ? "aborted" : "error");
+		});
+
+		return stream;
+	};
+}
+
+export const antigravityStream: StreamFunction<Api, SimpleStreamOptions> = createAntigravityStreamFunction();

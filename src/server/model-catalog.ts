@@ -23,7 +23,7 @@ import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { piModels } from "../agent/models.ts";
 import { customProviderAvailable } from "./custom-provider.ts";
 import { chatGPTConnected, chatGPTModel, chatGPTModels, refreshChatGPTModels } from "../agent/chatgpt-bridge.ts";
-import { antigravityConnected, antigravityModel, antigravityModels, fetchAntigravityQuota } from "../agent/antigravity.ts";
+import { antigravityConnected, antigravityModel, antigravityModels, fetchAntigravityQuota, refreshAntigravityModels } from "../agent/antigravity.ts";
 import { NATIVE_SUBSCRIPTIONS } from "../core/contracts/subscriptions.ts";
 import { nativeSubscriptionId, nativeSubscriptionConnected, nativeSubscriptionModel, nativeSubscriptionModels, refreshSubscriptionModels } from "../agent/subscription-bridge.ts";
 
@@ -31,7 +31,11 @@ export async function refreshConnectionCatalog(provider?: string, force = false)
 	await Promise.all([
 		// The subscription bridge still trusts only the bundled OpenAI catalog.
 		!provider || provider === "chatgpt" ? refreshChatGPTModels(getBuiltinModels("openai").filter((m): m is Model<"openai-responses"> => m.api === "openai-responses")) : Promise.resolve(),
-		!provider || provider === "antigravity" ? (antigravityConnected() ? fetchAntigravityQuota({ force }).then(() => {}) : Promise.resolve()) : Promise.resolve(),
+		!provider || provider === "antigravity"
+			? (antigravityConnected()
+				? Promise.all([refreshAntigravityModels({ force }), fetchAntigravityQuota({ force })]).then(() => {})
+				: Promise.resolve())
+			: Promise.resolve(),
 		!provider || nativeSubscriptionId(provider) ? refreshSubscriptionModels() : Promise.resolve(),
 	]);
 }

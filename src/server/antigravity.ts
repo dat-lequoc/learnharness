@@ -1,11 +1,7 @@
 /**
- * Server composition seam for Google Antigravity / Cloud Code Assist:
- * re-exports the agent-layer OAuth/quota functions for app/api/antigravity
- * and wires the auto-select hook that pins:
- *   - strong → antigravity / gemini-4-argon (high)
- *   - cheap  → antigravity / gemini-3.8-flash-high (high)
- *   - vision → antigravity / gemini-4-argon (high)
- * whenever a Google account signs in or is activated.
+ * Server composition seam for Google Antigravity via the official `agy` CLI
+ * (`--output-format stream-json`, `agy models`, `agy usage`, and optional
+ * `my-agy` profile isolation).
  */
 
 import {
@@ -19,16 +15,14 @@ import { CURRENT_SETTINGS_VERSION, type ModelsSettings } from "../core/settings.
 import { readSettings, writeSettings } from "../store/settings.ts";
 import {
 	antigravityConnected,
-	beginAntigravityLogin,
-	cancelAntigravityLogin,
 	fetchAntigravityQuota,
 	getAntigravityStatus,
-	importDshAntigravityAccounts,
-	onAntigravityLoginSuccess,
-	removeAntigravityAccount,
-	selectAntigravityAccount,
-	submitAntigravityCallbackUrl,
+	refreshAntigravityModels,
+	resolveDefaultAntigravitySlotIds,
+	selectAntigravityProfile,
+	setAntigravityEnabled,
 } from "../agent/antigravity.ts";
+import { initAuthEnv } from "./keys.ts";
 
 export const ANTIGRAVITY_DEFAULT_SLOTS: ModelsSettings = {
 	strong: {
@@ -47,25 +41,35 @@ export const ANTIGRAVITY_DEFAULT_SLOTS: ModelsSettings = {
 
 export function applyAntigravityDefaultSlots(): ModelsSettings {
 	const current = readSettings() ?? { version: CURRENT_SETTINGS_VERSION };
-	const models: ModelsSettings = { ...ANTIGRAVITY_DEFAULT_SLOTS };
+	const ids = resolveDefaultAntigravitySlotIds();
+	const models: ModelsSettings = {
+		strong: {
+			model: { provider: ANTIGRAVITY_PROVIDER, id: ids.strong },
+			thinkingLevel: ANTIGRAVITY_DEFAULT_LEVEL,
+		},
+		cheap: {
+			model: { provider: ANTIGRAVITY_PROVIDER, id: ids.cheap },
+			thinkingLevel: ANTIGRAVITY_DEFAULT_LEVEL,
+		},
+		vision: {
+			model: { provider: ANTIGRAVITY_PROVIDER, id: ids.vision },
+			thinkingLevel: ANTIGRAVITY_DEFAULT_LEVEL,
+		},
+	};
 	writeSettings({ ...current, models });
 	return models;
 }
 
-// Register the login/activation hook so completing Google OAuth in the browser
-// automatically configures the Strong, Cheap, and Vision slots.
-onAntigravityLoginSuccess(() => {
-	applyAntigravityDefaultSlots();
-});
+export async function antigravityStatus(options: { refreshQuota?: boolean; refreshModels?: boolean } = {}) {
+	initAuthEnv();
+	return getAntigravityStatus(options);
+}
 
 export {
 	antigravityConnected,
-	beginAntigravityLogin,
-	cancelAntigravityLogin,
 	fetchAntigravityQuota,
 	getAntigravityStatus,
-	importDshAntigravityAccounts,
-	removeAntigravityAccount,
-	selectAntigravityAccount,
-	submitAntigravityCallbackUrl,
+	refreshAntigravityModels,
+	selectAntigravityProfile,
+	setAntigravityEnabled,
 };

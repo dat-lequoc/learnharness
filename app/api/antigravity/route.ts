@@ -1,18 +1,14 @@
 import {
+	antigravityStatus,
 	applyAntigravityDefaultSlots,
-	beginAntigravityLogin,
-	cancelAntigravityLogin,
-	getAntigravityStatus,
-	importDshAntigravityAccounts,
-	removeAntigravityAccount,
-	selectAntigravityAccount,
-	submitAntigravityCallbackUrl,
+	selectAntigravityProfile,
+	setAntigravityEnabled,
 } from "@/src/server";
 
 export async function GET(request: Request) {
 	const url = new URL(request.url);
-	const refreshQuota = url.searchParams.get("refresh") === "1";
-	const status = await getAntigravityStatus({ refreshQuota });
+	const refresh = url.searchParams.get("refresh") === "1";
+	const status = await antigravityStatus({ refreshQuota: refresh, refreshModels: refresh });
 	return Response.json(status, { headers: { "Cache-Control": "no-store" } });
 }
 
@@ -26,51 +22,44 @@ export async function POST(request: Request) {
 
 	const action = body.action;
 	try {
+		let refresh = false;
 		switch (action) {
-			case "login": {
-				await beginAntigravityLogin({
-					openBrowser: body.openBrowser === true,
-					accountId: typeof body.accountId === "string" ? body.accountId : undefined,
-				});
+			case "enable": {
+				setAntigravityEnabled(true);
+				refresh = true;
 				break;
 			}
-			case "cancel": {
-				await cancelAntigravityLogin();
-				break;
-			}
-			case "callback": {
-				if (typeof body.callbackUrl !== "string" || !body.callbackUrl.trim()) {
-					return Response.json({ error: "Missing callback URL." }, { status: 400 });
-				}
-				submitAntigravityCallbackUrl(body.callbackUrl);
+			case "disable": {
+				setAntigravityEnabled(false);
 				break;
 			}
 			case "select": {
-				if (typeof body.accountId !== "string" || !body.accountId.trim()) {
-					return Response.json({ error: "Missing accountId." }, { status: 400 });
+				const profile =
+					typeof body.profile === "string"
+						? body.profile
+						: typeof body.accountId === "string"
+							? body.accountId
+							: "";
+				if (!profile.trim()) {
+					return Response.json({ error: "Missing profile." }, { status: 400 });
 				}
-				selectAntigravityAccount(body.accountId);
+				selectAntigravityProfile(profile);
+				refresh = true;
 				break;
 			}
-			case "remove": {
-				if (typeof body.accountId !== "string" || !body.accountId.trim()) {
-					return Response.json({ error: "Missing accountId." }, { status: 400 });
-				}
-				removeAntigravityAccount(body.accountId);
-				break;
-			}
-			case "import-dsh": {
-				importDshAntigravityAccounts();
+			case "refresh": {
+				refresh = true;
 				break;
 			}
 			case "apply-defaults": {
+				setAntigravityEnabled(true);
 				applyAntigravityDefaultSlots();
 				break;
 			}
 			default:
 				return Response.json({ error: `Unknown action "${String(action)}".` }, { status: 400 });
 		}
-		const status = await getAntigravityStatus({ refreshQuota: action === "import-dsh" || action === "select" });
+		const status = await antigravityStatus({ refreshQuota: refresh, refreshModels: refresh });
 		return Response.json(status, { headers: { "Cache-Control": "no-store" } });
 	} catch (err) {
 		const message = err instanceof Error ? err.message : String(err);

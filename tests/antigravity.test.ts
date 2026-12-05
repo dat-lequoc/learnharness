@@ -1,8 +1,12 @@
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Type } from "typebox";
+import type { AssistantMessage, Message, Tool } from "@earendil-works/pi-ai";
+import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { SETTINGS_FILE } from "../config.ts";
 import {
 	ANTIGRAVITY_CHEAP_MODEL,
@@ -17,87 +21,444 @@ import {
 	antigravityConnected,
 	applyAntigravityDefaultSlots,
 	modelCatalog,
+	setAntigravityEnabled,
 	validateModelsSettings,
 } from "../src/server/index.ts";
+import {
+	agyBinaryOverride,
+	antigravityModel,
+	createAntigravityStreamFunction,
+	parseAgyModelsOutput,
+	parseAgyStreamLine,
+	parseAgyUsageOutput,
+	parseMyAgyList,
+	READ_ATTACHED_IMAGE_TOOL,
+	resolveAgyModelFlags,
+	toAgyInput,
+	toAgyStreamJsonInput,
+} from "../src/agent/antigravity.ts";
 import { piEngineForSpec } from "../src/agent/models.ts";
 
-test("ANTIGRAVITY_DEFAULT_SLOTS pins Strong & Vision to gemini-4-argon (high) and Cheap to gemini-3.8-flash-high (high)", () => {
-	assert.deepEqual(ANTIGRAVITY_DEFAULT_SLOTS, {
-		strong: {
-			model: { provider: ANTIGRAVITY_PROVIDER, id: ANTIGRAVITY_STRONG_MODEL },
-			thinkingLevel: ANTIGRAVITY_DEFAULT_LEVEL,
-		},
-		cheap: {
-			model: { provider: ANTIGRAVITY_PROVIDER, id: ANTIGRAVITY_CHEAP_MODEL },
-			thinkingLevel: ANTIGRAVITY_DEFAULT_LEVEL,
-		},
-		vision: {
-			model: { provider: ANTIGRAVITY_PROVIDER, id: ANTIGRAVITY_VISION_MODEL },
-			thinkingLevel: ANTIGRAVITY_DEFAULT_LEVEL,
-		},
+describe("agy CLI parsers", () => {
+	test("parseAgyModelsOutput groups effort variants and strips spinner lines", () => {
+		const raw = [
+			"\r⠋ Fetching available models...\r⠙ Fetching available models...\rgemini-4-neon-high             Gemini 4 Neon (High)",
+			"gemini-4-neon-xhigh            Gemini 4 Neon (XHigh)",
+			"gemini-4-neon-medium           Gemini 4 Neon (Medium)",
+			"gemini-4-neon-low              Gemini 4 Neon (Low)",
+			"gemini-4-carbon-high           Gemini 4 Carbon (High)",
+			"gemini-4-carbon-low            Gemini 4 Carbon (Low)",
+			"gemini-pro-orchestrator-neon   Orchestrator (Neon)",
+			"claude-opus-5-5-high           Claude Opus 5.5 (High)",
+			"claude-opus-5-5-low            Claude Opus 5.5 (Low)",
+		].join("\n");
+
+		const models = parseAgyModelsOutput(raw);
+		assert.deepEqual(
+			models.map((m) => m.id),
+			["gemini-4-neon", "gemini-4-carbon", "gemini-pro-orchestrator-neon", "claude-opus-5-5"],
+		);
+		const neon = models[0]!;
+		assert.equal(neon.name, "Gemini 4 Neon");
+		assert.deepEqual(neon.effortSlugs, {
+			high: "gemini-4-neon-high",
+			xhigh: "gemini-4-neon-xhigh",
+			medium: "gemini-4-neon-medium",
+			low: "gemini-4-neon-low",
+		});
+		assert.equal(models[2]!.rawSlug, "gemini-pro-orchestrator-neon");
+		assert.equal(models[3]!.contextWindow, 200_000);
+
+		// Non-TTY TSV format (`slug\tDisplay Name`)
+		const tsv = parseAgyModelsOutput(
+			"gemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-neon-low\tGemini 4 Neon (Low)\ngemini-pro-orchestrator\tOrchestrator (Carbon)\n",
+		);
+		assert.deepEqual(
+			tsv.map((m) => m.id),
+			["gemini-4-neon", "gemini-pro-orchestrator"],
+		);
+		assert.deepEqual(tsv[0]!.effortSlugs, { high: "gemini-4-neon-high", low: "gemini-4-neon-low" });
 	});
-	assert.equal(isChatGPTPlan("antigravity:gemini-4-argon"), true);
+
+	test("parseAgyUsageOutput parses Gemini and Claude/GPT quota groups", () => {
+		const raw = [
+			"\r⠋ Fetching usage...\rQuota:",
+			"Gemini Models          Weekly Limit Remaining     44%   2026-12-08 06:04 UTC",
+			"Gemini Models          Five Hour Limit Remaining  89%   2026-12-05 15:34 UTC",
+			"Claude and GPT models  Weekly Limit Remaining     100%  1970-01-01 00:00 UTC",
+			"Claude and GPT models  Five Hour Limit Remaining  100%  1970-01-01 00:00 UTC",
+		].join("\n");
+
+		const nowMs = Date.parse("2026-12-05T13:00:00Z");
+		const snap = parseAgyUsageOutput(raw, "008", nowMs);
+		assert.equal(snap.accountId, "008");
+		assert.equal(snap.groups.length, 2);
+
+		const gemini = snap.groups[0]!;
+		assert.equal(gemini.displayName, "Gemini Models");
+		// 5-hour bucket sorted first
+		assert.equal(gemini.buckets[0]!.window, "5h");
+		assert.equal(gemini.buckets[0]!.remainingPercent, 89);
+		assert.equal(gemini.buckets[0]!.resetLabel, "2h 34m");
+		assert.equal(gemini.buckets[1]!.window, "7d");
+		assert.equal(gemini.buckets[1]!.remainingPercent, 44);
+
+		const claude = snap.groups[1]!;
+		assert.equal(claude.buckets[0]!.resetTime, undefined);
+		assert.equal(claude.buckets[0]!.resetLabel, undefined);
+
+		// Non-TTY TSV + ISO-8601 timestamp format
+		const tsvSnap = parseAgyUsageOutput(
+			[
+				"Gemini Models\tWeekly Limit Remaining\t44%\t2026-12-08T06:04:06Z",
+				"Gemini Models\tFive Hour Limit Remaining\t89%\t2026-12-05T15:34:03Z",
+				"Claude and GPT models\tWeekly Limit Remaining\t100%\t1970-01-01T00:00:00Z",
+			].join("\n"),
+			"008",
+			nowMs,
+		);
+		assert.equal(tsvSnap.groups.length, 2);
+		assert.equal(tsvSnap.groups[0]!.buckets[0]!.remainingPercent, 89);
+		assert.equal(tsvSnap.groups[0]!.buckets[0]!.resetLabel, "2h 34m");
+		assert.equal(tsvSnap.groups[1]!.buckets[0]!.resetTime, undefined);
+	});
+
+	test("parseMyAgyList parses profiles, VPN containers, emails, and active default", () => {
+		const raw = [
+			"PROFILE                                      CONTAINER              STATE  EMAIL                          APP_DIR",
+			"008                                          mullvad-sea1109        up     quocdat250008@gmail.com        ~/.my-agy/profiles/008/gemini/myagy-008 *",
+			"clean                                        mullvad-lax1109b       up     quocdat250003@gmail.com        ~/.my-agy/profiles/clean/gemini/myagy-clean",
+			"final                                        mullvad-lax3           down   (not signed in)                ~/.my-agy/profiles/final/gemini/myagy-final",
+		].join("\n");
+
+		const profiles = parseMyAgyList(raw, "default");
+		assert.equal(profiles.length, 3);
+		assert.equal(profiles[0]!.id, "008");
+		assert.equal(profiles[0]!.email, "quocdat250008@gmail.com");
+		assert.equal(profiles[0]!.container, "mullvad-sea1109");
+		assert.equal(profiles[0]!.state, "up");
+		assert.equal(profiles[0]!.isDefault, true);
+		assert.equal(profiles[0]!.active, true);
+		assert.equal(profiles[2]!.email, undefined);
+		assert.equal(profiles[2]!.state, "down");
+	});
+
+	test("parseAgyStreamLine parses init, streaming text_delta, call_mcp_tool, and result events", () => {
+		const init = parseAgyStreamLine(
+			JSON.stringify({ event: "init", conversation_id: "conv-1", init: { model: "gemini-4-neon-high" } }),
+		);
+		assert.deepEqual(init, { type: "init", conversationId: "conv-1", model: "gemini-4-neon-high" });
+
+		const delta = parseAgyStreamLine(
+			JSON.stringify({
+				event: "step_update",
+				step_update: {
+					step_index: 1,
+					state: "DONE",
+					step_type: "agent_response",
+					text_delta: "Hello!",
+					usage: { input_tokens: 100, output_tokens: 20, thinking_tokens: 5, cache_read_tokens: 10, total_tokens: 120 },
+				},
+			}),
+		);
+		assert.equal(delta?.type, "agentDelta");
+		if (delta?.type === "agentDelta") {
+			assert.equal(delta.textDelta, "Hello!");
+			assert.equal(delta.usage?.inputTokens, 100);
+			assert.equal(delta.usage?.outputTokens, 20);
+		}
+
+		const tool = parseAgyStreamLine(
+			JSON.stringify({
+				event: "step_update",
+				step_update: {
+					step_index: 2,
+					state: "ACTIVE",
+					step_type: "tool",
+					tool_name: "call_mcp_tool",
+					tool_info: {
+						name: "call_mcp_tool",
+						parameters: { ServerName: "learnharness", ToolName: "quiz", Arguments: { question: "2+2?" } },
+					},
+				},
+			}),
+		);
+		assert.equal(tool?.type, "toolStep");
+		if (tool?.type === "toolStep") {
+			assert.equal(tool.mcpServer, "learnharness");
+			assert.equal(tool.mcpTool, "quiz");
+			assert.deepEqual(tool.parameters, { question: "2+2?" });
+		}
+
+		const res = parseAgyStreamLine(
+			JSON.stringify({
+				event: "result",
+				result: { conversation_id: "conv-1", status: "SUCCESS", response: "Hello!", usage: { input_tokens: 100, output_tokens: 20 } },
+			}),
+		);
+		assert.equal(res?.type, "result");
+	});
+
+	test("resolveAgyModelFlags maps family + effort to exact slug without conflicting --effort", () => {
+		assert.deepEqual(resolveAgyModelFlags("gemini-4-neon", "xhigh"), ["--model", "gemini-4-neon-xhigh"]);
+		assert.deepEqual(resolveAgyModelFlags("gemini-4-carbon", "low"), ["--model", "gemini-4-carbon-low"]);
+		assert.deepEqual(resolveAgyModelFlags("gemini-4-carbon-high", "low"), ["--model", "gemini-4-carbon-high"]);
+	});
+
+	test("toAgyInput indexes attached images for read_attached_image while emitting text-only stream-json", () => {
+		const messages: Message[] = [
+			{
+				role: "user",
+				content: [
+					{ type: "text", text: "What is in this diagram?" },
+					{ type: "image", data: "AAAA", mimeType: "image/png" },
+				],
+				timestamp: Date.now(),
+			},
+		];
+		const input = toAgyInput(messages);
+		assert.equal(input.attachedImages.size, 1);
+		assert.ok(input.attachedImages.has("img-1"));
+		assert.match(input.promptText, new RegExp(READ_ATTACHED_IMAGE_TOOL));
+		const line = JSON.parse(toAgyStreamJsonInput(input.promptText)) as { event: string; message: { content: string } };
+		assert.equal(line.event, "user");
+		assert.equal(typeof line.message.content, "string");
+	});
 });
 
-test("connected Antigravity account federates models, validates default slots, and defaults Argon thinkingLevel to high", () => {
-	const dir = mkdtempSync(path.join(tmpdir(), "lh-antigravity-test-"));
-	const prevDataDir = process.env.LH_DATA_DIR;
-	const hadSettings = existsSync(SETTINGS_FILE);
-	const prevSettings = hadSettings ? readFileSync(SETTINGS_FILE, "utf-8") : null;
-	process.env.LH_DATA_DIR = dir;
-	try {
-		assert.equal(antigravityConnected(), false);
+describe("agy CLI streaming + Unix-socket MCP bridge (synthetic fake CLI)", () => {
+	test("streams text deltas, admits MCP tool call, reuses live process on toolResult, and handles internal image tool", async () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "lh-fake-agy-"));
+		const fakeCliPath = path.join(dir, "fake-agy.mjs");
 
+		// Synthetic `agy` CLI speaking `--input-format stream-json --output-format stream-json`
+		// AND actually launching the workspace's `.agents/mcp_config.json` stdio MCP server!
 		writeFileSync(
-			path.join(dir, "antigravity-oauth.json"),
-			JSON.stringify({
-				version: 2,
-				revision: 1,
-				activeAccountId: "acc-1",
-				accounts: [
-					{
-						id: "acc-1",
-						email: "learner@example.com",
-						label: "learner@example.com",
-						credentials: {
-							access: "ya29.test-token",
-							refresh: "1//test-refresh",
-							expires: Date.now() + 3600_000,
-							projectId: "test-project-123",
-						},
-						createdAt: Date.now(),
-						updatedAt: Date.now(),
-					},
-				],
-			}),
-			{ mode: 0o600 },
+			fakeCliPath,
+			`
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { spawn } from "node:child_process";
+import * as readline from "node:readline";
+
+const cwd = process.cwd();
+const agentMd = fs.readFileSync(path.join(cwd, ".agents", "agents", "learnharness", "agent.md"), "utf8");
+const mcpCfg = JSON.parse(fs.readFileSync(path.join(cwd, ".agents", "mcp_config.json"), "utf8"));
+const srv = mcpCfg.mcpServers.learnharness;
+
+const mcpProc = spawn(srv.command, srv.args, {
+	cwd,
+	env: { ...process.env, ...(srv.env || {}) },
+	stdio: ["pipe", "pipe", "inherit"],
+});
+
+const rpcWaiters = new Map();
+let rpcSeq = 1;
+const mcpRl = readline.createInterface({ input: mcpProc.stdout });
+mcpRl.on("line", (line) => {
+	if (!line.trim()) return;
+	const msg = JSON.parse(line);
+	if (msg.id !== undefined && rpcWaiters.has(msg.id)) {
+		const resolve = rpcWaiters.get(msg.id);
+		rpcWaiters.delete(msg.id);
+		resolve(msg.result);
+	}
+});
+
+function rpc(method, params) {
+	const id = rpcSeq++;
+	return new Promise((resolve) => {
+		rpcWaiters.set(id, resolve);
+		mcpProc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\\n");
+	});
+}
+
+function emit(obj) {
+	process.stdout.write(JSON.stringify(obj) + "\\n");
+}
+
+const stdinRl = readline.createInterface({ input: process.stdin });
+stdinRl.once("line", async () => {
+	emit({ event: "init", conversation_id: "fake-conv-1", init: { model: "gemini-4-neon-high", cwd, agent: "learnharness" } });
+	await rpc("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "fake-agy", version: "1.0.0" } });
+	const listed = await rpc("tools/list", {});
+	const toolNames = listed.tools.map((t) => t.name);
+
+	// 1) Exercise internal read_attached_image transparently (should NOT pause for Pi)
+	let imgMime = "none";
+	if (toolNames.includes("read_attached_image")) {
+		const imgRes = await rpc("tools/call", { name: "read_attached_image", arguments: { id: "img-1" } });
+		const imgBlock = (imgRes.content || []).find((b) => b.type === "image");
+		imgMime = imgBlock ? imgBlock.mimeType : "missing";
+	}
+
+	// 2) Emit pre-tool text + per-step usage, then invoke LearnHarness MCP tool
+	emit({ event: "step_update", step_update: { step_index: 1, state: "ACTIVE", step_type: "agent_response", text_delta: "Checking " } });
+	emit({ event: "step_update", step_update: { step_index: 1, state: "DONE", step_type: "agent_response", text_delta: "now.", usage: { input_tokens: 42, output_tokens: 11, thinking_tokens: 3, cache_read_tokens: 5, total_tokens: 53 } } });
+	emit({ event: "step_update", step_update: { step_index: 2, state: "ACTIVE", step_type: "tool", tool_name: "call_mcp_tool", tool_info: { name: "call_mcp_tool", parameters: { ServerName: "learnharness", ToolName: "lookup_fact", Arguments: { topic: "euler" } } } } });
+
+	const toolRes = await rpc("tools/call", { name: "lookup_fact", arguments: { topic: "euler" }, _meta: { progressToken: "pt-1" } });
+	const toolText = (toolRes.content || []).map((c) => c.text || "").join("");
+
+	emit({ event: "step_update", step_update: { step_index: 2, state: "DONE", step_type: "tool", tool_name: "call_mcp_tool" } });
+	emit({ event: "step_update", step_update: { step_index: 3, state: "ACTIVE", step_type: "agent_response", text_delta: "Result=" + toolText } });
+	emit({ event: "step_update", step_update: { step_index: 3, state: "DONE", step_type: "agent_response", text_delta: " img=" + imgMime + " sys=" + (agentMd.includes("Custom Tutor Prompt") ? "ok" : "bad"), usage: { input_tokens: 60, output_tokens: 25, thinking_tokens: 0, cache_read_tokens: 20, total_tokens: 85 } } });
+	emit({ event: "result", result: { conversation_id: "fake-conv-1", status: "SUCCESS", response: "Result=" + toolText + " img=" + imgMime + " sys=ok", usage: { input_tokens: 102, output_tokens: 36, total_tokens: 138 } } });
+	mcpProc.stdin.end();
+	process.exit(0);
+});
+`,
 		);
 
-		assert.equal(antigravityConnected(), true);
-		const applied = applyAntigravityDefaultSlots();
-		const verdict = validateModelsSettings(applied);
-		assert.deepEqual(verdict, { ok: true });
+		let spawnCount = 0;
+		const streamFn = createAntigravityStreamFunction(
+			(_args, options) => {
+				spawnCount++;
+				return spawn(process.execPath, [fakeCliPath], { cwd: options.cwd, env: options.env, stdio: "pipe" });
+			},
+			() => "default",
+		);
 
-		const catalog = modelCatalog();
-		const providerRow = catalog.providers.find((p) => p.id === "antigravity");
-		assert.ok(providerRow?.keyPresent, "antigravity provider should report keyPresent when connected");
+		const lookupTool: Tool = {
+			name: "lookup_fact",
+			description: "Look up a math fact",
+			parameters: Type.Object({ topic: Type.String() }),
+		};
 
-		const argon = catalog.models.find((m) => m.provider === "antigravity" && m.id === "gemini-4-argon");
-		assert.ok(argon, "gemini-4-argon should be present in federated model catalog");
-		assert.deepEqual(argon.input, ["text", "image"]);
-		assert.deepEqual(argon.supportedLevels, ["low", "medium", "high"]);
+		const model = {
+			id: "gemini-4-neon",
+			name: "Gemini 4 Neon",
+			api: "antigravity-cli" as const,
+			provider: "antigravity",
+			baseUrl: "",
+			reasoning: true,
+			input: ["text", "image"] as ("text" | "image")[],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 1_000_000,
+			maxTokens: 65_536,
+		};
 
-		const flash38 = catalog.models.find((m) => m.provider === "antigravity" && m.id === "gemini-3.8-flash-high");
-		assert.ok(flash38, "gemini-3.8-flash-high should be present in federated model catalog");
+		const sysMsg: Message = {
+			role: "system",
+			content: "Custom Tutor Prompt",
+			toolsAdded: [lookupTool],
+			timestamp: Date.now(),
+		};
+		const userMsg: Message = {
+			role: "user",
+			content: [
+				{ type: "text", text: "Look up euler and inspect image." },
+				{ type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" },
+			],
+			timestamp: Date.now(),
+		};
 
-		// Unset thinkingLevel on an Antigravity model resolves to "high"
-		const engine = piEngineForSpec({ provider: "antigravity", id: "gemini-4-argon" });
-		assert.equal(engine.level, "high");
-	} finally {
-		if (prevSettings !== null) writeFileSync(SETTINGS_FILE, prevSettings, "utf-8");
-		else rmSync(SETTINGS_FILE, { force: true });
-		if (prevDataDir === undefined) delete process.env.LH_DATA_DIR;
-		else process.env.LH_DATA_DIR = prevDataDir;
-		rmSync(dir, { recursive: true, force: true });
-	}
+		try {
+			// Turn 1: streams pre-tool text + admits MCP toolCall (`lookup_fact`)
+			const stream1 = streamFn(model, normalizeContext({ messages: [sysMsg, userMsg] }), { sessionId: "sess-1", reasoning: "high" });
+			const msg1: AssistantMessage = await stream1.result();
+			assert.equal(spawnCount, 1);
+			assert.equal(msg1.stopReason, "toolUse");
+			assert.equal(msg1.usage.input, 42);
+			assert.equal(msg1.usage.output, 11);
+
+			const text1 = msg1.content.find((b) => b.type === "text");
+			assert.equal(text1?.type === "text" ? text1.text : "", "Checking now.");
+			const call1 = msg1.content.find((b) => b.type === "toolCall");
+			assert.ok(call1 && call1.type === "toolCall");
+			assert.equal(call1.name, "lookup_fact");
+			assert.deepEqual(call1.arguments, { topic: "euler" });
+
+			// Turn 2: reuses the SAME live `agy` process (spawnCount stays 1!) and delivers toolResult
+			const toolResultMsg: Message = {
+				role: "toolResult",
+				toolCallId: call1.id,
+				toolName: "lookup_fact",
+				content: [{ type: "text", text: "e^(i*pi)+1=0" }],
+				isError: false,
+				timestamp: Date.now(),
+			};
+			const stream2 = streamFn(
+				model,
+				normalizeContext({ messages: [sysMsg, userMsg, msg1, toolResultMsg] }),
+				{ sessionId: "sess-1", reasoning: "high" },
+			);
+			const msg2: AssistantMessage = await stream2.result();
+			assert.equal(spawnCount, 1, "should reuse parked agy process across tool call");
+			assert.equal(msg2.stopReason, "stop");
+			assert.equal(msg2.usage.input, 60);
+			assert.equal(msg2.usage.output, 25);
+			const text2 = msg2.content.find((b) => b.type === "text");
+			assert.equal(text2?.type === "text" ? text2.text : "", "Result=e^(i*pi)+1=0 img=image/png sys=ok");
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("Antigravity CLI catalog & settings integration", () => {
+	test("ANTIGRAVITY_DEFAULT_SLOTS pins Strong & Vision to gemini-4-neon (high) and Cheap to gemini-4-carbon (high)", () => {
+		assert.deepEqual(ANTIGRAVITY_DEFAULT_SLOTS, {
+			strong: {
+				model: { provider: ANTIGRAVITY_PROVIDER, id: ANTIGRAVITY_STRONG_MODEL },
+				thinkingLevel: ANTIGRAVITY_DEFAULT_LEVEL,
+			},
+			cheap: {
+				model: { provider: ANTIGRAVITY_PROVIDER, id: ANTIGRAVITY_CHEAP_MODEL },
+				thinkingLevel: ANTIGRAVITY_DEFAULT_LEVEL,
+			},
+			vision: {
+				model: { provider: ANTIGRAVITY_PROVIDER, id: ANTIGRAVITY_VISION_MODEL },
+				thinkingLevel: ANTIGRAVITY_DEFAULT_LEVEL,
+			},
+		});
+		assert.equal(isChatGPTPlan("antigravity:gemini-4-neon"), true);
+	});
+
+	test("enabled Antigravity CLI federates models, validates default slots, and defaults thinkingLevel to high", () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "lh-antigravity-test-"));
+		const prevDataDir = process.env.LH_DATA_DIR;
+		const hadSettings = existsSync(SETTINGS_FILE);
+		const prevSettings = hadSettings ? readFileSync(SETTINGS_FILE, "utf-8") : null;
+		const prevOverride = agyBinaryOverride.current;
+		process.env.LH_DATA_DIR = dir;
+		agyBinaryOverride.current = () => "/usr/local/bin/agy";
+		try {
+			// Isolated test dir with no config defaults to disconnected
+			assert.equal(antigravityConnected(), false);
+
+			setAntigravityEnabled(true);
+			assert.equal(antigravityConnected(), true);
+
+			const applied = applyAntigravityDefaultSlots();
+			const verdict = validateModelsSettings(applied);
+			assert.deepEqual(verdict, { ok: true });
+
+			const catalog = modelCatalog();
+			const providerRow = catalog.providers.find((p) => p.id === "antigravity");
+			assert.ok(providerRow?.keyPresent, "antigravity provider should report keyPresent when CLI is enabled");
+
+			const neon = catalog.models.find((m) => m.provider === "antigravity" && m.id === "gemini-4-neon");
+			assert.ok(neon, "gemini-4-neon should be present in federated model catalog");
+			assert.deepEqual(neon.input, ["text", "image"]);
+			assert.deepEqual(neon.supportedLevels, ["low", "medium", "high", "xhigh"]);
+
+			const carbon = catalog.models.find((m) => m.provider === "antigravity" && m.id === "gemini-4-carbon");
+			assert.ok(carbon, "gemini-4-carbon should be present in federated model catalog");
+			assert.ok(antigravityModel("gemini-4-neon-high"), "explicit effort-suffixed slug resolves cleanly");
+
+			const engine = piEngineForSpec({ provider: "antigravity", id: "gemini-4-neon" });
+			assert.equal(engine.level, "high");
+
+			setAntigravityEnabled(false);
+			assert.equal(antigravityConnected(), false);
+		} finally {
+			agyBinaryOverride.current = prevOverride;
+			if (prevSettings !== null) writeFileSync(SETTINGS_FILE, prevSettings, "utf-8");
+			else rmSync(SETTINGS_FILE, { force: true });
+			if (prevDataDir === undefined) delete process.env.LH_DATA_DIR;
+			else process.env.LH_DATA_DIR = prevDataDir;
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
 });
