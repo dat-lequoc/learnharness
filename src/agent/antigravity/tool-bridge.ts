@@ -286,6 +286,26 @@ function constantTimeTokenMatch(expected: string, candidate: string): boolean {
 	return a.length === b.length && timingSafeEqual(a, b);
 }
 
+function formatInlineMcpToolReference(
+	schemas: ReadonlyArray<{ name: string; description: string; inputSchema: unknown }>,
+): string {
+	if (schemas.length === 0) return "";
+	const lines = [
+		"",
+		`## LearnHarness MCP Tools (ServerName: "${AGY_MCP_SERVER_NAME}")`,
+		`Call these tools exclusively via \`call_mcp_tool\` with \`ServerName: "${AGY_MCP_SERVER_NAME}"\`, \`ToolName\`, and \`Arguments\`.`,
+		"Every tool's complete parameter schema is already inlined below—do NOT call `list_resources`, `read_resource`, `ls`, or `read` to look up MCP schemas.",
+		"",
+	];
+	for (const tool of schemas) {
+		lines.push(`### \`${tool.name}\``);
+		if (tool.description) lines.push(tool.description);
+		lines.push(`Schema: \`${JSON.stringify(tool.inputSchema)}\``);
+		lines.push("");
+	}
+	return lines.join("\n");
+}
+
 export async function createAgyTurnWorkspace(options: {
 	systemPrompt: string;
 	tools: Tool[];
@@ -311,7 +331,7 @@ export async function createAgyTurnWorkspace(options: {
 		"mainAgent: true",
 		"---",
 		options.systemPrompt || "You are a helpful learning assistant.",
-		"",
+		formatInlineMcpToolReference(mcpSchemas),
 	].join("\n");
 	await writeFile(join(customAgentDir, "agent.md"), agentMd, { mode: PRIVATE_FILE_MODE });
 

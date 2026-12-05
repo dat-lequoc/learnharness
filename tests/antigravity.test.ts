@@ -302,7 +302,7 @@ stdinRl.once("line", async () => {
 
 	emit({ event: "step_update", step_update: { step_index: 2, state: "DONE", step_type: "tool", tool_name: "call_mcp_tool" } });
 	emit({ event: "step_update", step_update: { step_index: 3, state: "ACTIVE", step_type: "agent_response", text_delta: "Result=" + toolText } });
-	emit({ event: "step_update", step_update: { step_index: 3, state: "DONE", step_type: "agent_response", text_delta: " img=" + imgMime + " sys=" + (agentMd.includes("Custom Tutor Prompt") ? "ok" : "bad"), usage: { input_tokens: 60, output_tokens: 25, thinking_tokens: 0, cache_read_tokens: 20, total_tokens: 85 } } });
+	emit({ event: "step_update", step_update: { step_index: 3, state: "DONE", step_type: "agent_response", text_delta: " img=" + imgMime + " sys=" + (agentMd.includes("Custom Tutor Prompt") && agentMd.includes('"topic"') ? "ok" : "bad"), usage: { input_tokens: 60, output_tokens: 25, thinking_tokens: 0, cache_read_tokens: 20, total_tokens: 85 } } });
 	emit({ event: "result", result: { conversation_id: "fake-conv-1", status: "SUCCESS", response: "Result=" + toolText + " img=" + imgMime + " sys=ok", usage: { input_tokens: 102, output_tokens: 36, total_tokens: 138 } } });
 	mcpProc.stdin.end();
 	process.exit(0);
