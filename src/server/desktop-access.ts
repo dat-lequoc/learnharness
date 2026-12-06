@@ -51,7 +51,20 @@ export function browserHostAllowed(host: string | null, env: Record<string, stri
 	if (hostname === "localhost" || hostname.endsWith(".localhost")) return true;
 	if (isIP(hostname.replace(/^\[|\]$/g, "")) !== 0) return true;
 	const allowed = (env.LH_ALLOWED_HOSTS ?? "").split(",").map((name) => name.trim().toLowerCase()).filter(Boolean);
-	return allowed.includes(hostname);
+	if (allowed.includes(hostname)) return true;
+	const publicUrl = env.LH_PUBLIC_URL?.trim();
+	if (publicUrl) {
+		try {
+			const pubHost = new URL(publicUrl.includes("://") ? publicUrl : `https://${publicUrl}`).hostname.toLowerCase();
+			if (pubHost === hostname) return true;
+		} catch {
+			// ignore malformed LH_PUBLIC_URL
+		}
+	}
+	if (env.LH_ALLOW_TUNNEL_HOST === "1" && /^[a-z0-9-]+\.trycloudflare\.com$/.test(hostname)) {
+		return true;
+	}
+	return false;
 }
 
 /** Shared by Proxy and the streamed document route that deliberately bypasses
@@ -73,7 +86,16 @@ export function browserAPIRefusal(request: Request, env: Record<string, string |
 	if (READ_METHODS.has(request.method.toUpperCase())) return;
 	const site = request.headers.get("sec-fetch-site");
 	const origin = request.headers.get("origin");
-	if ((site !== null && site !== "same-origin") || (origin !== null && origin !== subscriptionRequestOrigin(request))) {
+	const expectedOrigin = subscriptionRequestOrigin(request);
+	let originMatches = origin === null || origin === expectedOrigin;
+	if (!originMatches && (env.LH_ALLOW_TUNNEL_HOST === "1" || Boolean(env.LH_PUBLIC_URL?.trim()))) {
+		const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+		const host = request.headers.get("host") ?? new URL(request.url).host;
+		if (forwardedProto === "https" && origin === `https://${host}`) {
+			originMatches = true;
+		}
+	}
+	if ((site !== null && site !== "same-origin") || !originMatches) {
 		return "Cross-site requests to the LearnHarness API are not allowed.";
 	}
 }
