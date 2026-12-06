@@ -634,7 +634,7 @@ async function startProcess(
 		configuration,
 		structuredClone(conversationForReuse(context.messages)),
 	);
-	agyProcess.start(toAgyStreamJsonInput(input.promptText), options?.signal);
+	agyProcess.start(toAgyStreamJsonInput(bridge.resolvePromptImages(input.promptText)), options?.signal);
 }
 
 export function createAntigravityStreamFunction(

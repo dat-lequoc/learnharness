@@ -1,12 +1,13 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Type } from "typebox";
 import type { AssistantMessage, Message, Tool } from "@earendil-works/pi-ai";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
+import { createAgyTurnWorkspace } from "../src/agent/antigravity/tool-bridge.ts";
 import { SETTINGS_FILE } from "../config.ts";
 import {
 	ANTIGRAVITY_CHEAP_MODEL,
@@ -239,7 +240,7 @@ describe("agy CLI streaming + Unix-socket MCP bridge (synthetic fake CLI)", () =
 			`
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as readline from "node:readline";
 
 const cwd = process.cwd();
@@ -405,7 +406,7 @@ stdinRl.once("line", async () => {
 			`
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as readline from "node:readline";
 
 const cwd = process.cwd();
@@ -534,7 +535,7 @@ readline.createInterface({ input: process.stdin }).once("line", async (raw) => {
 			`
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as readline from "node:readline";
 
 const cwd = process.cwd();
@@ -632,6 +633,50 @@ readline.createInterface({ input: process.stdin }).once("line", async (raw) => {
 		} finally {
 			agyLiveProcessIdleTimeoutMs.current = prevIdle;
 			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+	test("stages attached images into .lh-images and confines built-in read_file hook strictly to that folder", async () => {
+		const messages: Message[] = [
+			{
+				role: "user",
+				content: [
+					{ type: "text", text: "Check this page" },
+					{ type: "image", data: Buffer.from("fake-png-bytes").toString("base64"), mimeType: "image/png" },
+				],
+				timestamp: Date.now(),
+			},
+		];
+		const input = toAgyInput(messages);
+		const bridge = await createAgyTurnWorkspace({
+			systemPrompt: "Vision test",
+			tools: [],
+			attachedImages: input.attachedImages,
+			callbacks: { onCall: () => {}, onError: () => {} },
+		});
+		try {
+			const stagedPath = path.join(bridge.cwd, ".lh-images", "img-1.png");
+			assert.equal(existsSync(stagedPath), true, "staged image written to .lh-images/img-1.png");
+			const resolvedPrompt = bridge.resolvePromptImages(input.promptText);
+			assert.ok(resolvedPrompt.includes(stagedPath), "prompt references real staged image path");
+
+			const guardScript = path.join(bridge.cwd, ".agents", "guard-read-file.mjs");
+			const runGuard = (targetPath: string) =>
+				JSON.parse(
+					spawnSync(process.execPath, [guardScript], {
+						input: JSON.stringify({ toolCall: { name: "read_file", args: { Path: targetPath } } }),
+						encoding: "utf8",
+					}).stdout.trim(),
+				) as { decision: string };
+
+			assert.equal(runGuard(stagedPath).decision, "allow", "allows staged image inside .lh-images/");
+			assert.equal(runGuard("/etc/hostname").decision, "deny", "denies host paths outside .lh-images/");
+			assert.equal(
+				runGuard(path.join(bridge.cwd, ".lh-images", "..", ".agents", "hooks.json")).decision,
+				"deny",
+				"denies parent traversal out of .lh-images/",
+			);
+		} finally {
+			await bridge.close();
 		}
 	});
 });

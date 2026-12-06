@@ -3,6 +3,10 @@ import { getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai/u
 
 export const READ_ATTACHED_IMAGE_TOOL = "read_attached_image" as const;
 
+export function attachedImagePlaceholder(id: string): string {
+	return `__LH_STAGED_IMAGE_${id}__`;
+}
+
 export interface AgyTurnInput {
 	systemPrompt: string;
 	tools: Tool[];
@@ -29,7 +33,7 @@ function collectTextAndImages(
 			const id = `img-${attachedImages.size + 1}`;
 			attachedImages.set(id, block);
 			parts.push(
-				`[Attached image ${id} (${block.mimeType}) — call \`${READ_ATTACHED_IMAGE_TOOL}\` with {"id":"${id}"} to inspect this image]`,
+				`[Attached image ${id} (${block.mimeType}) — call \`read_file\` on "${attachedImagePlaceholder(id)}" to inspect this image visually (internal id: ${id}, fallback: ${READ_ATTACHED_IMAGE_TOOL})]`,
 			);
 		}
 	}

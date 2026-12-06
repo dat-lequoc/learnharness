@@ -1,10 +1,11 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import * as net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ImageContent, JsonObject, TextContent, Tool, ToolResultMessage } from "@earendil-works/pi-ai";
-import { READ_ATTACHED_IMAGE_TOOL } from "./transcript.ts";
+import { attachedImagePlaceholder, READ_ATTACHED_IMAGE_TOOL } from "./transcript.ts";
 
 export const AGY_AGENT_NAME = "learnharness" as const;
 export const AGY_MCP_SERVER_NAME = "learnharness" as const;
@@ -38,6 +39,8 @@ export interface AgyToolBridge {
 	socketPath: string;
 	/** User-owned PID of the `agy.bin` parent that spawned `mcp-bridge.mjs` (when connected). */
 	getAgyPid(): number | null;
+	/** Replace staged image placeholders in the prompt with real `.lh-images/` file paths. */
+	resolvePromptImages(promptText: string): string;
 	resolveToolCall(call: PendingAgyToolCall, result: ToolResultMessage): void;
 	getPendingToolCalls(): PendingAgyToolCall[];
 	close(): Promise<void>;
@@ -48,13 +51,38 @@ interface BridgeCallbacks {
 	onError(error: Error): void;
 }
 
-function toMcpContent(blocks: (TextContent | ImageContent)[]): McpContentBlock[] {
+function imageExtForMime(mimeType: string): string {
+	switch (mimeType.toLowerCase()) {
+		case "image/jpeg":
+		case "image/jpg":
+			return "jpg";
+		case "image/webp":
+			return "webp";
+		case "image/gif":
+			return "gif";
+		default:
+			return "png";
+	}
+}
+
+function toMcpContent(
+	blocks: (TextContent | ImageContent)[],
+	stageToolImage?: (block: ImageContent) => string,
+): McpContentBlock[] {
 	const out: McpContentBlock[] = [];
 	for (const block of blocks) {
 		if (block.type === "text") {
 			out.push({ type: "text", text: block.text });
 		} else if (block.type === "image") {
-			out.push({ type: "image", data: block.data, mimeType: block.mimeType });
+			if (stageToolImage) {
+				const filePath = stageToolImage(block);
+				out.push({
+					type: "text",
+					text: `[Image returned by tool (${block.mimeType}) — call \`read_file\` with {"Path":${JSON.stringify(filePath)}} to inspect it visually]`,
+				});
+			} else {
+				out.push({ type: "image", data: block.data, mimeType: block.mimeType });
+			}
 		}
 	}
 	if (out.length === 0) out.push({ type: "text", text: "" });
@@ -253,6 +281,40 @@ rl.on("close", () => {
  * LearnHarness keeps exclusive authority over tool execution. Only matched
  * against non-MCP built-ins (0ms overhead on normal LearnHarness MCP tools).
  */
+/**
+ * Strict fail-closed PreToolUse guard for built-in `read_file`: allows reading
+ * ONLY regular files inside this turn's `.lh-images/` directory so `agy` can
+ * load staged multimodal images natively without accessing any learner files.
+ */
+function buildReadFileGuardScript(imagesDir: string): string {
+	return `#!/usr/bin/env node
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+try {
+	const raw = fs.readFileSync(0, "utf8");
+	const payload = JSON.parse(raw || "{}");
+	const args = payload?.toolCall?.args || payload?.tool_input || payload?.input || {};
+	const candidate = typeof args.Path === "string" ? args.Path : typeof args.path === "string" ? args.path : "";
+	if (!candidate) throw new Error("missing path");
+	const allowedRoot = fs.realpathSync(${JSON.stringify(imagesDir)});
+	const stat = fs.lstatSync(candidate);
+	if (!stat.isFile()) throw new Error("not a regular file");
+	const resolved = fs.realpathSync(candidate);
+	if (resolved.startsWith(allowedRoot + path.sep)) {
+		process.stdout.write(JSON.stringify({ decision: "allow" }) + "\\n");
+		process.exit(0);
+	}
+} catch {
+	// fall through to deny
+}
+process.stdout.write(JSON.stringify({
+	decision: "deny",
+	reason: "Built-in read_file is restricted to LearnHarness staged images inside .lh-images/ only. Use the LearnHarness MCP tools for learner files."
+}) + "\\n");
+`;
+}
+
 const DENY_BUILTIN_HOOK_SCRIPT = `#!/usr/bin/env node
 process.stdout.write(JSON.stringify({
 	decision: "deny",
@@ -316,7 +378,17 @@ export async function createAgyTurnWorkspace(options: {
 	const cwd = await mkdtemp(join(tmpdir(), "lh-agy-"));
 	const agentsDir = join(cwd, ".agents");
 	const customAgentDir = join(agentsDir, "agents", AGY_AGENT_NAME);
+	const imagesDir = join(cwd, ".lh-images");
 	await mkdir(customAgentDir, { recursive: true });
+	await mkdir(imagesDir, { recursive: true, mode: 0o700 });
+
+	const stagedImagePaths = new Map<string, string>();
+	for (const [id, img] of options.attachedImages) {
+		const safeId = id.replace(/[^a-zA-Z0-9_-]/g, "_");
+		const imgPath = join(imagesDir, `${safeId}.${imageExtForMime(img.mimeType)}`);
+		await writeFile(imgPath, Buffer.from(img.data, "base64"), { mode: PRIVATE_FILE_MODE });
+		stagedImagePaths.set(id, imgPath);
+	}
 
 	const socketPath = join(cwd, "bridge.sock");
 	const authToken = randomBytes(32).toString("hex");
@@ -328,16 +400,22 @@ export async function createAgyTurnWorkspace(options: {
 		"---",
 		`name: ${AGY_AGENT_NAME}`,
 		"description: LearnHarness tutor bridge",
-		"tools: []",
+		"tools:",
+		"  - read_file",
 		"mainAgent: true",
 		"---",
 		options.systemPrompt || "You are a helpful learning assistant.",
+		"",
+		"## Visual Image Inspection",
+		`Built-in \`read_file\` is enabled ONLY for staged image files inside \`${imagesDir}\`. Whenever a message or tool result gives a path inside \`${imagesDir}\`, call \`read_file\` directly on that path to view the image pixels. For all learner files, call the LearnHarness MCP tools instead.`,
 		formatInlineMcpToolReference(mcpSchemas),
 	].join("\n");
 	await writeFile(join(customAgentDir, "agent.md"), agentMd, { mode: PRIVATE_FILE_MODE });
 
 	const denyHookPath = join(agentsDir, "deny-builtin.mjs");
+	const readGuardHookPath = join(agentsDir, "guard-read-file.mjs");
 	await writeFile(denyHookPath, DENY_BUILTIN_HOOK_SCRIPT, { mode: EXECUTABLE_FILE_MODE });
+	await writeFile(readGuardHookPath, buildReadFileGuardScript(imagesDir), { mode: EXECUTABLE_FILE_MODE });
 	await writeFile(
 		join(agentsDir, "hooks.json"),
 		JSON.stringify(
@@ -351,6 +429,16 @@ export async function createAgyTurnWorkspace(options: {
 								{
 									type: "command",
 									command: `"${process.execPath}" ./deny-builtin.mjs`,
+									timeout: 5,
+								},
+							],
+						},
+						{
+							matcher: "read_file",
+							hooks: [
+								{
+									type: "command",
+									command: `"${process.execPath}" ./guard-read-file.mjs`,
 									timeout: 5,
 								},
 							],
@@ -458,10 +546,16 @@ export async function createAgyTurnWorkspace(options: {
 						if (name === READ_ATTACHED_IMAGE_TOOL && options.attachedImages.size > 0) {
 							const imgId = typeof rawArgs.id === "string" ? rawArgs.id.trim() : "";
 							const img = options.attachedImages.get(imgId);
+							const stagedPath = stagedImagePaths.get(imgId);
 							const result: McpToolResultPayload = img
 								? {
 										content: [
-											{ type: "text", text: `Attached image ${imgId}:` },
+											{
+												type: "text",
+												text: stagedPath
+													? `Attached image ${imgId} staged at ${stagedPath} — call read_file on this exact path to view its pixels:`
+													: `Attached image ${imgId}:`,
+											},
 											{ type: "image", data: img.data, mimeType: img.mimeType },
 										],
 									}
@@ -531,12 +625,27 @@ export async function createAgyTurnWorkspace(options: {
 	}
 
 	let closed = false;
+	let toolImageSeq = 0;
+
+	const stageToolImage = (block: ImageContent): string => {
+		toolImageSeq += 1;
+		const imgPath = join(imagesDir, `tool-${toolImageSeq}.${imageExtForMime(block.mimeType)}`);
+		writeFileSync(imgPath, Buffer.from(block.data, "base64"), { mode: PRIVATE_FILE_MODE });
+		return imgPath;
+	};
 
 	return {
 		cwd,
 		socketPath,
 		getAgyPid(): number | null {
 			return agyPid;
+		},
+		resolvePromptImages(promptText: string): string {
+			let resolved = promptText;
+			for (const [id, imgPath] of stagedImagePaths) {
+				resolved = resolved.replaceAll(attachedImagePlaceholder(id), imgPath);
+			}
+			return resolved;
 		},
 		resolveToolCall(call: PendingAgyToolCall, result: ToolResultMessage): void {
 			const entry = pendingCalls.get(call.id);
@@ -545,7 +654,7 @@ export async function createAgyTurnWorkspace(options: {
 			if (entry.heartbeat) clearInterval(entry.heartbeat);
 			if (entry.socket.destroyed) return;
 			const payload: McpToolResultPayload = {
-				content: toMcpContent(result.content),
+				content: toMcpContent(result.content, stageToolImage),
 				...(result.isError ? { isError: true } : {}),
 			};
 			entry.socket.write(JSON.stringify({ type: "call_result", rpcId: call.rpcId, result: payload }) + "\n");
