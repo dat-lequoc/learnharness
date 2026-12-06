@@ -261,12 +261,13 @@ function SvgInline({ svg }: { svg: string }) {
 			className={natural !== null ? "group/md relative my-4 mx-auto w-fit max-w-full" : "group/md relative my-4 w-full"}
 		>
 			<div
-				className={
-					natural !== null
-						? "w-fit max-w-full overflow-hidden rounded-lg border border-border/60 bg-white"
-						: "w-full overflow-hidden rounded-lg border border-border/60 bg-white"
-				}
+				className={cn(
+					"overflow-hidden rounded-lg border border-border/60 bg-white",
+					natural !== null ? "w-fit max-w-full" : "w-full",
+					overlay && !displayOnly && "cursor-zoom-in",
+				)}
 				style={{ filter: inverted ? "invert(1) hue-rotate(180deg)" : undefined }}
+				onClick={overlay && !displayOnly ? () => overlay.openFigure(trimmed, inverted) : undefined}
 			>
 				<SvgImage
 					svg={trimmed}

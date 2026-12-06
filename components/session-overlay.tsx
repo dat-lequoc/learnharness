@@ -196,17 +196,47 @@ export function MermaidOverlay({
 		return () => el.removeEventListener("wheel", onWheel);
 	}, [fitZoom, box, size]);
 
+	const activePointersRef = useRef(new Map<number, { x: number; y: number }>());
+	const pinchRef = useRef<{ dist: number } | null>(null);
 	const dragRef = useRef<{ px: number; py: number; x: number; y: number; moved: boolean } | null>(null);
 	const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-		if (e.button !== 0) return;
+		if (e.pointerType === "mouse" && e.button !== 0) return;
 		if ((e.target as HTMLElement).closest("button")) return;
+		activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		e.currentTarget.setPointerCapture(e.pointerId);
+		if (activePointersRef.current.size === 2) {
+			const [a, b] = Array.from(activePointersRef.current.values());
+			pinchRef.current = { dist: Math.hypot(b!.x - a!.x, b!.y - a!.y) };
+			dragRef.current = null;
+			setPanning(true);
+			return;
+		}
 		if (atFloor) return;
 		dragRef.current = { px: e.clientX, py: e.clientY, x: view.x, y: view.y, moved: false };
 		setPanning(true);
 		e.currentTarget.classList.add("cursor-grabbing");
-		e.currentTarget.setPointerCapture(e.pointerId);
 	};
 	const moveDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+		if (activePointersRef.current.has(e.pointerId)) {
+			activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		}
+		if (activePointersRef.current.size === 2 && pinchRef.current && viewportRef.current) {
+			const [a, b] = Array.from(activePointersRef.current.values());
+			const nextDist = Math.hypot(b!.x - a!.x, b!.y - a!.y);
+			const prevDist = pinchRef.current.dist;
+			if (prevDist > 0 && nextDist > 0) {
+				const factor = nextDist / prevDist;
+				const rect = viewportRef.current.getBoundingClientRect();
+				const center = {
+					x: (a!.x + b!.x) / 2 - rect.left,
+					y: (a!.y + b!.y) / 2 - rect.top,
+				};
+				setView((v) => zoomedGraphView(v, factor, fitZoom, center, box, size));
+				userAdjustedRef.current = true;
+				pinchRef.current.dist = nextDist;
+			}
+			return;
+		}
 		const d = dragRef.current;
 		if (!d) return;
 		d.moved = true;
@@ -215,13 +245,17 @@ export function MermaidOverlay({
 		);
 	};
 	const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+		activePointersRef.current.delete(e.pointerId);
+		if (activePointersRef.current.size < 2) pinchRef.current = null;
 		const d = dragRef.current;
 		if (d) {
 			dragRef.current = null;
 			if (d.moved) userAdjustedRef.current = true;
 		}
-		setPanning(false);
-		e.currentTarget.classList.remove("cursor-grabbing");
+		if (activePointersRef.current.size === 0) {
+			setPanning(false);
+			e.currentTarget.classList.remove("cursor-grabbing");
+		}
 	};
 	const stepZoom = (factor: number) => {
 		userAdjustedRef.current = true;

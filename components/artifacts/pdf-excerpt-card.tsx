@@ -137,7 +137,14 @@ export function PdfExcerptPresentation({
 
 	return (
 		<figure className="my-4 mx-auto w-fit max-w-full" data-testid="pdf-excerpt-card">
-			<div className="w-fit max-w-full overflow-hidden rounded-lg border border-border/60 bg-white">
+			<div
+				className={
+					overlay
+						? "w-fit max-w-full cursor-zoom-in overflow-hidden rounded-lg border border-border/60 bg-white"
+						: "w-fit max-w-full overflow-hidden rounded-lg border border-border/60 bg-white"
+				}
+				onClick={overlay ? () => overlay.openFigure(svgDoc, false) : undefined}
+			>
 				{hasHighlights ? (
 					<SvgImage
 						svg={svgDoc}
@@ -156,9 +163,9 @@ export function PdfExcerptPresentation({
 				)}
 			</div>
 			<figcaption className="mt-2 flex w-0 min-w-full items-start justify-between gap-2">
-				<div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+				<div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
 					<span
-						className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
+						className="min-w-0 max-w-full truncate rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
 						title={details.path}
 						data-testid="pdf-excerpt-citation"
 					>
