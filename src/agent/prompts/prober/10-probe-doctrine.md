@@ -34,4 +34,4 @@ Call `probe_done` once, with no question outstanding. Calling it cleanly ends yo
 
 ## Grounding — the learner's material, not their description of it
 
-If the learner references a local file, the `read` tool can inspect it directly; PDFs go through the `pdf` tool (cited brief); `research` sparingly — probing is measurement, not exploration.
+If the learner references a local file, the `read` tool can inspect it directly; PDFs go through the `pdf` tool (cited brief); `research` sparingly — probing is measurement, not exploration. When a diagnostic question hinges on something visual (a piano keyboard, musical staff, diagram, figure, or a specific page/excerpt from the learner's PDF), don't force the learner to picture it purely in their head: cite the relevant PDF page/region with `show_pdf`, show a local image with `show_image`, or include a compact inline ` ```svg ` diagram right alongside the question (without giving away the answer).

@@ -28,6 +28,11 @@ interface ToolCallPart {
  *  the expanded view when present in the output). */
 function headlineArg(tool: string, input: unknown): string {
 	const inp = (input ?? {}) as Record<string, unknown>;
+	if (tool === "show_pdf") {
+		const p = typeof inp.path === "string" && inp.path.length > 0 ? inp.path : "";
+		const page = typeof inp.page === "number" ? `p. ${inp.page}` : "";
+		return [p, page].filter(Boolean).join(" ");
+	}
 	if (tool === "read" || tool === "ls" || tool === "show_image") {
 		const p = typeof inp.path === "string" && inp.path.length > 0 ? inp.path : "~";
 		return p;

@@ -28,7 +28,7 @@
  */
 
 import { cloneElement, createContext, isValidElement, useContext, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { CheckIcon, CopyIcon, MaximizeIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, DownloadIcon, MaximizeIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
 	CodeBlock,
@@ -43,6 +43,10 @@ import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { chartSize, useChartFont, useSessionMermaid } from "@/components/session-overlay";
 import { Hint } from "@/components/ui/hint";
 import { BUILTIN_MERMAID_LANGUAGE, PluginCodeBlock } from "@/components/plugin-renderers";
+import { SvgImage } from "@/components/artifacts/svg-image";
+import { downloadFile } from "@/components/artifacts/download";
+import { InvertDiscIcon } from "@/components/artifacts/invert-disc";
+import { Toggle } from "@/components/settings/controls";
 
 /** Local rendering profile for host-mounted, display-only Markdown. Ordinary
  * transcript rendering (including SSR/static Streamdown) stays interactive. */
@@ -213,13 +217,115 @@ function MermaidInline({ chart }: { chart: string }) {
 	);
 }
 
+function isCompleteSvgDocument(source: string): boolean {
+	const trimmed = source.trim();
+	return /^(?:<\?xml[\s\S]*?\?>\s*)?<svg(?=[\s/>])[\s\S]*<\/svg>\s*$/i.test(trimmed);
+}
+
+function startsLikeSvgDocument(source: string): boolean {
+	return /^(?:<\?xml[\s\S]*?\?>\s*)?<svg(?=[\s/>]|$)/i.test(source.trimStart());
+}
+
+function inlineSvgNaturalWidth(svg: string): number | null {
+	const m = /<svg\b[^>]*?\bwidth\s*=\s*["']([^"']+)["'][^>]*>/i.exec(svg);
+	if (!m) return null;
+	const px = /^(\d+(?:\.\d+)?)(?:px)?$/i.exec(m[1]!.trim());
+	if (!px) return null;
+	const n = Number.parseFloat(px[1]!);
+	return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** Inline ```svg fenced visual: rendered safely inside an <img> data URI via
+ *  SvgImage (outside the app's DOM/CSS scope, zero script execution), with
+ *  natural-width sizing, dark-mode invert toggle, copy, download, and
+ *  fullscreen pan/zoom. */
+function SvgInline({ svg }: { svg: string }) {
+	const displayOnly = useContext(MarkdownDisplayOnlyContext);
+	const overlay = useSessionMermaid();
+	const incomplete = useIsCodeFenceIncomplete();
+	const [inverted, setInverted] = useState(false);
+	const trimmed = svg.trim();
+	const natural = useMemo(() => inlineSvgNaturalWidth(trimmed), [trimmed]);
+
+	if (incomplete) {
+		return (
+			<div data-testid="md-svg" className="my-4 flex justify-center p-4" aria-busy="true">
+				<span className="inline-block size-4 animate-spin rounded-full border border-current border-b-2 text-muted-foreground" />
+			</div>
+		);
+	}
+
+	return (
+		<figure
+			data-testid="md-svg"
+			className={natural !== null ? "group/md relative my-4 mx-auto w-fit max-w-full" : "group/md relative my-4 w-full"}
+		>
+			<div
+				className={
+					natural !== null
+						? "w-fit max-w-full overflow-hidden rounded-lg border border-border/60 bg-white"
+						: "w-full overflow-hidden rounded-lg border border-border/60 bg-white"
+				}
+				style={{ filter: inverted ? "invert(1) hue-rotate(180deg)" : undefined }}
+			>
+				<SvgImage
+					svg={trimmed}
+					width={natural ?? undefined}
+					className={natural !== null ? "block h-auto max-h-[60vh] max-w-full" : "block h-auto max-h-[60vh] w-full"}
+				/>
+			</div>
+			{!displayOnly && (
+				<figcaption className="mt-1.5 flex items-center justify-between gap-2">
+					<span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Diagram</span>
+					<div className="flex items-center gap-1">
+						<Toggle
+							checked={inverted}
+							onChange={setInverted}
+							label="Invert diagram brightness"
+							title="Invert colors"
+							discIcon={<InvertDiscIcon className="size-3" />}
+						/>
+						<CopyCorner getText={() => trimmed} label="Copy SVG source" />
+						<button
+							type="button"
+							aria-label="Download diagram as SVG"
+							title="Download as SVG"
+							data-testid="md-svg-download"
+							className="flex size-6 items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground"
+							onClick={(e) => {
+								blurAfterPointerClick(e);
+								downloadFile("diagram.svg", trimmed, "image/svg+xml");
+							}}
+						>
+							<DownloadIcon className="size-3.5" />
+						</button>
+						{overlay && (
+							<Hint label="Open full-screen" side="bottom">
+								<button
+									type="button"
+									aria-label="Expand diagram"
+									data-testid="md-svg-expand"
+									className="flex size-6 items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground"
+									onClick={(e) => {
+										blurAfterPointerClick(e);
+										overlay.openFigure(trimmed, inverted);
+									}}
+								>
+									<MaximizeIcon className="size-3.5" />
+								</button>
+							</Hint>
+						)}
+					</div>
+				</figcaption>
+			)}
+		</figure>
+	);
+}
+
 /** The Streamdown `code` override: inline code passes through with the
  *  house inline classes; block fences split — mermaid renders as the bare
- *  chart above, everything else delegates to streamdown's exported
- *  CodeBlock (shiki highlighting + line numbers preserved) inside a
- *  hover-copy wrapper, with NO children so its sticky button row never
- *  mounts. The container/look is CSS-melted in globals.css
- *  (data-streamdown="code-block"…). */
+ *  chart above, complete svg blocks render via SvgInline, everything else
+ *  delegates to streamdown's exported CodeBlock. */
 export function MarkdownCode(props: ComponentProps<"code"> & ExtraProps & { passive?: boolean }) {
 	const displayOnly = useContext(MarkdownDisplayOnlyContext);
 	const incomplete = useIsCodeFenceIncomplete();
@@ -241,6 +347,9 @@ export function MarkdownCode(props: ComponentProps<"code"> & ExtraProps & { pass
 	// Remote documents use the same code presentation but never dispatch
 	// charts or third-party fence renderers.
 	if (language === BUILTIN_MERMAID_LANGUAGE && !passive) return <MermaidInline chart={source} />;
+	if (language === "svg" && !passive && (incomplete ? startsLikeSvgDocument(source) : isCompleteSvgDocument(source))) {
+		return <SvgInline svg={source} />;
+	}
 
 	const startMatch = /startLine=(\d+)/.exec(meta);
 	const startLine = startMatch ? Number.parseInt(startMatch[1]!, 10) : undefined;

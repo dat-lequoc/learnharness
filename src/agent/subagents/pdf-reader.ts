@@ -55,8 +55,12 @@ say so in the brief instead of inventing content.
 
 Your FINAL assistant message is your entire deliverable — it must stand alone, in this format:
 2-6 sentences (or short sections) answering the teacher's question from the document, each
-claim cited as (p. N). End with a line "Pages consulted: N, N, …" listing every page you
-extracted or rendered.`;
+claim cited as (p. N). Whenever consulted pages contain load-bearing visuals (diagrams, figures,
+plots, tables, sheet music, keyboards, or annotated examples) that a learner would benefit from
+seeing directly, add a concise "Key visuals:" bullet list naming the page, approximate page band
+(top / middle / bottom / full page), and what the visual shows — e.g. "- p. 7 (middle): piano
+keyboard showing C major whole/half steps". End with a line "Pages consulted: N, N, …" listing
+every page you extracted or rendered.`;
 
 /** Rendered pages per pdf_render call — the skill renders selectively; a
  *  batch cap keeps one over-eager call from flooding the vision context. */

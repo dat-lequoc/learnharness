@@ -22,6 +22,9 @@ import { readTool } from "./read.ts";
 import { lsTool } from "./ls.ts";
 import { findTool } from "./find.ts";
 import { grepTool } from "./grep.ts";
+import { createShowImageTool } from "./show-image.ts";
+import { createShowPdfTool } from "./show-pdf.ts";
+import type { ChatStore } from "../../core/ports.ts";
 import { createExecTools } from "./exec-tools.ts";
 import type { AccessMode } from "../../core/access-mode.ts";
 import { jobTools, type JobToolContext } from "./jobs.ts";
@@ -35,7 +38,10 @@ import { healEncodedArguments, healToolRecord } from "./heal.ts";
 /** The record-reading context the gates need (the plan-tools idiom). */
 export interface PracticeToolContext {
 	chatId: string;
-	chatStore: { getChat(id: string): { messages: LhMessage[]; kind?: string } | null };
+	chatStore: {
+		getChat(id: string): { messages: LhMessage[]; kind?: string } | null;
+		saveImageSnapshot?: ChatStore["saveImageSnapshot"];
+	};
 	/** The WHOLE-graph node list, read fresh per pose (owner round 9 — the
 	 *  mastery-trace contract): targets validate against every proposition,
 	 *  not just the session's picks, so pickless sessions and future
@@ -208,6 +214,9 @@ export function practiceTools(ctx: PracticeToolContext, gate: PracticeGate = cre
 	// the standard argument heal over the WHOLE registry. problem/conclude
 	// keep their own (target-normalizing) prepareArguments as the composed
 	// inner pass; the double heal is idempotent by construction.
+	const imageCtx = ctx.chatStore.saveImageSnapshot
+		? { chatId: ctx.chatId, chatStore: { saveImageSnapshot: ctx.chatStore.saveImageSnapshot.bind(ctx.chatStore) } }
+		: null;
 	return healToolRecord({
 		problem: problemTool(gate, ctx.graphNodes),
 		conclude: concludeTool(gate),
@@ -215,6 +224,7 @@ export function practiceTools(ctx: PracticeToolContext, gate: PracticeGate = cre
 		ls: lsTool,
 		find: findTool,
 		grep: grepTool,
+		...(imageCtx ? { show_image: createShowImageTool(imageCtx), show_pdf: createShowPdfTool(imageCtx) } : {}),
 		...createExecTools({ chatId: ctx.chatId, accessMode: ctx.accessMode }),
 		...(jobs?.research ? { research: jobs.research } : {}),
 		...(jobs ? { pdf: jobs.pdf! } : {}),

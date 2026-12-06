@@ -26,6 +26,7 @@ import { grepTool } from "./tools/grep.ts";
 import { createExecTools } from "./tools/exec-tools.ts";
 import type { AccessMode } from "../core/access-mode.ts";
 import { createShowImageTool } from "./tools/show-image.ts";
+import { createShowPdfTool } from "./tools/show-pdf.ts";
 import { healToolRecord } from "./tools/heal.ts";
 import type { GraphStore } from "../core/ports.ts";
 
@@ -329,6 +330,8 @@ export function createProberTools(
 				ls: lsTool,
 				find: findTool,
 				grep: grepTool,
+				show_image: createShowImageTool(ctx),
+				show_pdf: createShowPdfTool(ctx),
 				...createExecTools({ chatId: ctx.chatId, accessMode: ctx.accessMode }),
 				// Job dispatch in the probe phase (owner ruling, 2026-09-20):
 				// research + pdf are ALWAYS available in every phase — the
@@ -464,9 +467,10 @@ export function createTeacherTools(
 			find: findTool,
 			grep: grepTool,
 			...createExecTools({ chatId: ctx.chatId, accessMode: ctx.accessMode }),
-			// The learner-image display twin of read (issue #363): teacher
-			// only, always on — it shows the learner their own file.
+			// The learner-image and PDF visual citation twins of read: always on,
+			// instant inline display of a local image or cited PDF page/excerpt.
 			show_image: createShowImageTool(ctx),
+			show_pdf: createShowPdfTool(ctx),
 			...planTools(ctx),
 			...jobTools({ chatId: ctx.chatId, jobStore: ctx.jobStore, spawn: ctx.spawn, searchAvailable: ctx.searchAvailable }),
 		},

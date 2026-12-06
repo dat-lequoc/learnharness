@@ -158,3 +158,54 @@ export function cropFraction(box: CropBox, pageWidth: number, pageHeight: number
 	const y = round(top / pageHeight);
 	return { x, y, width: Math.min(round(right / pageWidth), 1) - x, height: Math.min(round(bottom / pageHeight), 1) - y };
 }
+
+/** Validate and clamp a normalized 0..1 page crop box. */
+export function normalizePdfFractionCrop(box: PdfCrop): PdfCrop {
+	if (![box.x, box.y, box.width, box.height].every(Number.isFinite)) {
+		throw new Error("crop x, y, width, and height must be finite numbers in 0..1");
+	}
+	const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+	const left = clamp01(box.x);
+	const top = clamp01(box.y);
+	const right = clamp01(box.x + box.width);
+	const bottom = clamp01(box.y + box.height);
+	const width = right - left;
+	const height = bottom - top;
+	if (width < 0.02 || height < 0.02) {
+		throw new Error("crop width and height must each be at least 0.02 (2% of the page)");
+	}
+	const round = (v: number) => Math.round(v * 10_000) / 10_000;
+	const x = round(left);
+	const y = round(top);
+	return { x, y, width: Math.min(round(right), 1) - x, height: Math.min(round(bottom), 1) - y };
+}
+
+/** Render one page (or normalized 0..1 crop) of a learner's PDF directly into a
+ *  session-storable PNG image, closing the PDF document before returning. */
+export async function renderPdfExcerpt(
+	rawPath: string,
+	page: number,
+	crop?: PdfCrop,
+	signal?: AbortSignal,
+): Promise<PdfFigureImage> {
+	const normalizedCrop = crop ? normalizePdfFractionCrop(crop) : undefined;
+	const { path, doc, close } = await openFigurePdf(rawPath, page, signal);
+	try {
+		signal?.throwIfAborted();
+		const sourcePage = await doc.getPage(page);
+		const png = await renderOpenPdfPage(
+			sourcePage,
+			{ dpi: MAX_FIGURE_DPI, fitLongSide: FIGURE_LONG_SIDE, ...(normalizedCrop ? { crop: normalizedCrop } : {}) },
+			signal,
+		);
+		signal?.throwIfAborted();
+		const image = await learnerImageFromBytes(png, path, signal);
+		return {
+			...image,
+			page,
+			...(normalizedCrop ? { crop: normalizedCrop } : {}),
+		};
+	} finally {
+		await close().catch(() => {});
+	}
+}

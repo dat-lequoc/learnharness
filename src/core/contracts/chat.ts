@@ -344,6 +344,29 @@ export interface ShowImageDetails {
 	height: number;
 }
 
+/** Normalized 0..1 rectangle on a PDF page or displayed excerpt. */
+export interface PdfFractionRect {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+}
+
+/** Optional callout box overlaid on a displayed PDF page or excerpt (normalized 0..1). */
+export interface PdfHighlightBox extends PdfFractionRect {
+	label?: string;
+}
+
+/** The show_pdf record payload. Its session-owned snapshot is never model-facing. */
+export interface ShowPdfDetails extends ShowImageDetails {
+	/** 1-based page number from the PDF. */
+	page: number;
+	/** Present when a sub-region of the page was cropped. */
+	crop?: PdfFractionRect;
+	/** Optional highlight callout boxes in normalized coordinates of the displayed image. */
+	highlights?: PdfHighlightBox[];
+}
+
 // ─── Artifact renderer registry (client extension point) ────────────────────
 
 /**
