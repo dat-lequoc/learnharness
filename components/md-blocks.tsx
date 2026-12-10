@@ -560,7 +560,7 @@ function SourceExcerptBlock({
 			</figcaption>
 			<div
 				ref={bodyRef}
-				className="space-y-3.5 text-[0.97em] leading-[1.65] text-foreground/95 [&>:first-child]:mt-0 [&>:last-child]:mb-0 [&_p]:m-0 [&_ul]:my-2 [&_ol]:my-2 [&_li]:my-1"
+				className="flex flex-col gap-3.5 text-[0.97em] leading-[1.65] text-foreground/95 [&>*]:my-0"
 			>
 				{children}
 			</div>
