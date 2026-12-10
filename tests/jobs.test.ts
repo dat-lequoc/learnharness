@@ -1567,6 +1567,22 @@ describe("prompt composition", () => {
 		}
 	});
 
+	it("skip-probe autonomy, guided walkthroughs, and [!SOURCE] formatting compose into their target phases", () => {
+		const teacher = composeInstructions("teacher");
+		const prober = composeInstructions("prober");
+		assert.ok(prober.includes("Respect explicit learner requests — when to skip or stop probing"), "prober gets skip/stop probing rules");
+		assert.ok(prober.includes("Never quiz cold on unread source material"), "prober avoids quizzing unread source sections");
+		assert.ok(teacher.includes("Guided reading — source walkthroughs"), "teacher gets guided walkthrough doctrine");
+		assert.ok(teacher.includes("start Section 1 immediately in the same turn"), "teacher fast-starts direct walkthroughs");
+		for (const [name, prompt] of [
+			["teacher", teacher],
+			["prober", prober],
+		] as const) {
+			assert.ok(prompt.includes("The learner's explicit instructions on how to run the session always come first"), `${name} honors learner autonomy`);
+			assert.ok(prompt.includes("Raw source excerpts (`> [!SOURCE]`)"), `${name} knows [!SOURCE] excerpt formatting`);
+		}
+	});
+
 	it("the sources-v0 prompt lines compose: read/pdf doctrine in the teacher, the read line in the prober", () => {
 		const teacher = composeInstructions("teacher");
 		assert.ok(teacher.includes("Learner source files"), "the teacher carries the source-files section");

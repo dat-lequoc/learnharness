@@ -600,6 +600,42 @@ describe("md-blocks — the restored plain blockquote (owner round, 2026-10-07)"
 	});
 });
 
+describe("md-blocks — source-excerpt cards (> [!SOURCE])", () => {
+	it("renders a titled [!SOURCE] block upright with header and copy affordance, stripping the marker", () => {
+		const html = render(
+			"> [!SOURCE] Lilian Weng — Pattern 1: Workflow Automation\n>\n> Defining a workflow in which the model can operate, test, and iterate is a key design.\n>\n> - Plan\n> - Execute",
+		);
+		assert.ok(html.includes('data-testid="md-source-excerpt"'), "renders source excerpt card");
+		assert.ok(html.includes('data-source-kind="source"'), "records source kind");
+		assert.ok(html.includes("Lilian Weng — Pattern 1: Workflow Automation"), "shows title in header");
+		assert.ok(html.includes("Defining a workflow in which the model can operate"), "preserves body text");
+		assert.ok(html.includes("<li"), "preserves nested markdown lists");
+		assert.ok(html.includes("not-italic"), "renders upright (not italic)");
+		assert.ok(html.includes('aria-label="Copy source excerpt"'), "includes copy button");
+		assert.ok(!html.includes("[!SOURCE]"), "marker never leaks");
+	});
+
+	it("handles single-newline title + body and inline links in the source title", () => {
+		const html = render(
+			"> [!SOURCE] [Lil'Log](https://lilianweng.github.io/posts/2026-07-04-harness/) — Intro\n> The concept of recursive self-improvement (RSI) dates back to I. J. Good (1965).",
+		);
+		assert.ok(html.includes('data-testid="md-source-excerpt"'), "renders source excerpt card");
+		assert.ok(html.includes('data-streamdown="link"') && html.includes("Intro"), "keeps link and title in header");
+		assert.ok(html.includes("The concept of recursive self-improvement"), "body survives after single newline");
+		assert.ok(!html.includes("[!SOURCE]"), "marker never leaks");
+	});
+
+	it("accepts [!EXCERPT] and [!QUOTE] aliases and titleless [!SOURCE]", () => {
+		for (const kind of ["SOURCE", "EXCERPT", "QUOTE"]) {
+			const html = render(`> [!${kind}]\n> Verbatim passage here.`);
+			assert.ok(html.includes('data-testid="md-source-excerpt"'), `${kind} renders excerpt card`);
+			assert.ok(html.includes(`data-source-kind="${kind.toLowerCase()}"`), `${kind} kind recorded`);
+			assert.ok(html.includes("Verbatim passage here."), `${kind} body rendered`);
+			assert.ok(!html.includes(`[!${kind}]`), `${kind} marker never leaks`);
+		}
+	});
+});
+
 describe("ThinkingBlock — the document band (owner rounds, 2026-10-07)", () => {
 	it("the row is the document band — round four geometry (owner, 2026-10-07)", () => {
 		const html = renderToStaticMarkup(<ThinkingBlock text="banded" />);

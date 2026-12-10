@@ -28,7 +28,7 @@
  */
 
 import { cloneElement, createContext, isValidElement, useContext, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { CheckIcon, CopyIcon, DownloadIcon, MaximizeIcon } from "lucide-react";
+import { BookOpenIcon, CheckIcon, CopyIcon, DownloadIcon, MaximizeIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
 	CodeBlock,
@@ -434,12 +434,154 @@ export function parseAlertMarker(children: ReactNode): ParsedAlert | null {
 	return { kind, children: restChildren };
 }
 
+/** Source-excerpt markers (`> [!SOURCE] Optional title`, plus `[!EXCERPT]` / `[!QUOTE]`
+ *  aliases): render verbatim quoted passages from blogs, papers, docs, or books in an
+ *  upright, readable card clearly separated from the tutor's commentary. */
+const SOURCE_MARKER_RE = /^\[!(source|excerpt|quote)\](?:[ \t]+([^\n]*))?(?:\n|$)/i;
+
+export interface ParsedSourceExcerpt {
+	kind: string;
+	/** Optional section/source title extracted from the marker line (may contain inline links/code). */
+	title?: ReactNode;
+	/** The blockquote children with the marker + title line stripped. */
+	children: ReactNode;
+}
+
+export function parseSourceExcerpt(children: ReactNode): ParsedSourceExcerpt | null {
+	const list = Array.isArray(children) ? children : [children];
+	const para = list.find(significant);
+	if (!isValidElement(para) || markdownTag(para) !== "p") return null;
+	const inner = (para.props as { children?: ReactNode }).children;
+	const innerList = Array.isArray(inner) ? inner : [inner];
+	const lead = innerList.find(significant);
+	if (typeof lead !== "string") return null;
+	const match = SOURCE_MARKER_RE.exec(lead);
+	if (!match) return null;
+	const kind = match[1]!.toLowerCase();
+	const leadIdxInner = innerList.indexOf(lead);
+	const titleLeadText = (match[2] ?? "").trim();
+	const matchedNewline = match[0].endsWith("\n");
+
+	let titleNodes: ReactNode[] = [];
+	let bodyNodes: ReactNode[] = [];
+
+	if (matchedNewline) {
+		if (titleLeadText) titleNodes = [titleLeadText];
+		const afterText = lead.slice(match[0].length);
+		bodyNodes = [
+			...(afterText ? [afterText] : []),
+			...innerList.slice(leadIdxInner + 1),
+		];
+	} else {
+		// remark-breaks splits single newlines inside a paragraph into <br> elements;
+		// plain GFM keeps '\n' inside text nodes. Handle both so everything up to the
+		// first line break belongs to the header title and everything after is body.
+		const tail = innerList.slice(leadIdxInner + 1);
+		if (titleLeadText) titleNodes.push(titleLeadText);
+		let splitFound = false;
+		for (let i = 0; i < tail.length; i++) {
+			const item = tail[i];
+			if (isValidElement(item) && markdownTag(item) === "br") {
+				bodyNodes = tail.slice(i + 1);
+				splitFound = true;
+				break;
+			}
+			if (typeof item === "string") {
+				const nl = item.indexOf("\n");
+				if (nl !== -1) {
+					const before = item.slice(0, nl).trimEnd();
+					const after = item.slice(nl + 1);
+					if (before) titleNodes.push(before);
+					bodyNodes = [...(after ? [after] : []), ...tail.slice(i + 1)];
+					splitFound = true;
+					break;
+				}
+			}
+			if (significant(item)) titleNodes.push(item);
+		}
+		if (!splitFound) bodyNodes = [];
+	}
+
+	// Trim leading <br> or blank strings from bodyNodes so the excerpt starts cleanly.
+	while (
+		bodyNodes.length > 0 &&
+		(!significant(bodyNodes[0]) || (isValidElement(bodyNodes[0]) && markdownTag(bodyNodes[0]) === "br"))
+	) {
+		bodyNodes = bodyNodes.slice(1);
+	}
+
+	const rebuiltPara = bodyNodes.length > 0 ? cloneElement(para, {}, ...bodyNodes) : null;
+	const leadIdx = list.indexOf(para);
+	const restChildren = [
+		...list.slice(0, leadIdx),
+		...(rebuiltPara ? [rebuiltPara] : []),
+		...list.slice(leadIdx + 1),
+	];
+	const title: ReactNode | undefined =
+		titleNodes.length === 0 ? undefined : titleNodes.length === 1 ? titleNodes[0] : titleNodes;
+	return { kind, ...(title !== undefined ? { title } : {}), children: restChildren };
+}
+
+function SourceExcerptBlock({
+	title,
+	kind,
+	children,
+}: {
+	title?: ReactNode;
+	kind: string;
+	children: ReactNode;
+}) {
+	const displayOnly = useContext(MarkdownDisplayOnlyContext);
+	const bodyRef = useRef<HTMLDivElement>(null);
+	return (
+		<figure
+			data-testid="md-source-excerpt"
+			data-source-kind={kind}
+			className="group/md relative my-4 rounded-xl border border-border/80 border-l-[3px] border-l-foreground/45 bg-card/45 px-4 py-3 text-foreground not-italic"
+		>
+			<figcaption className="mb-2 flex items-center justify-between gap-2 border-b border-border/50 pb-1.5 font-ui text-[11px] text-muted-foreground">
+				<span className="flex min-w-0 items-center gap-1.5">
+					<BookOpenIcon className="size-3.5 shrink-0 opacity-75" aria-hidden />
+					<span className="shrink-0 uppercase tracking-wider opacity-80">Source</span>
+					{title && (
+						<>
+							<span aria-hidden className="opacity-45">·</span>
+							<span className="truncate font-medium text-foreground/85">{title}</span>
+						</>
+					)}
+				</span>
+				{!displayOnly && (
+					<CopyCorner
+						label="Copy source excerpt"
+						getText={() => bodyRef.current?.innerText.trim() ?? ""}
+						className="shrink-0"
+					/>
+				)}
+			</figcaption>
+			<div
+				ref={bodyRef}
+				className="text-[0.95em] leading-relaxed text-foreground/95 [&>:first-child]:mt-0 [&>:last-child]:mb-0"
+			>
+				{children}
+			</div>
+		</figure>
+	);
+}
+
 /** The key-idea callout (owner rulings, 2026-10-07): SHARP corners, a white
  *  stroke, NO background, NO label, NO icon — just the outline. The box
  *  hugs its text (width: fit-content, capped at the column) instead of
  *  stretching full-width into empty space. */
 export function MarkdownBlockquote(props: ComponentProps<"blockquote"> & ExtraProps) {
 	const { children, node, ...rest } = props;
+	const source = parseSourceExcerpt(children);
+	if (source) {
+		return (
+			<SourceExcerptBlock title={source.title} kind={source.kind}>
+				{source.children}
+			</SourceExcerptBlock>
+		);
+	}
 	const alert = parseAlertMarker(children);
 	if (!alert) {
 		// Plain quote — Streamdown's own styling, restored by hand: overriding
