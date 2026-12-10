@@ -5,7 +5,7 @@ import * as net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ImageContent, JsonObject, TextContent, Tool, ToolResultMessage } from "@earendil-works/pi-ai";
-import { attachedImagePlaceholder, READ_ATTACHED_IMAGE_TOOL } from "./transcript.ts";
+import { attachedImagePlaceholder, READ_ATTACHED_IMAGE_TOOL, stagedContextPlaceholder } from "./transcript.ts";
 
 export const AGY_AGENT_NAME = "learnharness" as const;
 export const AGY_MCP_SERVER_NAME = "learnharness" as const;
@@ -283,10 +283,11 @@ rl.on("close", () => {
  */
 /**
  * Strict fail-closed PreToolUse guard for built-in `read_file`: allows reading
- * ONLY regular files inside this turn's `.lh-images/` directory so `agy` can
- * load staged multimodal images natively without accessing any learner files.
+ * ONLY regular files inside this turn's `.lh-images/` or `.lh-context/` directories
+ * so `agy` can load staged multimodal images and offloaded transcript context
+ * natively without accessing any learner files directly.
  */
-function buildReadFileGuardScript(imagesDir: string): string {
+function buildReadFileGuardScript(allowedDirs: readonly string[]): string {
 	return `#!/usr/bin/env node
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -297,11 +298,11 @@ try {
 	const args = payload?.toolCall?.args || payload?.tool_input || payload?.input || {};
 	const candidate = typeof args.Path === "string" ? args.Path : typeof args.path === "string" ? args.path : "";
 	if (!candidate) throw new Error("missing path");
-	const allowedRoot = fs.realpathSync(${JSON.stringify(imagesDir)});
 	const stat = fs.lstatSync(candidate);
 	if (!stat.isFile()) throw new Error("not a regular file");
 	const resolved = fs.realpathSync(candidate);
-	if (resolved.startsWith(allowedRoot + path.sep)) {
+	const allowedRoots = ${JSON.stringify(allowedDirs)}.map((d) => fs.realpathSync(d));
+	if (allowedRoots.some((root) => resolved.startsWith(root + path.sep))) {
 		process.stdout.write(JSON.stringify({ decision: "allow" }) + "\\n");
 		process.exit(0);
 	}
@@ -310,7 +311,7 @@ try {
 }
 process.stdout.write(JSON.stringify({
 	decision: "deny",
-	reason: "Built-in read_file is restricted to LearnHarness staged images inside .lh-images/ only. Use the LearnHarness MCP tools for learner files."
+	reason: "Built-in read_file is restricted to LearnHarness staged files inside .lh-images/ and .lh-context/ only. Use the LearnHarness MCP tools for learner files."
 }) + "\\n");
 `;
 }
@@ -373,14 +374,17 @@ export async function createAgyTurnWorkspace(options: {
 	systemPrompt: string;
 	tools: Tool[];
 	attachedImages: ReadonlyMap<string, ImageContent>;
+	stagedContextFiles?: ReadonlyMap<string, string>;
 	callbacks: BridgeCallbacks;
 }): Promise<AgyToolBridge> {
 	const cwd = await mkdtemp(join(tmpdir(), "lh-agy-"));
 	const agentsDir = join(cwd, ".agents");
 	const customAgentDir = join(agentsDir, "agents", AGY_AGENT_NAME);
 	const imagesDir = join(cwd, ".lh-images");
+	const contextDir = join(cwd, ".lh-context");
 	await mkdir(customAgentDir, { recursive: true });
 	await mkdir(imagesDir, { recursive: true, mode: 0o700 });
+	await mkdir(contextDir, { recursive: true, mode: 0o700 });
 
 	const stagedImagePaths = new Map<string, string>();
 	for (const [id, img] of options.attachedImages) {
@@ -388,6 +392,16 @@ export async function createAgyTurnWorkspace(options: {
 		const imgPath = join(imagesDir, `${safeId}.${imageExtForMime(img.mimeType)}`);
 		await writeFile(imgPath, Buffer.from(img.data, "base64"), { mode: PRIVATE_FILE_MODE });
 		stagedImagePaths.set(id, imgPath);
+	}
+
+	const stagedContextPaths = new Map<string, string>();
+	if (options.stagedContextFiles) {
+		for (const [id, text] of options.stagedContextFiles) {
+			const safeId = id.replace(/[^a-zA-Z0-9_-]/g, "_");
+			const ctxPath = join(contextDir, `${safeId}.txt`);
+			await writeFile(ctxPath, text, { encoding: "utf8", mode: PRIVATE_FILE_MODE });
+			stagedContextPaths.set(id, ctxPath);
+		}
 	}
 
 	const socketPath = join(cwd, "bridge.sock");
@@ -406,8 +420,8 @@ export async function createAgyTurnWorkspace(options: {
 		"---",
 		options.systemPrompt || "You are a helpful learning assistant.",
 		"",
-		"## Visual Image Inspection",
-		`Built-in \`read_file\` is enabled ONLY for staged image files inside \`${imagesDir}\`. Whenever a message or tool result gives a path inside \`${imagesDir}\`, call \`read_file\` directly on that path to view the image pixels. For all learner files, call the LearnHarness MCP tools instead.`,
+		"## Staged Images & Offloaded Transcript Context",
+		`Built-in \`read_file\` is enabled ONLY for LearnHarness-staged files inside \`${imagesDir}\` (images) and \`${contextDir}\` (offloaded historical tool outputs or earlier transcript turns). Whenever a message or tool result gives a path inside \`${imagesDir}\`, call \`read_file\` directly on that path to view the image pixels; if you genuinely need lines omitted from an offloaded historical tool output inside \`${contextDir}\`, call \`read_file\` with \`StartLine\`/\`EndLine\` on that staged path. For all learner files, call the LearnHarness MCP tools instead.`,
 		formatInlineMcpToolReference(mcpSchemas),
 	].join("\n");
 	await writeFile(join(customAgentDir, "agent.md"), agentMd, { mode: PRIVATE_FILE_MODE });
@@ -415,7 +429,7 @@ export async function createAgyTurnWorkspace(options: {
 	const denyHookPath = join(agentsDir, "deny-builtin.mjs");
 	const readGuardHookPath = join(agentsDir, "guard-read-file.mjs");
 	await writeFile(denyHookPath, DENY_BUILTIN_HOOK_SCRIPT, { mode: EXECUTABLE_FILE_MODE });
-	await writeFile(readGuardHookPath, buildReadFileGuardScript(imagesDir), { mode: EXECUTABLE_FILE_MODE });
+	await writeFile(readGuardHookPath, buildReadFileGuardScript([imagesDir, contextDir]), { mode: EXECUTABLE_FILE_MODE });
 	await writeFile(
 		join(agentsDir, "hooks.json"),
 		JSON.stringify(
@@ -644,6 +658,9 @@ export async function createAgyTurnWorkspace(options: {
 			let resolved = promptText;
 			for (const [id, imgPath] of stagedImagePaths) {
 				resolved = resolved.replaceAll(attachedImagePlaceholder(id), imgPath);
+			}
+			for (const [id, ctxPath] of stagedContextPaths) {
+				resolved = resolved.replaceAll(stagedContextPlaceholder(id), ctxPath);
 			}
 			return resolved;
 		},

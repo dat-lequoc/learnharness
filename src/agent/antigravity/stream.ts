@@ -590,6 +590,7 @@ async function startProcess(
 		systemPrompt: input.systemPrompt,
 		tools: input.tools,
 		attachedImages: input.attachedImages,
+		stagedContextFiles: input.stagedContextFiles,
 		callbacks: {
 			onCall: (call) => agyProcess?.handleBridgeCall(call),
 			onError: (err) => {

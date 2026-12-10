@@ -54,4 +54,9 @@ export {
 	type RunAgy,
 	type RunAgyOptions,
 } from "./antigravity/stream.ts";
-export { READ_ATTACHED_IMAGE_TOOL, toAgyInput, toAgyStreamJsonInput } from "./antigravity/transcript.ts";
+export {
+	AGY_MAX_INLINE_PROMPT_BYTES,
+	READ_ATTACHED_IMAGE_TOOL,
+	toAgyInput,
+	toAgyStreamJsonInput,
+} from "./antigravity/transcript.ts";

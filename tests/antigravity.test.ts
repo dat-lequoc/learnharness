@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Type } from "typebox";
-import type { AssistantMessage, Message, Tool } from "@earendil-works/pi-ai";
+import type { AssistantMessage, JsonObject, Message, Tool } from "@earendil-works/pi-ai";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { createAgyTurnWorkspace } from "../src/agent/antigravity/tool-bridge.ts";
 import { SETTINGS_FILE } from "../config.ts";
@@ -26,6 +26,7 @@ import {
 	validateModelsSettings,
 } from "../src/server/index.ts";
 import {
+	AGY_MAX_INLINE_PROMPT_BYTES,
 	agyBinaryOverride,
 	agyLiveProcessIdleTimeoutMs,
 	antigravityModel,
@@ -678,6 +679,120 @@ readline.createInterface({ input: process.stdin }).once("line", async (raw) => {
 		} finally {
 			await bridge.close();
 		}
+	});
+
+	test("offloads bulky historical tool outputs to .lh-context and preserves conversation tail below agy 192KB cliff", async () => {
+		const bigDump = "LINE_OF_SCRAPED_BLOG_CONTENT_0123456789\n".repeat(1600); // ~64 KB each
+		const makeAssistantToolCall = (id: string, name: string, args: JsonObject): AssistantMessage => ({
+			role: "assistant",
+			content: [{ type: "toolCall", id, name, arguments: args }],
+			api: "antigravity-cli",
+			provider: "antigravity",
+			model: "gemini-4-neon",
+			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+			stopReason: "toolUse",
+			timestamp: Date.now(),
+		});
+		const makeAssistantTextAndQuiz = (text: string, quizId: string, nodeId: string): AssistantMessage => ({
+			role: "assistant",
+			content: [
+				{ type: "text", text },
+				{ type: "toolCall", id: quizId, name: "quiz", arguments: { type: "check", nodeId, question: "Check?", options: [{ label: "A", value: "a" }], correctAnswer: "a", explanation: "Why" } },
+			],
+			api: "antigravity-cli",
+			provider: "antigravity",
+			model: "gemini-4-neon",
+			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+			stopReason: "toolUse",
+			timestamp: Date.now(),
+		});
+
+		const messages: Message[] = [
+			{ role: "system", content: "Teacher prompt", timestamp: Date.now() },
+			{ role: "user", content: "GOAL_ANCHOR: Help me read Lilian Weng harness post part by part", timestamp: Date.now() },
+			makeAssistantToolCall("c1", "read", { path: "/tmp/post.txt" }),
+			{ role: "toolResult", toolCallId: "c1", toolName: "read", content: [{ type: "text", text: bigDump }], isError: false, timestamp: Date.now() },
+			makeAssistantToolCall("c2", "bash", { command: "python3 parse.py" }),
+			{ role: "toolResult", toolCallId: "c2", toolName: "bash", content: [{ type: "text", text: bigDump }], isError: false, timestamp: Date.now() },
+			makeAssistantToolCall("c3", "read", { path: "/tmp/post.md" }),
+			{ role: "toolResult", toolCallId: "c3", toolName: "read", content: [{ type: "text", text: bigDump }], isError: false, timestamp: Date.now() },
+			makeAssistantToolCall("c4", "probe_done", { assessment: { strands: [{ strand: "RSI", assessment: "PROBE_ASSESSMENT_ANCHOR" }] } }),
+			{ role: "toolResult", toolCallId: "c4", toolName: "probe_done", content: [{ type: "text", text: "Assessment recorded" }], isError: false, timestamp: Date.now() },
+			makeAssistantToolCall("c5", "plan_init", { mermaid: "graph TD\n  sec-1[Sec 1] --> sec-2[Sec 2]" }),
+			{ role: "toolResult", toolCallId: "c5", toolName: "plan_init", content: [{ type: "text", text: "{\"ok\":true}" }], isError: false, timestamp: Date.now() },
+			makeAssistantTextAndQuiz("SECTION_1_TEACHING_PROSE", "q1", "sec-1"),
+			{ role: "toolResult", toolCallId: "q1", toolName: "quiz", content: [{ type: "text", text: "{\"correct\":true,\"thinking\":\"QUIZ_1_LEARNER_ANSWER\"}" }], isError: false, timestamp: Date.now() },
+			makeAssistantTextAndQuiz("SECTION_2_TEACHING_PROSE", "q2", "sec-2"),
+			{ role: "toolResult", toolCallId: "q2", toolName: "quiz", content: [{ type: "text", text: "{\"correct\":true,\"thinking\":\"FINAL_QUIZ_2_TAIL_ANSWER_MUST_SURVIVE\"}" }], isError: false, timestamp: Date.now() },
+		];
+
+		const input = toAgyInput(messages);
+		assert.equal(input.stagedContextFiles.size, 3, "offloaded the 3 historical 64KB read/bash outputs");
+		assert.ok(Buffer.byteLength(input.promptText, "utf8") < 40_000, "compacted ~210KB session down under 40KB inline");
+		for (const mustHave of [
+			"GOAL_ANCHOR",
+			"PROBE_ASSESSMENT_ANCHOR",
+			"sec-1[Sec 1] --> sec-2[Sec 2]",
+			"SECTION_1_TEACHING_PROSE",
+			"QUIZ_1_LEARNER_ANSWER",
+			"SECTION_2_TEACHING_PROSE",
+			"FINAL_QUIZ_2_TAIL_ANSWER_MUST_SURVIVE",
+		]) {
+			assert.ok(input.promptText.includes(mustHave), `inline prompt preserved ${mustHave}`);
+		}
+
+		const bridge = await createAgyTurnWorkspace({
+			systemPrompt: "Teacher",
+			tools: [],
+			attachedImages: input.attachedImages,
+			stagedContextFiles: input.stagedContextFiles,
+			callbacks: { onCall: () => {}, onError: () => {} },
+		});
+		try {
+			const resolved = bridge.resolvePromptImages(input.promptText);
+			assert.ok(!resolved.includes("__LH_STAGED_CONTEXT_"), "all staged context placeholders resolved");
+			const stagedFile = path.join(bridge.cwd, ".lh-context", "tool-1-read.txt");
+			assert.equal(existsSync(stagedFile), true, "full tool output written to .lh-context/");
+			assert.equal(readFileSync(stagedFile, "utf8"), bigDump, "staged file holds byte-identical full output");
+
+			const guardScript = path.join(bridge.cwd, ".agents", "guard-read-file.mjs");
+			const decision = JSON.parse(
+				spawnSync(process.execPath, [guardScript], {
+					input: JSON.stringify({ toolCall: { name: "read_file", args: { Path: stagedFile } } }),
+					encoding: "utf8",
+				}).stdout.trim(),
+			) as { decision: string };
+			assert.equal(decision.decision, "allow", "guard allows read_file on .lh-context/ files");
+		} finally {
+			await bridge.close();
+		}
+
+		// Layer 2: Even 350 KB of pure user/assistant prose (zero tool calls) stays <= AGY_MAX_INLINE_PROMPT_BYTES and preserves the tail
+		const hugeProseMessages: Message[] = [
+			{ role: "user", content: "PURE_PROSE_OPENING_GOAL", timestamp: Date.now() },
+		];
+		for (let i = 1; i <= 35; i++) {
+			hugeProseMessages.push({
+				role: "assistant",
+				content: [{ type: "text", text: `TURN_${i}_ASSISTANT ` + "prose ".repeat(1800) }],
+				api: "antigravity-cli",
+				provider: "antigravity",
+				model: "gemini-4-neon",
+				usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+				stopReason: "stop",
+				timestamp: Date.now(),
+			});
+			hugeProseMessages.push({
+				role: "user",
+				content: `TURN_${i}_USER_REPLY`,
+				timestamp: Date.now(),
+			});
+		}
+		const proseInput = toAgyInput(hugeProseMessages);
+		assert.ok(Buffer.byteLength(proseInput.promptText, "utf8") <= AGY_MAX_INLINE_PROMPT_BYTES);
+		assert.ok(proseInput.promptText.includes("PURE_PROSE_OPENING_GOAL"), "opening goal pinned at top");
+		assert.ok(proseInput.promptText.includes("TURN_35_USER_REPLY"), "latest learner reply preserved at tail");
+		assert.equal(proseInput.stagedContextFiles.has("full-transcript"), true, "full transcript staged for read_file lookup");
 	});
 });
 
