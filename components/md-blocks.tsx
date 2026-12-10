@@ -537,9 +537,9 @@ function SourceExcerptBlock({
 		<figure
 			data-testid="md-source-excerpt"
 			data-source-kind={kind}
-			className="group/md relative my-4 rounded-xl border border-border/80 border-l-[3px] border-l-foreground/45 bg-card/45 px-4 py-3 text-foreground not-italic"
+			className="group/md relative my-5 rounded-xl border border-border/75 border-l-[3px] border-l-foreground/35 bg-card/65 px-5 py-4 text-foreground not-italic"
 		>
-			<figcaption className="mb-2 flex items-center justify-between gap-2 border-b border-border/50 pb-1.5 font-ui text-[11px] text-muted-foreground">
+			<figcaption className="mb-3 flex items-center justify-between gap-2 border-b border-border/50 pb-2 font-ui text-[11px] text-muted-foreground">
 				<span className="flex min-w-0 items-center gap-1.5">
 					<BookOpenIcon className="size-3.5 shrink-0 opacity-75" aria-hidden />
 					<span className="shrink-0 uppercase tracking-wider opacity-80">Source</span>
@@ -560,7 +560,7 @@ function SourceExcerptBlock({
 			</figcaption>
 			<div
 				ref={bodyRef}
-				className="text-[0.95em] leading-relaxed text-foreground/95 [&>:first-child]:mt-0 [&>:last-child]:mb-0"
+				className="space-y-3.5 text-[0.97em] leading-[1.65] text-foreground/95 [&>:first-child]:mt-0 [&>:last-child]:mb-0 [&_p]:m-0 [&_ul]:my-2 [&_ol]:my-2 [&_li]:my-1"
 			>
 				{children}
 			</div>

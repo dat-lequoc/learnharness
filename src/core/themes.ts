@@ -203,6 +203,16 @@ export const BUILTIN_THEMES: readonly Theme[] = [
 		accent: "#61afef", bold: "#c882e7", italic: "#a3b8ef", code: "#e7c787",
 		error: "#e06c75", success: "#98c379", warning: "#e7c787",
 	}),
+	builtin("Slate", "dark", {
+		background: "#1d1e20", surface: "#26282b", border: "#3b3d42", text: "#c8c9ce", textMuted: "#8d9098",
+		accent: "#8ab4f8", bold: "#e8e9ed", italic: "#d5d7dd", code: "#d8dee9",
+		error: "#e57373", success: "#81c784", warning: "#e6b450",
+	}),
+	builtin("Paper", "light", {
+		background: "#ffffff", surface: "#f5f6f8", border: "#e2e4e9", text: "#1f1f1f", textMuted: "#666b75",
+		accent: "#2563eb", bold: "#111111", italic: "#2f333a", code: "#2c313c",
+		error: "#dc2626", success: "#16a34a", warning: "#d97706",
+	}),
 ];
 
 /** The app's original dark palette, and the fallback for a missing id. */
