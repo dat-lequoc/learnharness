@@ -18,7 +18,7 @@ cd "$ROOT"
 if [[ "${SKIP_BUILD:-0}" != "1" ]]; then
 	echo "[deploy] building .next/standalone (live release untouched)..."
 	rm -rf .next/standalone
-	npx next build
+	npm run build
 	node scripts/build-server.mjs
 	node scripts/smoke-server.mjs
 fi

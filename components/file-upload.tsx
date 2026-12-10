@@ -306,14 +306,14 @@ export function AttachmentChips({
 			{error && (
 				<div
 					role="alert"
-					className="flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1 font-ui text-xs text-red-400"
+					className="flex items-center gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-1 font-ui text-xs text-destructive"
 				>
 					<span className="truncate max-w-[18rem]">{error}</span>
 					<button
 						type="button"
 						aria-label="Dismiss upload error"
 						onClick={onDismissError}
-						className="rounded-sm p-0.5 hover:bg-red-500/20"
+						className="rounded-sm p-0.5 hover:bg-destructive/20"
 					>
 						<XIcon className="size-3" />
 					</button>

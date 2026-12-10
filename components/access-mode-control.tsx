@@ -196,10 +196,10 @@ export function BashConfirmBanner({
 				<div
 					key={item.id}
 					data-testid="bash-confirm-card"
-					className="flex flex-col gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground"
+					className="flex flex-col gap-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs text-foreground"
 				>
 					<div className="flex items-center justify-between gap-2">
-						<span className="flex items-center gap-1.5 font-medium text-amber-400">
+						<span className="flex items-center gap-1.5 font-medium text-warning">
 							<ShieldAlertIcon className="size-4 shrink-0" />
 							<span>Confirm destructive command ({item.reason})</span>
 						</span>
@@ -225,7 +225,7 @@ export function BashConfirmBanner({
 							data-testid="bash-confirm-allow"
 							disabled={submittingId === item.id}
 							onClick={() => void decide(item.id, "allow")}
-							className="rounded-lg bg-amber-500 px-3 py-1.5 font-ui text-xs font-medium text-black transition-colors hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
+							className="rounded-lg bg-warning px-3 py-1.5 font-ui text-xs font-medium text-background transition-colors hover:bg-warning/90 disabled:opacity-50 cursor-pointer"
 						>
 							Allow & Run
 						</button>

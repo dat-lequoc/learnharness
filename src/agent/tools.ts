@@ -467,8 +467,8 @@ export function createTeacherTools(
 			find: findTool,
 			grep: grepTool,
 			...createExecTools({ chatId: ctx.chatId, accessMode: ctx.accessMode }),
-			// The learner-image and PDF visual citation twins of read: always on,
-			// instant inline display of a local image or cited PDF page/excerpt.
+			// The learner-image and PDF visual citation twins of read (issue #363):
+			// always on, instant inline display of a local image or cited PDF page/excerpt.
 			show_image: createShowImageTool(ctx),
 			show_pdf: createShowPdfTool(ctx),
 			...planTools(ctx),
