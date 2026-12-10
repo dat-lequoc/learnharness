@@ -97,10 +97,23 @@ function createOutput(model: Model<Api>): AssistantMessage {
 	};
 }
 
+function isErrorStepState(state: string): boolean {
+	const upper = state.toUpperCase();
+	return upper.includes("ERROR") || upper.includes("FAIL") || upper.includes("CANCEL");
+}
+
+function isDoneStepState(state: string): boolean {
+	const upper = state.toUpperCase();
+	return upper === "DONE" || upper === "STATE_DONE";
+}
+
 class AgyTurn {
 	private readonly output: AssistantMessage;
 	private textContentIndex: number | null = null;
 	private activeStepIndex: number | null = null;
+	private activeStepDone = false;
+	private lastAgentBlockIndex: number | null = null;
+	private sawToolSinceLastAgent = false;
 	private sawStepUsage = false;
 	started = false;
 	finished = false;
@@ -130,6 +143,7 @@ class AgyTurn {
 			this.output.content.push({ type: "text", text: "" });
 			this.stream.push({ type: "text_start", contentIndex: this.textContentIndex, partial: this.output });
 		}
+		this.lastAgentBlockIndex = this.textContentIndex;
 		const block = this.output.content[this.textContentIndex];
 		if (block && block.type === "text") {
 			block.text += delta;
@@ -152,6 +166,34 @@ class AgyTurn {
 		}
 	}
 
+	private discardLastAgentBlock(): void {
+		if (this.lastAgentBlockIndex !== null) {
+			const idx = this.lastAgentBlockIndex;
+			const block = this.output.content[idx];
+			if (block && block.type === "text") {
+				block.text = "";
+				this.textContentIndex = idx;
+				this.stream.push({
+					type: "text_delta",
+					contentIndex: idx,
+					delta: "",
+					partial: this.output,
+				});
+			}
+		}
+		this.activeStepIndex = null;
+		this.activeStepDone = false;
+	}
+
+	private pruneEmptyTextBlocks(): void {
+		for (let i = this.output.content.length - 1; i >= 0; i--) {
+			const block = this.output.content[i];
+			if (block && block.type === "text" && block.text.length === 0) {
+				this.output.content.splice(i, 1);
+			}
+		}
+	}
+
 	private applyUsage(usage: AgyUsage, fromStep: boolean): void {
 		if (fromStep) this.sawStepUsage = true;
 		else if (this.sawStepUsage) return;
@@ -170,32 +212,54 @@ class AgyTurn {
 				return;
 
 			case "agentDelta": {
+				if (isErrorStepState(event.state)) {
+					if (this.activeStepIndex === null || event.stepIndex === this.activeStepIndex) {
+						this.discardLastAgentBlock();
+					}
+					return;
+				}
 				if (this.activeStepIndex !== null && event.stepIndex !== this.activeStepIndex) {
-					this.closeTextBlock();
+					if (!this.activeStepDone || !this.sawToolSinceLastAgent) {
+						// Previous agent_response was discarded and retried by `agy` without running a tool.
+						this.discardLastAgentBlock();
+					} else {
+						this.closeTextBlock();
+					}
 				}
 				this.activeStepIndex = event.stepIndex;
+				this.activeStepDone = false;
+				this.sawToolSinceLastAgent = false;
 				if (event.textDelta) {
 					this.appendText(event.textDelta);
 				}
 				if (event.usage) {
 					this.applyUsage(event.usage, true);
 				}
-				if (event.state === "DONE") {
+				if (isDoneStepState(event.state)) {
+					this.activeStepDone = true;
 					this.closeTextBlock();
-					this.activeStepIndex = null;
 				}
+				return;
+			}
+
+			case "retryDiscard": {
+				this.discardLastAgentBlock();
 				return;
 			}
 
 			case "toolStep": {
 				// Close any open text block before tool execution begins.
 				this.closeTextBlock();
+				this.sawToolSinceLastAgent = true;
 				this.activeStepIndex = null;
+				this.activeStepDone = true;
+				this.lastAgentBlockIndex = null;
 				return;
 			}
 
 			case "result": {
 				this.closeTextBlock();
+				this.pruneEmptyTextBlocks();
 				if (event.usage) {
 					this.applyUsage(event.usage, false);
 				}
@@ -223,6 +287,7 @@ class AgyTurn {
 	admitToolCall(call: PendingAgyToolCall): void {
 		if (this.finished) return;
 		this.closeTextBlock();
+		this.pruneEmptyTextBlocks();
 		this.ensureStarted();
 
 		const toolCall: ToolCall = {
@@ -245,6 +310,7 @@ class AgyTurn {
 	fail(message: string, reason: "aborted" | "error"): void {
 		if (this.finished) return;
 		this.closeTextBlock();
+		this.pruneEmptyTextBlocks();
 		this.finished = true;
 		this.output.stopReason = reason;
 		this.output.errorMessage = message;

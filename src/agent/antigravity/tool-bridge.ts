@@ -357,14 +357,16 @@ function formatInlineMcpToolReference(
 	const lines = [
 		"",
 		`## LearnHarness MCP Tools (ServerName: "${AGY_MCP_SERVER_NAME}")`,
-		`Call these tools exclusively via \`call_mcp_tool\` with \`ServerName: "${AGY_MCP_SERVER_NAME}"\`, \`ToolName\`, and \`Arguments\`.`,
-		"Every tool's complete parameter schema is already inlined below—do NOT call `list_resources`, `read_resource`, `ls`, or `read` to look up MCP schemas.",
+		`Call these tools exclusively via \`call_mcp_tool\`. Every \`call_mcp_tool\` invocation MUST include all three top-level fields:`,
+		`\`{"ServerName": "${AGY_MCP_SERVER_NAME}", "ToolName": "<tool_name>", "Arguments": { ... }}\``,
+		`IMPORTANT: Never omit \`ServerName\` or \`ToolName\` (especially after a large \`Arguments\` object such as \`quiz\`, \`probe\`, \`plan_init\`, or \`problem\`). If \`call_mcp_tool\` ever triggers a "Malformed function call" error, re-emit \`call_mcp_tool\` immediately with \`ServerName: "${AGY_MCP_SERVER_NAME}"\`, \`ToolName\`, and \`Arguments\` all present—do not drop the tool call.`,
+		"Every tool's `Arguments` JSON schema is already inlined below—do NOT call `list_resources`, `read_resource`, `ls`, or `read` to look up MCP schemas.",
 		"",
 	];
 	for (const tool of schemas) {
-		lines.push(`### \`${tool.name}\``);
+		lines.push(`### \`${tool.name}\` (\`ToolName: "${tool.name}"\`, \`ServerName: "${AGY_MCP_SERVER_NAME}"\`)`);
 		if (tool.description) lines.push(tool.description);
-		lines.push(`Schema: \`${JSON.stringify(tool.inputSchema)}\``);
+		lines.push(`Arguments schema: \`${JSON.stringify(tool.inputSchema)}\``);
 		lines.push("");
 	}
 	return lines.join("\n");

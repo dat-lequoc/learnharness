@@ -30,6 +30,11 @@ export type AgyStreamEvent =
 			errorMessage?: string;
 	  }
 	| {
+			type: "retryDiscard";
+			stepIndex: number;
+			errorMessage?: string;
+	  }
+	| {
 			type: "result";
 			conversationId: string;
 			status: string;
@@ -119,6 +124,20 @@ export function parseAgyStreamLine(line: string): AgyStreamEvent | null {
 				mcpTool,
 				parameters: mcpArgs ?? params,
 				errorMessage: errObj && typeof errObj.message === "string" ? errObj.message : undefined,
+			};
+		}
+
+		const errorMessage = typeof su.error_message === "string" && su.error_message.trim() ? su.error_message.trim() : undefined;
+		if (
+			stepType === "error" ||
+			stepType === "error_message" ||
+			errorMessage !== undefined ||
+			state.toUpperCase().includes("ERROR")
+		) {
+			return {
+				type: "retryDiscard",
+				stepIndex,
+				errorMessage,
 			};
 		}
 

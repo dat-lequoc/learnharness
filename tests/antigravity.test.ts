@@ -794,6 +794,117 @@ readline.createInterface({ input: process.stdin }).once("line", async (raw) => {
 		assert.ok(proseInput.promptText.includes("TURN_35_USER_REPLY"), "latest learner reply preserved at tail");
 		assert.equal(proseInput.stagedContextFiles.has("full-transcript"), true, "full transcript staged for read_file lookup");
 	});
+
+	test("discards partial text from failed/retried agy agent_response attempts while preserving text across real built-in tool steps", async () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "lh-fake-agy-retry-"));
+		const fakeCliPath = path.join(dir, "fake-agy-retry.mjs");
+
+		writeFileSync(
+			fakeCliPath,
+			`
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { spawn } from "node:child_process";
+import * as readline from "node:readline";
+
+const cwd = process.cwd();
+const mcpCfg = JSON.parse(fs.readFileSync(path.join(cwd, ".agents", "mcp_config.json"), "utf8"));
+const srv = mcpCfg.mcpServers.learnharness;
+const mcpProc = spawn(srv.command, srv.args, { cwd, env: { ...process.env, ...(srv.env || {}) }, stdio: ["pipe", "pipe", "inherit"] });
+
+const rpcWaiters = new Map();
+let rpcSeq = 1;
+readline.createInterface({ input: mcpProc.stdout }).on("line", (line) => {
+	if (!line.trim()) return;
+	const msg = JSON.parse(line);
+	if (msg.id !== undefined && rpcWaiters.has(msg.id)) {
+		const resolve = rpcWaiters.get(msg.id);
+		rpcWaiters.delete(msg.id);
+		resolve(msg.result);
+	}
+});
+function rpc(method, params) {
+	const id = rpcSeq++;
+	return new Promise((resolve) => {
+		rpcWaiters.set(id, resolve);
+		mcpProc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\\n");
+	});
+}
+function emit(obj) { process.stdout.write(JSON.stringify(obj) + "\\n"); }
+
+readline.createInterface({ input: process.stdin }).once("line", async () => {
+	emit({ event: "init", conversation_id: "conv-retry", init: { model: "gemini-4-neon-xhigh", cwd, agent: "learnharness" } });
+	await rpc("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "fake-agy", version: "1.0.0" } });
+	await rpc("tools/list", {});
+
+	// Step 1 -> Step 2 (built-in read_file): Step 1 text MUST be preserved.
+	emit({ event: "step_update", step_update: { step_index: 1, state: "DONE", step_type: "agent_response", text_delta: "Intro kept." } });
+	emit({ event: "step_update", step_update: { step_index: 2, state: "DONE", step_type: "tool", tool_name: "read_file", tool_info: { name: "read_file", parameters: { Path: "/tmp/x.png" } } } });
+
+	// Step 17: streams draft prose, then fails with Malformed function call (ERROR + ERROR_MESSAGE).
+	emit({ event: "step_update", step_update: { step_index: 17, state: "ACTIVE", step_type: "agent_response", text_delta: "DISCARDED_DRAFT_FROM_FAILED_ATTEMPT" } });
+	emit({ event: "step_update", step_update: { step_index: 17, state: "ERROR", step_type: "agent_response", error_message: "Malformed function call" } });
+	emit({ event: "step_update", step_update: { step_index: 18, state: "DONE", step_type: "error_message", error_message: "A response attempt was discarded because it contained an improperly formatted function call" } });
+
+	// Step 19: clean retry prose + proper quiz MCP tool call.
+	emit({ event: "step_update", step_update: { step_index: 19, state: "ACTIVE", step_type: "agent_response", text_delta: "Clean Section 3 explanation." } });
+	emit({ event: "step_update", step_update: { step_index: 19, state: "DONE", step_type: "agent_response", usage: { input_tokens: 100, output_tokens: 45, total_tokens: 145 } } });
+	emit({ event: "step_update", step_update: { step_index: 20, state: "ACTIVE", step_type: "tool", tool_name: "call_mcp_tool", tool_info: { name: "call_mcp_tool", parameters: { ServerName: "learnharness", ToolName: "quiz", Arguments: { question: "What closes the loop?" } } } } });
+	await rpc("tools/call", { name: "quiz", arguments: { question: "What closes the loop?" } });
+	mcpProc.stdin.end();
+	process.exit(0);
+});
+`,
+		);
+
+		const streamFn = createAntigravityStreamFunction(
+			(_args, options) => spawn(process.execPath, [fakeCliPath], { cwd: options.cwd, env: options.env, stdio: "pipe" }),
+			() => "default",
+		);
+		const quizTool: Tool = {
+			name: "quiz",
+			description: "Pose a check question",
+			parameters: Type.Object({ question: Type.String() }),
+		};
+		const model = {
+			id: "gemini-4-neon",
+			name: "Gemini 4 Neon",
+			api: "antigravity-cli" as const,
+			provider: "antigravity",
+			baseUrl: "",
+			reasoning: true,
+			input: ["text", "image"] as ("text" | "image")[],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 1_000_000,
+			maxTokens: 65_536,
+		};
+		const sysMsg: Message = {
+			role: "system",
+			content: "Tutor prompt",
+			toolsAdded: [quizTool],
+			timestamp: Date.now(),
+		};
+		const userMsg: Message = {
+			role: "user",
+			content: "Teach Section 3",
+			timestamp: Date.now(),
+		};
+
+		try {
+			const stream = streamFn(model, normalizeContext({ messages: [sysMsg, userMsg] }), { reasoning: "xhigh" });
+			const msg = await stream.result();
+			assert.equal(msg.stopReason, "toolUse");
+			const texts = msg.content.filter((b): b is Extract<typeof b, { type: "text" }> => b.type === "text").map((b) => b.text);
+			assert.deepEqual(texts, ["Intro kept.", "Clean Section 3 explanation."]);
+			assert.ok(!texts.join("\n").includes("DISCARDED_DRAFT"), "failed attempt draft must be rolled back on retry");
+			const call = msg.content.find((b) => b.type === "toolCall");
+			assert.ok(call && call.type === "toolCall");
+			assert.equal(call.name, "quiz");
+			assert.deepEqual(call.arguments, { question: "What closes the loop?" });
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
 });
 
 describe("Antigravity CLI catalog & settings integration", () => {
