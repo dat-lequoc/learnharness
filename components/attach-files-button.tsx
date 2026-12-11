@@ -2,11 +2,12 @@
 
 import { cloneElement, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { PaperclipIcon } from "lucide-react";
+import { Loader2Icon, PaperclipIcon } from "lucide-react";
 import { directoryReferencePath, quoteFilePath } from "@/src/core";
 import { Hint } from "@/components/ui/hint";
 import { INSERT_FILE_PATHS_EVENT } from "@/components/path-input";
 import { BROWSER_NOTICE } from "@/components/file-path-drop-zone";
+import { uploadFilesToTmp } from "@/components/file-upload";
 import { InteractionLayerOwner, useInteractionLayer, useInteractionLayers, useOptionalInteractionLayers } from "./interaction-layers";
 import { INTERACTION_LAYER_Z_BASE } from "./host-dialog";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
@@ -88,7 +89,9 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 	const buttonRef = useRef<HTMLButtonElement>(null);
 	const popupRef = useRef<HTMLDivElement>(null);
 	const choosingFolder = useRef(false);
+	const uploadingRef = useRef(false);
 	const [open, setOpen] = useState(false);
+	const [uploading, setUploading] = useState(false);
 	const [notice, setNotice] = useState("");
 	const [placement, setPlacement] = useState<ReturnType<typeof attachmentPopupPlacement> | null>(null);
 	const positioned = placement !== null;
@@ -150,25 +153,65 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 				hidden
 				data-testid="attach-files-input"
 				onChange={(e) => {
-					const resolve = window.lh?.getPathForFile;
-					const { paths } = resolve ? pathsForFiles(Array.from(e.currentTarget.files ?? []), resolve) : { paths: [] };
-					if (paths.length > 0) editorRef.current?.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: paths }));
+					const selected = Array.from(e.currentTarget.files ?? []);
 					e.currentTarget.value = ""; // allow re-picking the same file
+					if (selected.length === 0) return;
+					const resolve = window.lh?.getPathForFile;
+					if (resolve) {
+						const { paths } = pathsForFiles(selected, resolve);
+						if (paths.length > 0) editorRef.current?.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: paths }));
+						return;
+					}
+					if (uploadingRef.current) return;
+					const editor = editorRef.current;
+					uploadingRef.current = true;
+					setUploading(true);
+					setNotice("");
+					void (async () => {
+						try {
+							const uploaded = await uploadFilesToTmp(selected);
+							const paths: string[] = [];
+							for (const item of uploaded) {
+								try {
+									quoteFilePath(item.path);
+									paths.push(item.path);
+								} catch { /* skip invalid path */ }
+							}
+							if (paths.length > 0) {
+								const target = editor?.isConnected ? editor : editorRef.current;
+								target?.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: paths }));
+							}
+						} catch (err) {
+							setNotice(err instanceof Error ? err.message : "Could not upload files. Try again.");
+						} finally {
+							uploadingRef.current = false;
+							setUploading(false);
+						}
+					})();
 				}}
 			/>
-			<Hint label={desktop ? "Attach files or a folder" : BROWSER_NOTICE}>
+			<Hint label={desktop ? "Attach files or a folder" : uploading ? "Uploading files…" : "Upload & attach files (PDF, images, code…)"}>
 				<button
 					ref={buttonRef}
 					type="button"
 					aria-label="Attach files"
-					aria-disabled={!desktop}
-					aria-haspopup="menu"
-					aria-expanded={open}
+					aria-disabled={uploading}
+					aria-haspopup={desktop ? "menu" : undefined}
+					aria-expanded={desktop ? open : undefined}
 					data-testid="attach-files"
-					onClick={() => { if (desktop) { setNotice(""); setOpen(!open); } }}
+					onClick={() => {
+						if (desktop) {
+							setNotice("");
+							setOpen(!open);
+							return;
+						}
+						if (uploadingRef.current) return;
+						setNotice("");
+						pickerRef.current?.click();
+					}}
 					className="flex size-10 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
 				>
-					<PaperclipIcon className="size-4" />
+					{uploading ? <Loader2Icon className="size-4 animate-spin" /> : <PaperclipIcon className="size-4" />}
 				</button>
 			</Hint>
 			{(open || notice) && <AttachmentPopup anchorRef={buttonRef} rootRef={popupRef} open={open} close={() => setOpen(false)}><div ref={popupRef} role={open ? "menu" : "status"}

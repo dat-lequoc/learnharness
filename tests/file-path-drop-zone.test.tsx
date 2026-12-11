@@ -14,10 +14,11 @@ afterEach(async () => { await cleanup?.(); cleanup = undefined; });
 
 /** No native DataTransfer/Selection in linkedom. These shims exercise React's
  * real bubbling handlers and the editor's logical caret contract, not OS drag. */
-async function fixture({ desktop = true, claimed = true, onContentRoot }: {
+async function fixture({ desktop = true, claimed = true, onContentRoot, uploadError }: {
 	desktop?: boolean;
 	claimed?: boolean;
 	onContentRoot?: (element: HTMLElement | null) => void;
+	uploadError?: string;
 } = {}) {
 	const { window: win, document: doc } = parseHTML("<html><body><div id='root'></div></body></html>");
 	let active: Element = doc.body;
@@ -44,11 +45,31 @@ async function fixture({ desktop = true, claimed = true, onContentRoot }: {
 		if (result instanceof Error) throw result;
 		return result ?? "";
 	} } : undefined;
+	const mockFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+		uploads++;
+		if (desktop) throw new Error("No network expected for file drops");
+		assert.equal(String(input), "/api/uploads");
+		assert.equal(init?.method, "POST");
+		const form = init?.body as FormData;
+		const sent = form.getAll("files").filter((entry): entry is File => entry instanceof File);
+		if (uploadError) {
+			return new Response(JSON.stringify({ files: [], error: uploadError }), {
+				status: 500,
+				headers: { "content-type": "application/json" },
+			});
+		}
+		return new Response(JSON.stringify({
+			files: sent.map((f) => ({ name: f.name, path: `/tmp/${f.name}`, size: f.size, type: f.type || "application/octet-stream" })),
+		}), {
+			status: 200,
+			headers: { "content-type": "application/json" },
+		});
+	};
 	const previous = new Map<string, PropertyDescriptor | undefined>();
 	for (const [name, next] of Object.entries({
 		React, window: win, document: doc, Node: win.Node, HTMLElement: win.HTMLElement, Element: win.Element,
 		Event: win.Event, CustomEvent: win.CustomEvent, IS_REACT_ACT_ENVIRONMENT: true,
-		fetch: () => { uploads++; throw new Error("No network expected for file drops"); },
+		fetch: mockFetch,
 	})) {
 		previous.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
 		Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: next });
@@ -106,6 +127,7 @@ async function fixture({ desktop = true, claimed = true, onContentRoot }: {
 	return {
 		doc, editor, appends, resolved, file, transfer, event,
 		get value() { return value; },
+		get uploads() { return uploads; },
 		get status() { return doc.querySelector('[role="status"]')?.textContent ?? ""; },
 		focusEditor(offset: number) {
 			editor.focus();
@@ -153,24 +175,30 @@ test("unfocused drop uses the dictation target registry, not the last focused ed
 	f.assertPathOnly();
 });
 
-test("browser drop prevents navigation, explains desktop-only local paths and never infers File.name", async () => {
+test("browser drop prevents navigation, uploads dropped files via /api/uploads, inserts /tmp path chips, and skips folders", async () => {
 	const f = await fixture({ desktop: false });
-	const transfer = f.transfer([f.file("/not/a/backing/path.pdf")]);
+	f.focusEditor(4);
+	const transfer = f.transfer([new File(["%PDF-1.4"], "lecture 1.pdf", { type: "application/pdf" })]);
 	const enter = await f.event("dragenter", transfer);
 	assert.equal(enter.defaultPrevented, true);
-	assert.match(f.doc.querySelector('[data-testid="file-path-drop-indicator"]')!.textContent!, /desktop app/);
+	assert.match(f.doc.querySelector('[data-testid="file-path-drop-indicator"]')!.textContent!, /Drop files to upload & attach/);
 	const over = await f.event("dragover", transfer);
 	assert.equal(over.defaultPrevented, true);
 	assert.equal(transfer.dropEffect, "copy");
 	const drop = await f.event("drop", transfer);
 	assert.equal(drop.defaultPrevented, true);
-	assert.match(f.status, /Local file paths can only be attached in the desktop app/);
-	assert.match(f.status, /paste a full path instead/);
 	assert.equal(f.doc.querySelector('[data-testid="file-path-drop-indicator"]'), null);
-	assert.equal(f.value, "readthis");
+	assert.equal(f.uploads, 1);
+	assert.equal(f.value, "read `/tmp/lecture 1.pdf` this");
 	assert.deepEqual(f.appends, []);
 	assert.deepEqual(f.resolved, []);
-	f.assertPathOnly();
+	assert.equal(f.status, "");
+
+	// Dropping only a folder in browser mode skips upload and explains cleanly.
+	const folderOnly = f.transfer([new File([""], "my-folder")], [0]);
+	await f.event("drop", folderOnly);
+	assert.equal(f.uploads, 1, "no upload call for folder-only browser drop");
+	assert.match(f.status, /Folders cannot be uploaded directly in the browser/);
 });
 
 test("mixed files and directories retain one original path each in drop order; invalid paths are skipped", async () => {
@@ -237,8 +265,8 @@ test("non-file drags stay native; sidebar file drops prevent navigation without 
 });
 
 test("nested enter/leave depth keeps the drop overlay until the zone is left; notice is dismissible", async () => {
-	const f = await fixture({ desktop: false });
-	const transfer = f.transfer([f.file("notes.pdf")]);
+	const f = await fixture({ desktop: false, uploadError: "Upload failed in test" });
+	const transfer = f.transfer([new File(["%PDF-1.4"], "notes.pdf", { type: "application/pdf" })]);
 	await f.event("dragenter", transfer);
 	await f.event("dragenter", transfer);
 	await f.event("dragleave", transfer);
@@ -246,10 +274,9 @@ test("nested enter/leave depth keeps the drop overlay until the zone is left; no
 	await f.event("dragleave", transfer);
 	assert.equal(f.doc.querySelector('[data-testid="file-path-drop-indicator"]'), null);
 	await f.event("drop", transfer);
-	assert.notEqual(f.status, "");
+	assert.match(f.status, /Upload failed in test/);
 	await act(async () => { f.doc.querySelector<HTMLElement>('[aria-label="Dismiss attachment notice"]')!.click(); });
 	assert.equal(f.status, "");
-	f.assertPathOnly();
 });
 
 test("the host content root reports the real main column and clears on unmount", async () => {

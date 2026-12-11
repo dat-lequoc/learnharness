@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { FileSymlinkIcon, XIcon } from "lucide-react";
+import { FileSymlinkIcon, Loader2Icon, XIcon } from "lucide-react";
 import { directoryReferencePath, quoteFilePath } from "@/src/core";
 import { appendToPrimaryInput } from "@/components/dictation";
+import { uploadFilesToTmp } from "@/components/file-upload";
 import { INSERT_FILE_PATHS_EVENT } from "@/components/path-input";
 
 export const BROWSER_NOTICE = "Local file paths can only be attached in the desktop app. You can paste a full path instead.";
@@ -22,6 +23,7 @@ export function FilePathDropZone({ children, className, onContentRoot }: {
 	}, [onContentRoot]);
 	const depth = useRef(0);
 	const [dragging, setDragging] = useState(false);
+	const [uploading, setUploading] = useState(false);
 	const [notice, setNotice] = useState("");
 	const hasFiles = (event: React.DragEvent) => Array.from(event.dataTransfer.types).includes("Files");
 	const clearDrag = () => { depth.current = 0; setDragging(false); };
@@ -68,10 +70,59 @@ export function FilePathDropZone({ children, className, onContentRoot }: {
 				event.stopPropagation();
 				clearDrag();
 				const resolve = window.lh?.getPathForFile;
-				if (!resolve) { setNotice(BROWSER_NOTICE); return; }
 				// Inspect only the dropped item's type, never traverse its entries.
 				// Positively known directories get a durable trailing separator.
-				const entries = Array.from(event.dataTransfer.items).filter((item) => item.kind === "file");
+				const entries = Array.from(event.dataTransfer.items ?? []).filter((item) => item.kind === "file");
+				if (!resolve) {
+					const container = event.currentTarget;
+					const focused = document.activeElement?.closest<HTMLElement>("[data-file-path-input]");
+					const focusedTarget = focused && container.contains(focused) ? focused : null;
+					const uploadable: File[] = [];
+					let skippedDirs = 0;
+					for (const [index, file] of Array.from(event.dataTransfer.files).entries()) {
+						let directory = false;
+						try { directory = entries[index]?.webkitGetAsEntry?.()?.isDirectory === true; }
+						catch { /* Unknown type stays file, not guessed. */ }
+						if (directory) skippedDirs++;
+						else uploadable.push(file);
+					}
+					if (uploadable.length === 0) {
+						setNotice(skippedDirs > 0
+							? "Folders cannot be uploaded directly in the browser. Drop PDF or other files instead."
+							: "No files were available to upload.");
+						return;
+					}
+					setUploading(true);
+					setNotice("");
+					void (async () => {
+						try {
+							const uploaded = await uploadFilesToTmp(uploadable);
+							const paths: string[] = [];
+							for (const item of uploaded) {
+								try {
+									quoteFilePath(item.path);
+									paths.push(item.path);
+								} catch { /* skip invalid */ }
+							}
+							if (paths.length === 0) {
+								setNotice("No uploaded file paths were returned.");
+								return;
+							}
+							if (focusedTarget && focusedTarget.isConnected && root.current?.contains(focusedTarget)) {
+								focusedTarget.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: paths }));
+							} else if (!appendToPrimaryInput(paths.map(quoteFilePath).join(" "))) {
+								setNotice("Open a chat to attach uploaded files.");
+								return;
+							}
+							setNotice(skippedDirs ? "Folders were skipped; only files can be uploaded in the browser." : "");
+						} catch (err) {
+							setNotice(err instanceof Error ? err.message : "Could not upload dropped files.");
+						} finally {
+							setUploading(false);
+						}
+					})();
+					return;
+				}
 				const paths: string[] = [];
 				let skipped = 0;
 				for (const [index, file] of Array.from(event.dataTransfer.files).entries()) {
@@ -104,10 +155,14 @@ export function FilePathDropZone({ children, className, onContentRoot }: {
 				<div data-testid="file-path-drop-indicator" className="pointer-events-none absolute inset-2 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-background/85 p-6 text-center backdrop-blur-sm">
 					<div className="flex max-w-md flex-col items-center gap-3">
 						<FileSymlinkIcon className="size-8 text-primary" aria-hidden />
-						<span className="font-ui text-sm">{window.lh?.getPathForFile ? "Drop to attach file paths" : BROWSER_NOTICE}</span>
+						<span className="font-ui text-sm">{window.lh?.getPathForFile ? "Drop to attach file paths" : "Drop files to upload & attach"}</span>
 					</div>
 				</div>
 			)}
+			{uploading && !notice && <div role="status" className="absolute bottom-2 left-1/2 z-50 flex max-w-[90%] -translate-x-1/2 items-center gap-2 rounded-md border bg-card px-3 py-2 font-ui text-xs shadow-sm">
+				<Loader2Icon className="size-3.5 animate-spin text-muted-foreground" aria-hidden />
+				<span>Uploading files…</span>
+			</div>}
 			{notice && <div role="status" className="absolute bottom-2 left-1/2 z-50 flex max-w-[90%] -translate-x-1/2 items-center gap-2 rounded-md border bg-card px-3 py-2 font-ui text-xs shadow-sm">
 				<span>{notice}</span>
 				<button type="button" aria-label="Dismiss attachment notice" onClick={() => setNotice("")} className="shrink-0 rounded-sm p-1 hover:bg-accent"><XIcon className="size-3" aria-hidden /></button>

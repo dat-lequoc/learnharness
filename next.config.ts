@@ -8,10 +8,9 @@ const nextConfig: NextConfig = {
 	allowedDevOrigins: ["127.0.0.1", "localhost", "*.local", "10.*", "192.168.*", "172.*"],
 	// Public build metadata only; no new runtime Electron version API.
 	env: { LH_VERSION: pkg.version, LH_HOMEPAGE: pkg.homepage },
-	// Leave multipart headroom above the 25 MiB file allowance. This is a
-	// proxy buffer, not a rejection gate: the import route also bounds reads,
-	// validates actual file bytes and handles incomplete multipart bodies.
-	experimental: { proxyClientMaxBodySize: MAX_IMPORT_BODY_BYTES },
+	// Leave multipart headroom for large PDF uploads (100 MiB) as well as the
+	// 25 MiB notes import allowance. This is a proxy buffer, not a rejection gate.
+	experimental: { proxyClientMaxBodySize: Math.max(MAX_IMPORT_BODY_BYTES, 100 * 1024 * 1024) },
 	// Desktop target (Electron wrapper, 2026-09-17): standalone output = a
 	// self-contained .next/standalone/server.js the Electron shell spawns
 	// on 127.0.0.1. Harmless for plain web deploys (extra build output).

@@ -72,20 +72,20 @@ describe("file upload to /tmp", () => {
 		);
 	});
 
-	it("renders attach button and attachment chips inside Composer, enabling Send even with empty text", () => {
+	it("renders enabled attach button inside Composer and enables Send when an uploaded /tmp path is attached", () => {
 		const html = renderToStaticMarkup(
 			<Composer
 				busy={false}
-				value=""
+				value="`/tmp/homework.pdf`"
 				onChange={() => {}}
 				onSend={() => {}}
 				onStop={() => {}}
-				canSend={false}
+				canSend={true}
 			/>,
 		);
-		assert.ok(html.includes('data-testid="attach-file-button"'), "attach button rendered");
-		assert.ok(html.includes('data-testid="attachment-chips"'), "chips container rendered");
-		assert.ok(html.includes("/tmp/homework.pdf"), "shows /tmp path on chip");
-		assert.ok(!html.includes('disabled=""'), "Send enabled when attachment is present");
+		assert.ok(html.includes('data-testid="attach-files"'), "attach button rendered");
+		assert.match(html, /aria-label="Attach files"[^>]*aria-disabled="false"|aria-disabled="false"[^>]*aria-label="Attach files"/);
+		assert.ok(html.includes("/tmp/homework.pdf"), "shows /tmp path inside composer input");
+		assert.ok(!html.includes('disabled=""'), "Send enabled when uploaded path is present");
 	});
 });

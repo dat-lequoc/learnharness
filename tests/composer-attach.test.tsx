@@ -20,7 +20,7 @@ import { InteractionLayersProvider, useInteractionLayers, type InteractionLayers
 let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => { await cleanup?.(); cleanup = undefined; });
 
-async function fixture({ desktop = true } = {}) {
+async function fixture({ desktop = true, uploadError }: { desktop?: boolean; uploadError?: string } = {}) {
 	const { window: win, document: doc } = parseHTML("<html><body><div id='root'></div></body></html>");
 	let active: Element = doc.body;
 	Object.defineProperty(doc, "activeElement", { get: () => active });
@@ -38,12 +38,41 @@ async function fixture({ desktop = true } = {}) {
 	let folderCalls = 0;
 	let folderResult: string | null | Error = null;
 	let byteReads = 0;
+	let uploads = 0;
 	let sends = 0;
 	let value = "readthis";
+	const mockFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+		const url = String(input);
+		if (url.includes("/api/bash-confirm")) {
+			return new Response(JSON.stringify({ pending: [] }), {
+				status: 200,
+				headers: { "content-type": "application/json" },
+			});
+		}
+		uploads++;
+		if (desktop) throw new Error("No network expected for desktop attach");
+		assert.equal(url, "/api/uploads");
+		assert.equal(init?.method, "POST");
+		const form = init?.body as FormData;
+		const sent = form.getAll("files").filter((entry): entry is File => entry instanceof File);
+		if (uploadError) {
+			return new Response(JSON.stringify({ files: [], error: uploadError }), {
+				status: 500,
+				headers: { "content-type": "application/json" },
+			});
+		}
+		return new Response(JSON.stringify({
+			files: sent.map((f) => ({ name: f.name, path: `/tmp/${f.name}`, size: f.size, type: f.type || "application/octet-stream" })),
+		}), {
+			status: 200,
+			headers: { "content-type": "application/json" },
+		});
+	};
 	const previous = new Map<string, PropertyDescriptor | undefined>();
 	for (const [name, next] of Object.entries({
 		React, window: win, document: doc, Node: win.Node, HTMLElement: win.HTMLElement, Element: win.Element,
 		Event: win.Event, CustomEvent: win.CustomEvent, IS_REACT_ACT_ENVIRONMENT: true, innerWidth: 1000, innerHeight: 800,
+		fetch: mockFetch,
 	})) {
 		previous.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
 		Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: next });
@@ -93,6 +122,10 @@ async function fixture({ desktop = true } = {}) {
 			return event;
 		},
 		get byteReads() { return byteReads; },
+		get uploads() { return uploads; },
+		realFile(name: string, content = "%PDF-1.4\n", type = "application/pdf") {
+			return new File([content], name, { type });
+		},
 		file(name: string, path?: string) {
 			const result = new File(["synthetic bytes must never be read"], name, { type: "application/pdf" });
 			for (const method of ["text", "arrayBuffer", "stream"] as const) {
@@ -174,9 +207,9 @@ describe("composer attach button", () => {
 		assert.deepEqual(result, { paths: ["/notes/a.pdf"], skipped: 2 });
 	});
 
-	it("server render is the browser case: a disabled-looking paperclip between the input and Send", () => {
+	it("server render is the browser case: an enabled paperclip between the input and Send", () => {
 		const html = renderToStaticMarkup(<Composer busy={false} value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} canSend={false} />);
-		assert.match(html, /aria-label="Attach files"[^>]*aria-disabled="true"|aria-disabled="true"[^>]*aria-label="Attach files"/);
+		assert.match(html, /aria-label="Attach files"[^>]*aria-disabled="false"|aria-disabled="false"[^>]*aria-label="Attach files"/);
 		const editor = html.indexOf("data-file-path-input");
 		const attach = html.indexOf('data-testid="attach-files"');
 		const send = html.indexOf('aria-label="Send"');
@@ -287,12 +320,28 @@ describe("composer attach button", () => {
 		assert.equal(f.sends, 0);
 	});
 
-	it("browser: the button stays inert and the picker never opens", async () => {
+	it("browser: clicking opens the file picker directly, uploads picked PDFs to /api/uploads, and inserts /tmp path chips at the caret", async () => {
 		const f = await fixture({ desktop: false });
-		assert.equal(f.button.getAttribute("aria-disabled"), "true");
+		assert.equal(f.button.getAttribute("aria-disabled"), "false");
+		f.caret(4);
 		await act(async () => { f.button.click(); });
-		assert.equal(f.pickerClicks, 0);
-		await f.pick([f.file("a.pdf", "/a.pdf")]);
+		assert.equal(f.doc.querySelector('[role="menu"]'), null, "browser opens picker in one click without desktop folder menu");
+		assert.equal(f.pickerClicks, 1);
+		await f.pick([f.realFile("paper one.pdf"), f.realFile("diagram.png", "PNG", "image/png")]);
+		assert.equal(f.uploads, 1);
+		assert.equal(f.value, "read `/tmp/paper one.pdf` `/tmp/diagram.png` this");
+		assert.equal(f.sends, 0);
+	});
+
+	it("browser: upload failure preserves draft and surfaces error in portaled status popup", async () => {
+		const f = await fixture({ desktop: false, uploadError: "Disk quota exceeded" });
+		f.caret(4);
+		await f.pick([f.realFile("huge.pdf")]);
+		assert.equal(f.uploads, 1);
 		assert.equal(f.value, "readthis");
+		const notice = f.doc.querySelector<HTMLElement>('[role="status"]')!;
+		assert.ok(notice);
+		assert.match(notice.textContent ?? "", /Disk quota exceeded/);
+		assert.equal(f.sends, 0);
 	});
 });

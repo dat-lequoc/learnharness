@@ -32,7 +32,7 @@ export async function saveUploadedFiles(
 	for (let i = 0; i < files.length; i++) {
 		const file = files[i]!;
 		const safeName = sanitizeUploadFilename(file.name, i);
-		const destPath = path.join(targetDir, safeName);
+		const destPath = path.join(/* turbopackIgnore: true */ targetDir, safeName);
 		const bytes = new Uint8Array(await file.arrayBuffer());
 		await fs.writeFile(destPath, bytes);
 		saved.push({
