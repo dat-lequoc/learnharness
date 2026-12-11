@@ -910,7 +910,8 @@ function QuestionDockForm({
 					const letter = displayedOptionLetter(qd.optionOrder, i + 1);
 					return (
 						<QuestionOptionRow key={opt.value} multiple={qd.mode === "multi-select"} selected={isSel}
-							highlighted={i === kbdIdx} letter={letter} numberHint={i < 9 ? i + 1 : undefined} data-kbdrow={i} onClick={() => toggle(i)}>
+							highlighted={i === kbdIdx} letter={letter} numberHint={i < 9 ? i + 1 : undefined} data-kbdrow={i}
+							onClick={(e) => { if ((e.target as Element | null)?.closest("a[href]")) return; toggle(i); }}>
 								<ToolContentResponse>{opt.label}</ToolContentResponse>
 								{kind !== "quiz" && opt.description && (
 									// Option subtext renders in Source Sans 3 (owner's mockup);

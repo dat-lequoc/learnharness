@@ -2681,20 +2681,29 @@ export function DockOverlay({
 	// frame too late. Assigned per render like the other refs below.
 	const atBottomRef = useRef(isAtBottom);
 	atBottomRef.current = isAtBottom;
-	// Teach-phase mount (session reload with a pending check): the dock starts
-	// as the collapsed invitation too — the check must not pop open on reload.
-	const [expanded, setExpanded] = useState(!requiresReveal);
-	// Reveal state (W5): false until the learner clicks the invitation. While
-	// false, the scroll machine must NOT auto-expand at the bottom — the
-	// learner reads the teaching first and opens the check when ready. Once
-	// revealed, the normal collapse machine rules apply untouched.
-	const [revealed, setRevealed] = useState(false);
+	// Teach-phase mount (session reload with a pending check): in 1-column bottom
+	// mode the dock starts as the collapsed invitation so it doesn't cover the
+	// passage; in 2-column Right Study Rail mode (`isRail`) there is dedicated
+	// sidebar space with zero prose overlap, so checks auto-open immediately.
+	const [expanded, setExpanded] = useState(isRail || !requiresReveal);
+	// Reveal state (W5): false until revealed in bottom mode; auto-revealed in
+	// Right Study Rail mode where the check sits beside the reading column.
+	const [revealed, setRevealed] = useState(isRail);
 	const revealPending = requiresReveal && !revealed;
 
 	const pendingId = pluginQuestion ? pluginQuestionOccurrenceKey(pluginQuestion.occurrence) : unreadablePlugin ? "unreadable-plugin-question" : pending?.key ?? null;
+	const activeDockItemId = pendingId ?? (practice ? `practice:${pluginPractice?.snapshot.problemId ?? practice.toolCallId}` : null);
+	const userCollapsedIdRef = useRef<string | null>(null);
 	const readingInputRef = useRef<HTMLDivElement>(null);
 	const ownsDock = !!pending || !!pluginQuestion || unreadablePlugin || !!practice;
 	const initialPendingRef = useRef(pendingId);
+	useIsoLayoutEffect(() => {
+		if (isRail && ownsDock && userCollapsedIdRef.current !== activeDockItemId) {
+			scrollCollapsedRef.current = false;
+			setRevealed(true);
+			setExpanded(true);
+		}
+	}, [isRail, ownsDock, activeDockItemId]);
 	// Stable reader objects with `changed` from the start (React's development
 	// server renderer seals useRef objects, so assigning `changed` onto refs
 	// threw under next dev). `changed` forwards to the latest parent reader.
@@ -2717,11 +2726,17 @@ export function DockOverlay({
 	if (pendingId !== prevPendingIdRef.current) {
 		const wasQuestion = prevPendingIdRef.current !== null;
 		prevPendingIdRef.current = pendingId;
+		userCollapsedIdRef.current = null;
 		if (pendingId && requiresReveal) {
-			const arrival = revealArrival(wasQuestion);
 			scrollCollapsedRef.current = false;
-			setExpanded(arrival.expanded);
-			setRevealed(arrival.revealed);
+			if (isRail) {
+				setExpanded(true);
+				setRevealed(true);
+			} else {
+				const arrival = revealArrival(wasQuestion);
+				setExpanded(arrival.expanded);
+				setRevealed(arrival.revealed);
+			}
 		} else if (pendingId) {
 			// Probe arrival (flicker round): open iff following at the bottom (or always open in rail mode).
 			scrollCollapsedRef.current = false;
@@ -2991,6 +3006,7 @@ export function DockOverlay({
 	};
 	const expandAndReveal = () => {
 		scrollCollapsedRef.current = false;
+		userCollapsedIdRef.current = null;
 		setRevealed(true); // the teach-check invitation was accepted (W5)
 		setExpanded(true);
 		if (!isRailRef.current) {
@@ -3419,6 +3435,7 @@ export function DockOverlay({
 									onExpand={expandAndReveal}
 									onCollapse={() => {
 										scrollCollapsedRef.current = false;
+										userCollapsedIdRef.current = activeDockItemId;
 										setExpanded(false);
 									}}
 									onSubmit={onSubmitAnswer}
@@ -3451,6 +3468,7 @@ export function DockOverlay({
 									}}
 									onCollapse={() => {
 										scrollCollapsedRef.current = false;
+										userCollapsedIdRef.current = activeDockItemId;
 										setExpanded(false);
 									}}
 									onSubmit={onSubmitThinking}

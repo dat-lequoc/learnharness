@@ -376,6 +376,12 @@ export const streamdownRemend = {
   get handlers() { return gapBlanksHandlers(); },
 };
 
+// Render real `<a href="..." target="_blank" rel="noopener noreferrer">` links
+// instead of Streamdown's default `<button>` + inline LinkSafetyModal (which
+// breaks ⌘/Ctrl+click, middle-click, right-click "Open in New Tab", and nests
+// a modal div inside `<p>`). URL protocols remain sanitized by rehype harden.
+export const streamdownLinkSafety = { enabled: false };
+
 // Model output must not load remote images: a rendered
 // ![x](https://host/?d=...) sends data out with no click. Streamdown's
 // default harden step allows every image prefix, so this keeps its
@@ -397,7 +403,7 @@ export const streamdownRehypePlugins = [
 ] as NonNullable<StreamdownProps["rehypePlugins"]>;
 
 export const MessageResponse = memo(
-  ({ className, children, streaming = false, mode, parseIncompleteMarkdown, ...props }: MessageResponseProps) => {
+  ({ className, children, streaming = false, mode, parseIncompleteMarkdown, linkSafety, ...props }: MessageResponseProps) => {
     const renderMode = mode ?? (streaming || props.isAnimating ? "streaming" : "static");
     const repair = parseIncompleteMarkdown ?? (renderMode === "streaming");
     // Streamdown's memo compares mode, but not parseIncompleteMarkdown.
@@ -424,6 +430,7 @@ export const MessageResponse = memo(
         plugins={streamdownPlugins}
         rehypePlugins={streamdownRehypePlugins}
         remend={streamdownRemend}
+        linkSafety={linkSafety ?? streamdownLinkSafety}
         mode={renderMode}
         parseIncompleteMarkdown={repair}
         {...props}

@@ -92,7 +92,7 @@ export function observeSelectionActions({ element, getActionElement, restoreAfte
 		if (shown || timer !== undefined) dismiss("interaction");
 		pointerDown = true;
 		const target = event.target as Element | null;
-		gesture = event.button === 0 && !event.defaultPrevented && element.contains(target) && !target?.closest("button, [role=button]");
+		gesture = event.button === 0 && !event.defaultPrevented && element.contains(target) && !target?.closest("button, [role=button], a[href]");
 	};
 	const mouseUp = (event: MouseEvent) => {
 		pointerDown = false;

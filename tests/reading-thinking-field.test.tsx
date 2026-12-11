@@ -25,7 +25,7 @@ const baseAssistant = {
 	},
 };
 
-async function mountSteerFixture(initialMessages: LhMessage[]) {
+async function mountSteerFixture(initialMessages: LhMessage[], options?: { containerWidth?: number }) {
 	const posted: Array<{ url: string; body: unknown }> = [];
 	let messages = [...initialMessages];
 	const f = await mountPluginChrome(
@@ -34,6 +34,16 @@ async function mountSteerFixture(initialMessages: LhMessage[]) {
 		{
 			pathname: "/chat/one",
 			prepareDom(dom) {
+				if (options?.containerWidth !== undefined) {
+					const cw = options.containerWidth;
+					const origBcr = dom.window.HTMLElement.prototype.getBoundingClientRect;
+					dom.window.HTMLElement.prototype.getBoundingClientRect = function () {
+						if (this.hasAttribute("data-dock-mode")) {
+							return { top: 0, bottom: 900, left: 0, right: cw, width: cw, height: 900, x: 0, y: 0, toJSON() {} };
+						}
+						return origBcr.call(this);
+					};
+				}
 				const values = new Map<string, string>();
 				const previous = new Map<string, PropertyDescriptor | undefined>();
 				for (const [key, value] of Object.entries({
@@ -227,6 +237,46 @@ describe("the reading-thinking field (owner round, 2026-10-07 + direct skip-and-
 				type: "text",
 				text: "Skip probing and jump straight to teaching Measure 1",
 			});
+		} finally {
+			await f.close();
+		}
+	});
+
+	it("auto-opens a teach-phase check immediately when the Right Study Rail (>= 960px) is active, while honoring explicit Hide clicks", async () => {
+		const teachCheckMessages: LhMessage[] = [
+			{ ...baseAssistant, id: "m1", content: [{ type: "toolCall", id: "done", name: "probe_done", arguments: {} }] } as LhMessage,
+			{ id: "r1", role: "toolResult", toolCallId: "done", toolName: "probe_done", content: [{ type: "text", text: "Done" }], details: { ok: true }, isError: false, timestamp: 2 },
+			{
+				...baseAssistant,
+				id: "m2",
+				content: [
+					{ type: "text", text: "MCE bi-level optimization breakdown." },
+					{
+						type: "toolCall",
+						id: "pending-check-rail",
+						name: "quiz",
+						arguments: {
+							type: "check",
+							nodeId: "mce-bilevel",
+							question: "Suppose we test two candidate context-engineering skills...",
+							options: [{ label: "Outer loop on validation" }, { label: "Inner loop on validation" }],
+							correctAnswer: "Outer loop on validation",
+							explanation: "Outer loop evaluates generalization on validation.",
+						},
+					},
+				],
+			} as LhMessage,
+		];
+		const f = await mountSteerFixture(teachCheckMessages, { containerWidth: 1152 });
+		try {
+			assert.ok(document.querySelector('[data-testid="study-rail"]'), "Right Study Rail is active at 1152px");
+			assert.equal(document.querySelector('[data-testid="teach-check-reveal"]'), null, "check auto-opens without requiring an Open click");
+			const collapseBtn = document.querySelector<HTMLButtonElement>('[data-testid="question-dock-collapse"]');
+			assert.ok(collapseBtn, "expanded check form and Hide button are immediately visible");
+
+			// Explicit Hide click collapses it without immediately popping back open
+			await f.click(collapseBtn);
+			assert.equal(document.querySelector('[data-testid="question-dock-collapse"]')?.closest(".invisible") !== null, true, "honors explicit Hide collapse");
 		} finally {
 			await f.close();
 		}

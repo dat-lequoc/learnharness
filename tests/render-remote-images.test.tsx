@@ -53,9 +53,10 @@ for (const [name, render] of Object.entries(renderers)) {
 			assert.match(html, /\[Image blocked: dot\]/);
 		});
 
-		it("links retain each renderer's existing behavior", () => {
+		it("links render as native target=_blank anchors so click / Cmd+click / right-click open in a new tab", () => {
 			const html = render("[the paper](https://example.com/paper)");
-			assert.match(html, name === "host" ? /<a[^>]+href="https:\/\/example.com\/paper"[^>]*>the paper<\/a>/ : /<button[^>]+data-streamdown="link"[^>]*>the paper<\/button>/);
+			assert.match(html, /<a[^>]+href="https:\/\/example.com\/paper"[^>]*target="_blank"[^>]*>the paper<\/a>/);
+			assert.doesNotMatch(html, /<button[^>]+data-streamdown="link"/);
 		});
 	});
 }
