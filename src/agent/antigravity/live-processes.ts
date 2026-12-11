@@ -111,6 +111,13 @@ export function removeLiveAgyProcess(proc: LiveAgyProcess): void {
 	liveProcesses.delete(proc);
 }
 
+export function retireAllLiveAgyProcesses(): void {
+	for (const proc of [...liveProcesses.keys()]) {
+		removeLiveAgyProcess(proc);
+		proc.kill();
+	}
+}
+
 export function recordSavedAgyConversation(entry: SavedAgyConversation): void {
 	if (!entry.sessionId || !entry.conversationId) return;
 	const key = savedKey(entry.owner, entry.sessionId);

@@ -32,6 +32,39 @@ mkdir -p "$DEPLOY_ROOT"
 echo "[deploy] staging release -> $RELEASE_DIR"
 cp -a "$ROOT/.next/standalone" "$RELEASE_DIR"
 
+if [[ "${FORCE_RESTART:-0}" != "1" ]]; then
+	echo "[deploy] waiting for active turns and background jobs on :3480 to finish before restart..."
+	node -e '
+const deadline = Date.now() + 180_000;
+async function isIdle() {
+	try {
+		const [chatsRes, actRes] = await Promise.all([
+			fetch("http://127.0.0.1:3480/api/chats"),
+			fetch("http://127.0.0.1:3480/api/activity"),
+		]);
+		if (!chatsRes.ok || !actRes.ok) return true;
+		const { chats = [] } = await chatsRes.json();
+		const act = await actRes.json();
+		const busyChats = chats.filter((c) => c.busy || c.compacting);
+		const busyJobs = (act.jobs?.length || 0) + (act.extractions?.length || 0);
+		if (busyChats.length === 0 && busyJobs === 0) return true;
+		console.log(`[deploy] active turns=${busyChats.length} jobs=${busyJobs}; waiting 2s...`);
+		return false;
+	} catch {
+		return true; // service not running yet
+	}
+}
+(async () => {
+	while (Date.now() < deadline) {
+		if (await isIdle()) process.exit(0);
+		await new Promise((r) => setTimeout(r, 2000));
+	}
+	console.error("[deploy] timed out after 180s waiting for active turns to finish (set FORCE_RESTART=1 to override)");
+	process.exit(1);
+})();
+'
+fi
+
 echo "[deploy] atomically switching $CURRENT_LINK -> $RELEASE_DIR"
 ln -sfn "$RELEASE_DIR" "$CURRENT_LINK"
 

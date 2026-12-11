@@ -15,6 +15,7 @@ import {
 	type ToolResultMessage,
 	type TranscriptContext,
 } from "@earendil-works/pi-ai";
+import { getCurrentTools } from "@earendil-works/pi-ai/utils/transcript";
 import { configurationForReuse, conversationForReuse } from "../claude-code/reuse-context.ts";
 import { offerWorkerContinuation } from "../worker-request-admission.ts";
 import { buildAgyEnv, cleanCliOutput, resolveAgyInvocation } from "./binary.ts";
@@ -54,6 +55,77 @@ export type RunAgy = (
 const ABORT_MESSAGE = "Request was aborted";
 const CLI_NOT_FOUND_MESSAGE = "agy CLI not found. Install Antigravity CLI (or my-agy) on the server.";
 const START_FAILED_MESSAGE = "agy CLI failed to start";
+
+const BACKGROUND_JOB_TOOLS = new Set(["research", "pdf", "demo", "visual"]);
+const TEACHING_PREP_TOOLS = new Set(["plan_init", "read", "bash", "grep", "ls", "find", "show_image", "show_pdf"]);
+
+const AUTO_CONTINUE_TEACHING_PROMPT =
+	"[Runtime continuation: Your previous response stopped before completing the teaching step (no question tool call was emitted). " +
+	"Continue seamlessly from the exact point where your text ended — do NOT repeat or summarize anything already written above. " +
+	"If you still need to display a cited visual (`show_image` / `show_pdf`), write the breakdown/explanation beneath a `[!SOURCE]` excerpt, " +
+	"or pose the step's comprehension check (`quiz` / `explain` / `ask_user_question`), emit those now via `call_mcp_tool`. " +
+	"Only if the learner explicitly asked you to stop without a question and your reply above is already complete, output nothing.]";
+
+export interface TeachingContinuationEligibility {
+	readonly isTeacherWithQuestions: boolean;
+	readonly calledBackgroundJob: boolean;
+	readonly priorPlanExists: boolean;
+	readonly ranPrepToolThisTurn: boolean;
+}
+
+export function computeTeachingContinuationEligibility(messages: Message[]): TeachingContinuationEligibility {
+	const tools = getCurrentTools(messages);
+	const toolNames = new Set(tools.map((t) => t.name));
+	const isTeacherWithQuestions =
+		toolNames.has("plan_init") && (toolNames.has("quiz") || toolNames.has("explain"));
+	if (!isTeacherWithQuestions) {
+		return {
+			isTeacherWithQuestions: false,
+			calledBackgroundJob: false,
+			priorPlanExists: false,
+			ranPrepToolThisTurn: false,
+		};
+	}
+
+	const lastUserIdx = messages.findLastIndex((m) => m.role === "user");
+	let priorPlanExists = false;
+	let calledBackgroundJob = false;
+	let ranPrepToolThisTurn = false;
+
+	for (let i = 0; i < messages.length; i++) {
+		const msg = messages[i];
+		if (!msg || msg.role !== "assistant") continue;
+		for (const block of msg.content) {
+			if (block.type !== "toolCall") continue;
+			if (i < lastUserIdx && block.name === "plan_init") {
+				priorPlanExists = true;
+			}
+			if (i > lastUserIdx) {
+				if (BACKGROUND_JOB_TOOLS.has(block.name)) calledBackgroundJob = true;
+				if (TEACHING_PREP_TOOLS.has(block.name)) ranPrepToolThisTurn = true;
+			}
+		}
+	}
+
+	return {
+		isTeacherWithQuestions,
+		calledBackgroundJob,
+		priorPlanExists,
+		ranPrepToolThisTurn,
+	};
+}
+
+export function isIncompleteTeachingStop(
+	streamedText: string,
+	eligibility: TeachingContinuationEligibility,
+): boolean {
+	if (!eligibility.isTeacherWithQuestions || eligibility.calledBackgroundJob) return false;
+	const trimmed = streamedText.trim();
+	if (!trimmed) return false;
+	if (/^>\s*\[!(?:SOURCE|EXCERPT|QUOTE)\]/im.test(trimmed)) return true;
+	if (eligibility.priorPlanExists && eligibility.ranPrepToolThisTurn) return true;
+	return false;
+}
 
 export function toAgyArgs(
 	modelId: string,
@@ -137,6 +209,34 @@ class AgyTurn {
 
 	getMessage(): AssistantMessage {
 		return this.output;
+	}
+
+	getAccumulatedText(fallbackResponse?: string): string {
+		const joined = this.output.content
+			.flatMap((b) => (b.type === "text" ? [b.text] : []))
+			.join("");
+		return joined.length > 0 ? joined : (fallbackResponse ?? "");
+	}
+
+	prepareForAutoContinuation(event: Extract<AgyStreamEvent, { type: "result" }>): void {
+		if (event.usage) {
+			this.applyUsage(event.usage, false);
+		}
+		const hasText = this.output.content.some((b) => b.type === "text" && b.text.length > 0);
+		if (!hasText && event.response) {
+			this.appendText(event.response);
+		}
+		const lastText = [...this.output.content].reverse().find((b) => b.type === "text");
+		if (lastText && lastText.type === "text" && lastText.text.length > 0 && !lastText.text.endsWith("\n\n")) {
+			this.appendText(lastText.text.endsWith("\n") ? "\n" : "\n\n");
+		}
+		this.closeTextBlock();
+		this.pruneEmptyTextBlocks();
+		this.activeStepIndex = null;
+		this.activeStepDone = true;
+		this.sawToolSinceLastAgent = true;
+		this.lastAgentBlockIndex = null;
+		this.sawStepUsage = false;
 	}
 
 	private ensureStarted(): void {
@@ -343,6 +443,8 @@ class AgyProcess implements LiveAgyProcess {
 	private sawToolStepForTurn = false;
 	private agyConversationId = "";
 	private stagedImageCount: number;
+	private turnAutoContinuations = 0;
+	private userCycleAutoContinuations = 0;
 
 	constructor(
 		private readonly child: ChildProcessWithoutNullStreams,
@@ -354,6 +456,12 @@ class AgyProcess implements LiveAgyProcess {
 		private conversation: unknown[],
 		initialStagedImages = 0,
 		initialConversationId = "",
+		private eligibility: TeachingContinuationEligibility = {
+			isTeacherWithQuestions: false,
+			calledBackgroundJob: false,
+			priorPlanExists: false,
+			ranPrepToolThisTurn: false,
+		},
 	) {
 		this.stagedImageCount = initialStagedImages;
 		this.agyConversationId = initialConversationId;
@@ -478,6 +586,8 @@ class AgyProcess implements LiveAgyProcess {
 		this.admitted = [];
 		this.toolCallIds = [];
 		this.sawToolStepForTurn = false;
+		this.turnAutoContinuations = 0;
+		this.eligibility = computeTeachingContinuationEligibility(messages);
 		clearTimeout(this.admitTimer);
 		this.admitTimer = undefined;
 		this.conversation = structuredClone(conversationForReuse(messages));
@@ -538,6 +648,9 @@ class AgyProcess implements LiveAgyProcess {
 		this.admitted = [];
 		this.toolCallIds = [];
 		this.sawToolStepForTurn = false;
+		this.turnAutoContinuations = 0;
+		this.userCycleAutoContinuations = 0;
+		this.eligibility = computeTeachingContinuationEligibility(messages);
 		clearTimeout(this.admitTimer);
 		this.admitTimer = undefined;
 		this.conversation = structuredClone(conversationForReuse(messages));
@@ -677,6 +790,29 @@ class AgyProcess implements LiveAgyProcess {
 
 		if ((event.type === "init" || event.type === "result") && event.conversationId) {
 			this.agyConversationId = event.conversationId;
+		}
+		if (
+			event.type === "result" &&
+			event.status.toUpperCase() === "SUCCESS" &&
+			this.queuedCalls.length === 0 &&
+			this.admitted.length === 0 &&
+			this.turnAutoContinuations < 1 &&
+			this.userCycleAutoContinuations < 2 &&
+			!this.stopping &&
+			!this.closed
+		) {
+			const accumulated = this.turn.getAccumulatedText(event.response);
+			if (isIncompleteTeachingStop(accumulated, this.eligibility)) {
+				this.turnAutoContinuations++;
+				this.userCycleAutoContinuations++;
+				this.turn.prepareForAutoContinuation(event);
+				try {
+					this.child.stdin.write(`${toAgyStreamJsonInput(AUTO_CONTINUE_TEACHING_PROMPT)}\n`);
+					return;
+				} catch {
+					// If stdin already closed, fall through and settle normally
+				}
+			}
 		}
 		this.turn.handleEvent(event);
 		if (event.type === "toolStep" && event.state === "ACTIVE" && event.mcpServer === "learnharness") {
@@ -867,6 +1003,7 @@ async function startProcess(
 		structuredClone(conversationForReuse(context.messages)),
 		input.attachedImages.size,
 		resumed?.conversationId ?? "",
+		computeTeachingContinuationEligibility(context.messages),
 	);
 	agyProcess.start(toAgyStreamJsonInput(bridge.resolvePromptImages(input.promptText)), options?.signal);
 }

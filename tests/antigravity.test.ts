@@ -1,4 +1,4 @@
-import { describe, test } from "node:test";
+import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -32,17 +32,24 @@ import {
 	agyBinaryOverride,
 	agyLiveProcessIdleTimeoutMs,
 	antigravityModel,
+	computeTeachingContinuationEligibility,
 	createAntigravityStreamFunction,
+	isIncompleteTeachingStop,
 	parseAgyModelsOutput,
 	parseAgyStreamLine,
 	parseAgyUsageOutput,
 	parseMyAgyList,
 	READ_ATTACHED_IMAGE_TOOL,
 	resolveAgyModelFlags,
+	retireAllLiveAgyProcesses,
 	toAgyInput,
 	toAgyStreamJsonInput,
 } from "../src/agent/antigravity.ts";
 import { piEngineForSpec } from "../src/agent/models.ts";
+
+after(() => {
+	retireAllLiveAgyProcesses();
+});
 
 describe("agy CLI parsers", () => {
 	test("parseAgyModelsOutput groups effort variants and strips spinner lines", () => {
@@ -1017,6 +1024,134 @@ readline.createInterface({ input: process.stdin }).on("line", (raw) => {
 			assert.equal(t3, "turn=1 resumed=conv-persist-42 timeout=86400 msg=THIRD_MSG");
 		} finally {
 			agyLiveProcessIdleTimeoutMs.current = prevIdle;
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("auto-continues seamlessly when a Teacher turn prematurely stops right after a [!SOURCE] excerpt without calling a question tool", async () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "lh-fake-agy-autocont-"));
+		const fakeCliPath = path.join(dir, "fake-agy-autocont.mjs");
+
+		writeFileSync(
+			fakeCliPath,
+			`
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { spawn } from "node:child_process";
+import * as readline from "node:readline";
+
+const cwd = process.cwd();
+const mcpCfg = JSON.parse(fs.readFileSync(path.join(cwd, ".agents", "mcp_config.json"), "utf8"));
+const srv = mcpCfg.mcpServers.learnharness;
+const mcpProc = spawn(srv.command, srv.args, { cwd, env: { ...process.env, ...(srv.env || {}) }, stdio: ["pipe", "pipe", "inherit"] });
+
+let rpcSeq = 1;
+function sendRpc(method, params) {
+	const id = rpcSeq++;
+	mcpProc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\\n");
+	return id;
+}
+function emit(obj) {
+	process.stdout.write(JSON.stringify(obj) + "\\n");
+}
+
+sendRpc("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "fake-agy", version: "1.0" } });
+
+let stdinTurns = 0;
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+	if (!line.trim()) return;
+	const parsed = JSON.parse(line);
+	if (parsed.event !== "user") return;
+	stdinTurns++;
+	if (stdinTurns === 1) {
+		emit({ event: "init", conversation_id: "conv-autocont-1", init: { model: "gemini-4-carbon-high", cwd, agent: "learnharness" } });
+		const sourceQuote = "Jumping ahead to Context Engineering.\\n\\n> [!SOURCE] Lil'Log — Context Engineering\\n> $$\\\\text{Inner: } c_s^* = \\\\arg\\\\max_{c_s} J_{\\\\text{train}}(c_s; s)$$";
+		emit({ event: "step_update", step_update: { step_index: 1, state: "DONE", step_type: "agent_response", text_delta: sourceQuote, usage: { input_tokens: 100, output_tokens: 45, total_tokens: 145 } } });
+		// Premature STOP right after [!SOURCE] with zero tool calls!
+		emit({ event: "result", result: { conversation_id: "conv-autocont-1", status: "SUCCESS", response: sourceQuote } });
+	} else if (stdinTurns === 2) {
+		// Runtime continuation nudge received on the SAME warm agy process: emit breakdown + quiz MCP tool call!
+		const breakdown = "### Breakdown\\nHere $c_s^*$ optimizes training utility while $s^*$ optimizes validation utility.";
+		emit({ event: "step_update", step_update: { step_index: 3, state: "DONE", step_type: "agent_response", text_delta: breakdown, usage: { input_tokens: 150, output_tokens: 35, total_tokens: 185 } } });
+		emit({ event: "step_update", step_update: { step_index: 4, state: "ACTIVE", step_type: "tool", tool_name: "call_mcp_tool", mcp_server: "learnharness" } });
+		sendRpc("tools/call", {
+			name: "quiz",
+			arguments: {
+				type: "check",
+				nodeId: "mce-bilevel",
+				question: "Which loop optimizes over skill space S?",
+			},
+		});
+	}
+});
+`,
+		);
+
+		let spawnCount = 0;
+		const streamFn = createAntigravityStreamFunction(
+			(args, options) => {
+				spawnCount++;
+				return spawn(process.execPath, [fakeCliPath, ...args], { cwd: options.cwd, env: options.env, stdio: "pipe" });
+			},
+			() => "default",
+		);
+		const planTool: Tool = {
+			name: "plan_init",
+			description: "Initialize plan",
+			parameters: Type.Object({ mermaid: Type.String() }),
+		};
+		const quizTool: Tool = {
+			name: "quiz",
+			description: "Pose a check question",
+			parameters: Type.Object({ type: Type.String(), nodeId: Type.String(), question: Type.String() }),
+		};
+		const model = {
+			id: "gemini-4-carbon",
+			name: "Gemini 4 Carbon",
+			api: "antigravity-cli" as const,
+			provider: "antigravity",
+			baseUrl: "",
+			reasoning: true,
+			input: ["text", "image"] as ("text" | "image")[],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 1_000_000,
+			maxTokens: 65_536,
+		};
+		const sysMsg: Message = {
+			role: "system",
+			content: "Teacher prompt",
+			toolsAdded: [planTool, quizTool],
+			timestamp: Date.now(),
+		};
+		const userMsg: Message = {
+			role: "user",
+			content: "Jump to Context Engineering math",
+			timestamp: Date.now(),
+		};
+
+		try {
+			// Also unit-verify eligibility boundaries (plan presentation without [!SOURCE] or background job turns do NOT auto-continue)
+			const initialPlanCtx = normalizeContext({ messages: [sysMsg, userMsg] });
+			const initialElig = computeTeachingContinuationEligibility(initialPlanCtx.messages);
+			assert.equal(initialElig.isTeacherWithQuestions, true);
+			assert.equal(initialElig.priorPlanExists, false);
+			assert.equal(isIncompleteTeachingStop("Here is our plan — ready to begin?", initialElig), false);
+			assert.equal(isIncompleteTeachingStop("Intro\n\n> [!SOURCE] Section 1\n> Raw quote", initialElig), true);
+
+			// Full stream test: premature [!SOURCE] stop seamlessly continues into breakdown + quiz toolUse in ONE AssistantMessage!
+			const finalMsg = await streamFn(model, initialPlanCtx, { sessionId: "autocont-sess", reasoning: "high" }).result();
+			assert.equal(spawnCount, 1, "must continue inside the exact same warm agy child without respawning");
+			assert.equal(finalMsg.stopReason, "toolUse");
+			const combinedText = finalMsg.content
+				.flatMap((b) => (b.type === "text" ? [b.text] : []))
+				.join("");
+			assert.ok(combinedText.includes("> [!SOURCE] Lil'Log — Context Engineering"), "preserves initial [!SOURCE] block");
+			assert.ok(combinedText.includes("### Breakdown"), "appends continuation breakdown seamlessly");
+			const quizCall = finalMsg.content.find((b) => b.type === "toolCall");
+			assert.ok(quizCall && quizCall.type === "toolCall");
+			assert.equal(quizCall.name, "quiz");
+			assert.equal((quizCall.arguments as { nodeId?: string }).nodeId, "mce-bilevel");
+		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});

@@ -372,6 +372,7 @@ function formatInlineMcpToolReference(
 		`Call these tools exclusively via \`call_mcp_tool\`. Every \`call_mcp_tool\` invocation MUST include all three top-level fields:`,
 		`\`{"ServerName": "${AGY_MCP_SERVER_NAME}", "ToolName": "<tool_name>", "Arguments": { ... }}\``,
 		`IMPORTANT: Never omit \`ServerName\` or \`ToolName\` (especially after a large \`Arguments\` object such as \`quiz\`, \`probe\`, \`plan_init\`, or \`problem\`). If \`call_mcp_tool\` ever triggers a "Malformed function call" error, re-emit \`call_mcp_tool\` immediately with \`ServerName: "${AGY_MCP_SERVER_NAME}"\`, \`ToolName\`, and \`Arguments\` all present—do not drop the tool call.`,
+		"Never terminate a teaching turn prematurely after a `> [!SOURCE]` excerpt or a mid-lesson `plan_init` call without finishing the step's cited visual (`show_image` / `show_pdf`), breakdown prose, and question tool call (`quiz` / `explain` / `ask_user_question`).",
 		"Every tool's `Arguments` JSON schema is already inlined below—do NOT call `list_resources`, `read_resource`, `ls`, or `read` to look up MCP schemas.",
 		"",
 	];

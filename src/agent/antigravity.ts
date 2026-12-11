@@ -47,17 +47,21 @@ export {
 	agyMaxParkedProcesses,
 	AGY_LIVE_PROCESS_IDLE_TIMEOUT_MS,
 	AGY_MAX_PARKED_PROCESSES,
+	retireAllLiveAgyProcesses,
 } from "./antigravity/live-processes.ts";
 export {
 	AGY_MCP_TIMEOUT_SECONDS,
 } from "./antigravity/tool-bridge.ts";
 export {
 	antigravityStream,
+	computeTeachingContinuationEligibility,
 	createAgyLauncher,
 	createAntigravityStreamFunction,
+	isIncompleteTeachingStop,
 	toAgyArgs,
 	type RunAgy,
 	type RunAgyOptions,
+	type TeachingContinuationEligibility,
 } from "./antigravity/stream.ts";
 export {
 	AGY_MAX_INLINE_PROMPT_BYTES,
