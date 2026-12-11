@@ -110,9 +110,11 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 	return (
 		<div className="flex min-h-0 flex-1 flex-col gap-3" data-testid="side-thread" onKeyDown={(event) => {
 				if (!isInteractionScopeEligible(event.currentTarget, controller)) return;
-				if (dictation && actionForBinding(eventBinding(event.nativeEvent)) === "toggle-dictation") {
-					event.preventDefault(); event.stopPropagation(); dictation.toggle();
-				} else if (event.key === "Enter") {
+				const rawBinding = eventBinding(event.nativeEvent);
+			const matchedAction = actionForBinding(rawBinding) ?? (rawBinding === "alt+shift+d" ? "toggle-dictation" : undefined);
+			if (dictation && matchedAction === "toggle-dictation") {
+				event.preventDefault(); event.stopPropagation(); dictation.toggle();
+			} else if (event.key === "Enter") {
 					// This companion owns its controls even when docked. Preserve
 					// native button activation, but never submit the main question.
 					event.stopPropagation();

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import type { ViewReaderRef, NativeQuestionViewState } from "./session-view-readers";
 import { ArrowDownIcon, ChevronRightIcon, PlayIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { finishDictation, isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
+import { finishDictation, isDictationActive, joinDictation, useActiveDictationCapture, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible, isPluginWidgetLocalKey } from "./plugin-input-focus";
@@ -485,6 +485,8 @@ function QuestionDockForm({
 	 * in time — submit reads these, kept current at every write site. */
 	const thinkingTextRef = useRef(initialDraft?.thinking ?? "");
 	const answerTextRef = useRef(initialDraft?.text ?? "");
+	const answerFieldRef = useRef<HTMLDivElement>(null);
+	const thinkingRef = useRef<HTMLDivElement>(null);
 	// Confidence (owner, 2026-10-01): an index into CONFIDENCE_STOPS,
 	// resting at 50 — a real coin flip by definition, untouched or
 	// deliberate (the same number, the same meaning). The dock unmounts
@@ -518,7 +520,13 @@ function QuestionDockForm({
 		// Released while a teach check sits unrevealed (owner 2026-10-03):
 		// the reading-thinking field owns dictated speech during the reading.
 		dictationClaim,
+		{
+			id: "question-dock",
+			label: qd.mode === "text" ? "Your answer" : "Your thinking",
+			elementRef: qd.mode === "text" ? answerFieldRef : thinkingRef,
+		},
 	);
+	const voiceCapture = useActiveDictationCapture("question-dock");
 
 	const toggle = (idx: number) => setSel(toggleOption(selectMode, sel, idx));
 
@@ -622,7 +630,6 @@ function QuestionDockForm({
 	// Selecting Other moves focus into its input during keydown. Remember only
 	// that physical shortcut's repeats, not fresh typing in the newly focused field.
 	const otherFocusKey = useRef<string | null>(null);
-	const thinkingRef = useRef<HTMLDivElement>(null);
 	// One row past the options is the trailing row: quiz → don't-know,
 	// ask → Other (a question never has both). Text mode (ask/explain)
 	// has no rows — the composer IS the answer surface.
@@ -1069,11 +1076,21 @@ function QuestionDockForm({
 					data-testid={qd.mode === "text" ? "answer-field" : "thinking-field"}
 					className="rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
 				>
-					<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-						{qd.mode === "text" ? "Your answer" : "YOUR THINKING"}
+					<div className="flex items-center justify-between gap-2 px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+						<span>{qd.mode === "text" ? "Your answer" : "YOUR THINKING"}</span>
+						{voiceCapture.capturing && (
+							<span
+								data-testid="question-dock-capturing"
+								className="inline-flex items-center gap-1 rounded-full bg-destructive/15 px-1.5 py-0.5 text-[10px] font-medium normal-case tracking-normal text-destructive"
+							>
+								<span className="size-1.5 animate-pulse rounded-full bg-destructive" aria-hidden />
+								Capturing voice
+							</span>
+						)}
 					</div>
 					{qd.mode === "text" ? (
 						<PathInput
+							ref={answerFieldRef}
 							value={text}
 							onValueChange={(value) => {
 								answerTextRef.current = value;
@@ -1137,6 +1154,14 @@ function QuestionDockForm({
 								phase === "teach" ? "min-h-[4.5rem]" : "min-h-10",
 							)}
 						/>
+					)}
+					{voiceCapture.capturing && voiceCapture.liveText && (
+						<div
+							data-testid="dictation-live-preview"
+							className="mx-2.5 mb-1 border-t border-border/50 pt-1 text-xs italic text-muted-foreground"
+						>
+							“{voiceCapture.liveText}”
+						</div>
 					)}
 					<div className="flex items-center justify-between gap-2 p-1">
 						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">

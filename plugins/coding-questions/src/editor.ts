@@ -45,7 +45,7 @@ export function createCodeView(
   let applyingControlledUpdate = false;
   const editable = new Compartment();
   const languageSupport = new Compartment();
-  const reservedKeys = new Set(["Tab", "Shift-Tab", "Enter", "Shift-Enter", "Mod-Enter", "Escape"]);
+  const reservedKeys = new Set(["Tab", "Shift-Tab", "Enter", "Shift-Enter", "Mod-Enter", "Escape", "Mod-d", "Ctrl-d", "Alt-Shift-d"]);
   const view = new EditorView({
     parent: frame,
     state: EditorState.create({

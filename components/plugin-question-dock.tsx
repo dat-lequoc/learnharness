@@ -8,7 +8,7 @@ import type { QuestionRendererRegistration } from "./plugin-manager";
 import { usePlugins } from "./plugins";
 import { QuestionDockBar } from "./question-dock";
 import { PathInput } from "./path-input";
-import { finishDictation, joinDictation, usePluginQuestionDictationTarget } from "./dictation";
+import { finishDictation, joinDictation, useActiveDictationCapture, usePluginQuestionDictationTarget } from "./dictation";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { useEnterSubmits } from "./enter-submits";
@@ -142,7 +142,13 @@ export function PluginQuestionDockContent({ viewReader, snapshot, chatId, draft,
 		if (snapshot.showThinking) { draft.thinking = joinDictation(draft.thinking, text); render(); }
 		else if (!failed && speechLease === lease.current && now.registration && leaseRegistration.current === now.registration && now.available) await speechLease?.append(text);
 	}, [key, snapshot.showThinking, speechLease, reveal, failed, draft]);
-	usePluginQuestionDictationTarget(append, !reveal);
+	usePluginQuestionDictationTarget(append, !reveal, {
+		id: "plugin-thinking",
+		label: snapshot.showThinking ? "Your thinking" : snapshot.label,
+		elementRef: snapshot.showThinking ? thinking : editor,
+		codeScopeRef: snapshot.showThinking ? editor : undefined,
+	});
+	const voiceCapture = useActiveDictationCapture("plugin-thinking");
 	const micAvailable = reveal || snapshot.showThinking || (!!registration && leaseRegistration.current === registration && !!lease.current?.speech && available && !failed);
 	useEffect(() => { onMicAvailable(micAvailable); return () => onMicAvailable(false); }, [micAvailable, onMicAvailable]);
 	const unavailable = canonicalReady && (!available || !registration || failed);
@@ -177,12 +183,31 @@ export function PluginQuestionDockContent({ viewReader, snapshot, chatId, draft,
 				<div data-testid={snapshot.showThinking ? "thinking-field" : undefined}
 					className={snapshot.showThinking ? "rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50" : undefined}>
 					{snapshot.showThinking && <>
-						<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Your thinking</div>
+						<div className="flex items-center justify-between gap-2 px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+							<span>Your thinking</span>
+							{voiceCapture.capturing && (
+								<span
+									data-testid="plugin-thinking-capturing"
+									className="inline-flex items-center gap-1 rounded-full bg-destructive/15 px-1.5 py-0.5 text-[10px] font-medium normal-case tracking-normal text-destructive"
+								>
+									<span className="size-1.5 animate-pulse rounded-full bg-destructive" aria-hidden />
+									{isCodingPlugin ? "Capturing voice while you code" : "Capturing voice"}
+								</span>
+							)}
+						</div>
 						<PathInput ref={thinking} value={draft.thinking} onValueChange={value => { draft.thinking = value; render(); }} onKeyDown={event => {
 							if (composingQuestionKey(event) || pluginQuestionKeySuppressed(event)) return;
 							if (!isInteractionScopeEligible(event.currentTarget, controller)) return;
 							if (event.key === "Enter" && !event.altKey && (!event.shiftKey || event.metaKey || event.ctrlKey)) { event.preventDefault(); void submit(); }
-						}} className="field-sizing-content lh-input max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground/70" placeholder={isCodingPlugin ? "Notes, questions, or steer the tutor…" : "Your thinking"} />
+						}} className="field-sizing-content lh-input max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground/70" placeholder={isCodingPlugin ? "Speak while coding or jot notes, questions, or steer the tutor…" : "Your thinking"} />
+						{voiceCapture.capturing && voiceCapture.liveText && (
+							<div
+								data-testid="dictation-live-preview"
+								className="mx-2.5 mb-1 border-t border-border/50 pt-1 text-xs italic text-muted-foreground"
+							>
+								“{voiceCapture.liveText}”
+							</div>
+						)}
 					</>}
 					<div className="flex flex-wrap items-center justify-between gap-2 p-1">
 						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">{isCodingPlugin ? "⌘/Ctrl+↵ submits · ⇧↵ runs cell" : "↵ submits · ⇧↵ newline"}</span>

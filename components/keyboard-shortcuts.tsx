@@ -111,8 +111,18 @@ export function KeyboardShortcuts() {
 
 			// ── Registry dispatch. Leaf editors/rebinding keep their claims.
 			if (e.defaultPrevented) return;
-			const action = actionForBinding(eventBinding(e));
-			if (!action) { dispatchPluginActionShortcut(e, manager, controller); return; }
+			const rawBinding = eventBinding(e);
+			let action = actionForBinding(rawBinding);
+			if (!action) {
+				if (dispatchPluginActionShortcut(e, manager, controller)) return;
+				// Built-in browser-safe fallback alias (`⌥⇧D` / `Alt+Shift+D`) in case an OS/browser
+				// menu intercepts `⌘D` before the web content process sees it.
+				if (rawBinding === "alt+shift+d" && bindingForAction("toggle-dictation") !== "") {
+					action = "toggle-dictation";
+				} else {
+					return;
+				}
+			}
 
 			// The input guard: inside a typing surface only mod/alt combos
 			// fire (they never type a character). Bare keys — "?" included —
@@ -123,17 +133,21 @@ export function KeyboardShortcuts() {
 			// ride the window event for the mounted surface to catch.
 			switch (action) {
 				case "new-session":
+					e.preventDefault();
 					handlersRef.current.router.push("/chat/new");
 					break;
 				case "open-settings":
 					// Settings-app wave: the dialog is the surface, the URL is
 					// gone — /settings redirects to the draft shell.
+					e.preventDefault();
 					handlersRef.current.openSettings();
 					break;
 				case "jump-graph":
+					e.preventDefault();
 					handlersRef.current.router.push("/");
 					break;
 				case "cheat-sheet":
+					e.preventDefault();
 					handlersRef.current.setCheatOpen(true);
 					break;
 				case "toggle-why":
@@ -152,10 +166,16 @@ export function KeyboardShortcuts() {
 					window.dispatchEvent(new CustomEvent(kbdEventForAction(action)));
 					break;
 				default:
-					if (dispatchFocusedPluginShortcut(action, controller)) break;
+					if (dispatchFocusedPluginShortcut(action, controller)) {
+						e.preventDefault();
+						break;
+					}
 					// Core dictation is a background-page service, not a modal
 					// command. A foreground plugin gets its focused claim above.
 					if (action === "toggle-dictation" && !isInteractionScopeEligible(document.body, controller)) break;
+					// Claim global chords (notably ⌘D / Ctrl+D for toggle-dictation, ⌘K, ⌘B)
+					// so macOS Microsoft Edge / Chrome never opens its Bookmark dialog.
+					e.preventDefault();
 					window.dispatchEvent(new CustomEvent(kbdEventForAction(action)));
 			}
 		};

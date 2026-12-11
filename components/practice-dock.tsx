@@ -5,7 +5,7 @@ import type { ViewReaderRef } from "./session-view-readers";
 import { ChevronRightIcon } from "lucide-react";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { Button } from "@/components/ui/button";
-import { joinDictation, useDictationTarget } from "@/components/dictation";
+import { joinDictation, useActiveDictationCapture, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
@@ -77,6 +77,8 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 	// discipline): a submit resuming after `await finishDictation()` reads
 	// the tail, never a stale closure.
 	const thinkingRef = useRef(thinking); thinkingRef.current = thinking;
+	const thinkingInputRef = useRef<HTMLDivElement>(null);
+	const customEditorWrapRef = useRef<HTMLDivElement>(null);
 	const editRevision = useRef(0);
 	useLayoutEffect(() => {
 		if (!viewReader) return;
@@ -95,7 +97,14 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 			[],
 		),
 		true,
+		{
+			id: "practice-thinking",
+			label: "Your thinking",
+			elementRef: thinkingInputRef,
+			codeScopeRef: customEditorWrapRef,
+		},
 	);
+	const voiceCapture = useActiveDictationCapture("practice-thinking");
 
 	useLayoutEffect(() => { viewReader?.changed?.(); }, [viewReader, thinking]);
 	const submit = () => {
@@ -154,7 +163,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 				</div>
 			</div>
 
-			{customInput?.editor}
+			{customInput?.editor && <div ref={customEditorWrapRef}>{customInput.editor}</div>}
 
 			{/* The learner's half: Enter SENDS (owner round 2, 2026-10-05);
 			    Shift+Enter makes a newline — less to decide about. */}
@@ -162,10 +171,20 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 				data-testid="practice-thinking-field"
 				className="m-1.5 rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
 			>
-				<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-					YOUR THINKING
+				<div className="flex items-center justify-between gap-2 px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+					<span>YOUR THINKING</span>
+					{voiceCapture.capturing && (
+						<span
+							data-testid="practice-thinking-capturing"
+							className="inline-flex items-center gap-1 rounded-full bg-destructive/15 px-1.5 py-0.5 text-[10px] font-medium normal-case tracking-normal text-destructive"
+						>
+							<span className="size-1.5 animate-pulse rounded-full bg-destructive" aria-hidden />
+							{customInput ? "Capturing voice while you code" : "Capturing voice"}
+						</span>
+					)}
 				</div>
 				<PathInput
+					ref={thinkingInputRef}
 					value={thinking}
 					onValueChange={(value) => {
 						thinkingRef.current = value; editRevision.current++;
@@ -194,6 +213,14 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 						"field-sizing-content lh-input max-h-64 min-h-16 w-full resize-none bg-transparent px-2.5 pb-2 outline-none placeholder:text-muted-foreground",
 					)}
 				/>
+				{voiceCapture.capturing && voiceCapture.liveText && (
+					<div
+						data-testid="dictation-live-preview"
+						className="mx-2.5 mb-1 border-t border-border/50 pt-1 text-xs italic text-muted-foreground"
+					>
+						“{voiceCapture.liveText}”
+					</div>
+				)}
 				{/* The submit row (owner round 4, 2026-10-05): IDENTICAL to the
 				    question dock's — hint left, the SAME Button (h-9, px-3.5),
 				    one p-1 row. Corner radii concentric: shell 16 − m-1.5 (6) =

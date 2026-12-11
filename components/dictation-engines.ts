@@ -50,7 +50,7 @@ export interface DictationSession {
 	cancel(): void;
 	result: Promise<string>;
 }
-interface SessionEvents { ready(): void; limit(): void }
+interface SessionEvents { ready(): void; limit(): void; transcript?: (liveText: string) => void }
 
 /** A terminal streaming failure can still carry finalized speech. Unlike
  * cancel, transport failure must deliver these words before rejecting Finish. */
@@ -119,7 +119,14 @@ function deepgramSession(config: DictationRunConfig, token: Promise<string>, eve
 			try {
 				const msg = JSON.parse(event.data as string);
 				const text: unknown = msg.channel?.alternatives?.[0]?.transcript;
-				if (msg.type === "Results" && msg.is_final && typeof text === "string" && text) finals.push(text);
+				if (msg.type === "Results" && typeof text === "string" && text) {
+					if (msg.is_final) {
+						finals.push(text);
+						events.transcript?.(finals.join(" "));
+					} else {
+						events.transcript?.(finals.length ? `${finals.join(" ")} ${text}` : text);
+					}
+				}
 			} catch { /* ignore non-transcript events */ }
 		});
 		ws.addEventListener("close", event => {

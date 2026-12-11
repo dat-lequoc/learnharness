@@ -2,7 +2,7 @@
 
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ArrowUpIcon } from "lucide-react";
-import { finishDictation, isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
+import { finishDictation, isDictationActive, joinDictation, useActiveDictationCapture, useDictationTarget } from "@/components/dictation";
 import { composingQuestionKey, pluginQuestionKeySuppressed } from "./plugin-question-keys";
 import { PathInput } from "@/components/path-input";
 import { cn } from "@/lib/utils";
@@ -59,6 +59,8 @@ export function ReadingThinkingField({
 	inputRef?: RefObject<HTMLDivElement | null>;
 }) {
 	const controller = useOptionalInteractionLayers();
+	const ownInputRef = useRef<HTMLDivElement>(null);
+	const resolvedInputRef = inputRef ?? ownInputRef;
 	const [draft, setDraft] = useState(value);
 	// Appends may arrive back-to-back before React commits. Like Chat's
 	// submit mirror, this ref includes every edit synchronously.
@@ -72,7 +74,14 @@ export function ReadingThinkingField({
 	useDictationTarget(
 		useCallback((text: string) => applyDraft(joinDictation(draftRef.current, text)), [applyDraft]),
 		claim,
+		{
+			id: "reading-thinking",
+			label: "Reading notes",
+			elementRef: resolvedInputRef,
+			focusEligible: true,
+		},
 	);
+	const voiceCapture = useActiveDictationCapture("reading-thinking");
 	const canSteer = draft.trim().length > 0;
 	const triggerSteer = useCallback(() => {
 		if (!onSteer || steerDisabled) return;
@@ -93,8 +102,17 @@ export function ReadingThinkingField({
 			className="pointer-events-auto mb-2 rounded-2xl border bg-card/60 px-3 py-2 transition-colors focus-within:border-primary/50"
 		>
 			<div className="flex items-center justify-between gap-2 pb-1">
-				<div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-					Thinking while reading
+				<div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+					<span>Thinking while reading</span>
+					{voiceCapture.capturing && (
+						<span
+							data-testid="reading-thinking-capturing"
+							className="inline-flex items-center gap-1 rounded-full bg-destructive/15 px-1.5 py-0.5 text-[10px] font-medium normal-case tracking-normal text-destructive"
+						>
+							<span className="size-1.5 animate-pulse rounded-full bg-destructive" aria-hidden />
+							Capturing voice
+						</span>
+					)}
 				</div>
 				{onSteer && (
 					<button
@@ -120,7 +138,7 @@ export function ReadingThinkingField({
 				)}
 			</div>
 			<PathInput
-				ref={inputRef}
+				ref={resolvedInputRef}
 				value={draft}
 				onValueChange={applyDraft}
 				/* py-0.5 (owner round, 2026-10-07): the scrollbar fix. Source
@@ -172,6 +190,14 @@ export function ReadingThinkingField({
 				placeholder={onSteer ? "Whatever comes to mind as you read — or send to skip & steer…" : "Whatever comes to mind as you read."}
 				className="field-sizing-content lh-input max-h-40 w-full resize-none bg-transparent py-0.5 outline-none placeholder:text-muted-foreground/70"
 			/>
+			{voiceCapture.capturing && voiceCapture.liveText && (
+				<div
+					data-testid="dictation-live-preview"
+					className="mt-1 border-t border-border/50 pt-1 text-xs italic text-muted-foreground"
+				>
+					“{voiceCapture.liveText}”
+				</div>
+			)}
 		</div>
 	);
 }
