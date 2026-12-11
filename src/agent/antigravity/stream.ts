@@ -22,8 +22,13 @@ import { getSelectedAntigravityProfile, resolveAgyModelFlags } from "./catalog.t
 import { parseAgyStreamLine, type AgyStreamEvent, type AgyUsage } from "./cli-events.ts";
 import {
 	addLiveAgyProcess,
+	clearSavedAgyConversation,
+	getIdleLiveAgyProcess,
 	getLiveAgyProcess,
+	getSavedAgyConversation,
+	recordSavedAgyConversation,
 	removeLiveAgyProcess,
+	retireLiveAgyProcessesForSession,
 	type LiveAgyProcess,
 } from "./live-processes.ts";
 import {
@@ -32,7 +37,7 @@ import {
 	type AgyToolBridge,
 	type PendingAgyToolCall,
 } from "./tool-bridge.ts";
-import { toAgyInput, toAgyStreamJsonInput } from "./transcript.ts";
+import { toAgyIncrementalUserInput, toAgyInput, toAgyStreamJsonInput } from "./transcript.ts";
 
 export interface RunAgyOptions {
 	cwd: string;
@@ -50,11 +55,16 @@ const ABORT_MESSAGE = "Request was aborted";
 const CLI_NOT_FOUND_MESSAGE = "agy CLI not found. Install Antigravity CLI (or my-agy) on the server.";
 const START_FAILED_MESSAGE = "agy CLI failed to start";
 
-export function toAgyArgs(modelId: string, thinkingLevel: SimpleStreamOptions["reasoning"]): string[] {
+export function toAgyArgs(
+	modelId: string,
+	thinkingLevel: SimpleStreamOptions["reasoning"],
+	conversationId?: string,
+): string[] {
 	return [
 		"--agent",
 		AGY_AGENT_NAME,
 		...resolveAgyModelFlags(modelId, thinkingLevel),
+		...(conversationId ? ["--conversation", conversationId] : []),
 		"--input-format",
 		"stream-json",
 		"--output-format",
@@ -331,6 +341,8 @@ class AgyProcess implements LiveAgyProcess {
 	private admitted: PendingAgyToolCall[] = [];
 	private queuedCalls: PendingAgyToolCall[] = [];
 	private sawToolStepForTurn = false;
+	private agyConversationId = "";
+	private stagedImageCount: number;
 
 	constructor(
 		private readonly child: ChildProcessWithoutNullStreams,
@@ -340,7 +352,12 @@ class AgyProcess implements LiveAgyProcess {
 		readonly sessionId: string | undefined,
 		private readonly configuration: unknown,
 		private conversation: unknown[],
-	) {}
+		initialStagedImages = 0,
+		initialConversationId = "",
+	) {
+		this.stagedImageCount = initialStagedImages;
+		this.agyConversationId = initialConversationId;
+	}
 
 	start(stdinLine: string, signal: AbortSignal | undefined): void {
 		this.child.once("close", (code: number | null) => {
@@ -406,6 +423,7 @@ class AgyProcess implements LiveAgyProcess {
 		this.conversation.push(...structuredClone(conversationForReuse([this.turn.getMessage()])));
 
 		if (this.sessionId) {
+			clearSavedAgyConversation(this.owner, this.sessionId);
 			addLiveAgyProcess(this);
 			const parkedTurn = this.turn;
 			const request = this.signal;
@@ -474,6 +492,84 @@ class AgyProcess implements LiveAgyProcess {
 		}
 		if (this.queuedCalls.length > 0) {
 			this.flushQueuedCall();
+		}
+	}
+
+	canContinueUserTurn(
+		owner: symbol,
+		sessionId: string | undefined,
+		configuration: unknown,
+		messages: Message[],
+	): Message[] | null {
+		if (
+			this.stopping ||
+			this.closed ||
+			this.admitted.length > 0 ||
+			this.toolCallIds.length > 0 ||
+			owner !== this.owner ||
+			!sessionId ||
+			sessionId !== this.sessionId ||
+			!isDeepStrictEqual(configuration, this.configuration)
+		) {
+			return null;
+		}
+		const nonSystem = messages.filter((m) => m.role !== "system");
+		const conversation = conversationForReuse(messages);
+		if (
+			conversation.length <= this.conversation.length ||
+			!isDeepStrictEqual(conversation.slice(0, this.conversation.length), this.conversation)
+		) {
+			return null;
+		}
+		const trailing = nonSystem.slice(this.conversation.length);
+		if (trailing.length === 0 || !trailing.every((m) => m.role === "user")) {
+			return null;
+		}
+		return trailing;
+	}
+
+	continueUserTurn(
+		turn: AgyTurn,
+		messages: Message[],
+		trailingUserMessages: Message[],
+		signal: AbortSignal | undefined,
+	): void {
+		removeLiveAgyProcess(this);
+		this.admitted = [];
+		this.toolCallIds = [];
+		this.sawToolStepForTurn = false;
+		clearTimeout(this.admitTimer);
+		this.admitTimer = undefined;
+		this.conversation = structuredClone(conversationForReuse(messages));
+		this.turn = turn;
+		this.workerOwner = undefined;
+		this.setSignal(signal);
+		if (this.stopping || this.closed) return;
+
+		const inc = toAgyIncrementalUserInput(messages, trailingUserMessages, this.stagedImageCount);
+		this.stagedImageCount += inc.attachedImages.size;
+
+		const writePrompt = () => {
+			if (this.stopping || this.closed) return;
+			const resolved = this.bridge.resolvePromptImages(inc.promptText);
+			try {
+				this.child.stdin.write(`${toAgyStreamJsonInput(resolved)}\n`);
+			} catch {
+				// handled by close/error listeners
+			}
+		};
+
+		if (inc.attachedImages.size > 0 || inc.stagedContextFiles.size > 0) {
+			this.bridge
+				.stageTurnInputs(inc.attachedImages, inc.stagedContextFiles)
+				.then(writePrompt)
+				.catch((error: unknown) => {
+					const msg = error instanceof Error ? error.message : String(error);
+					this.turn.fail(msg, "error");
+					this.kill();
+				});
+		} else {
+			writePrompt();
 		}
 	}
 
@@ -579,6 +675,9 @@ class AgyProcess implements LiveAgyProcess {
 			return;
 		}
 
+		if ((event.type === "init" || event.type === "result") && event.conversationId) {
+			this.agyConversationId = event.conversationId;
+		}
 		this.turn.handleEvent(event);
 		if (event.type === "toolStep" && event.state === "ACTIVE" && event.mcpServer === "learnharness") {
 			this.sawToolStepForTurn = true;
@@ -588,8 +687,31 @@ class AgyProcess implements LiveAgyProcess {
 			}
 		}
 		if (this.turn.finished) {
-			// Turn ended with final response or error: gracefully close `agy`
-			this.kill();
+			const finalMsg = this.turn.getMessage();
+			if (finalMsg.stopReason === "stop" && this.sessionId) {
+				// Keep the warm `agy --input-format stream-json` process alive for
+				// subsequent user turns AND record its `conversationId` so it can be
+				// resumed via `--conversation <id>` even if later evicted from RAM.
+				this.admitted = [];
+				this.toolCallIds = [];
+				this.setSignal(undefined);
+				this.conversation.push(...structuredClone(conversationForReuse([finalMsg])));
+				addLiveAgyProcess(this);
+				if (this.agyConversationId) {
+					recordSavedAgyConversation({
+						owner: this.owner,
+						sessionId: this.sessionId,
+						conversationId: this.agyConversationId,
+						configuration: structuredClone(this.configuration),
+						conversation: structuredClone(this.conversation),
+					});
+				}
+			} else {
+				if (this.sessionId && finalMsg.stopReason !== "stop") {
+					clearSavedAgyConversation(this.owner, this.sessionId);
+				}
+				this.kill();
+			}
 		}
 	}
 
@@ -617,6 +739,20 @@ function continueLiveProcess(
 	messages: Message[],
 	signal: AbortSignal | undefined,
 ): boolean {
+	const lastNonSystem = messages.findLast((m) => m.role !== "system");
+	if (lastNonSystem?.role === "user") {
+		const idleProc = getIdleLiveAgyProcess(owner, sessionId);
+		if (idleProc instanceof AgyProcess) {
+			const trailingUsers = idleProc.canContinueUserTurn(owner, sessionId, configuration, messages);
+			if (trailingUsers) {
+				idleProc.continueUserTurn(turn, messages, trailingUsers, signal);
+				return true;
+			}
+			idleProc.kill();
+		}
+		return false;
+	}
+
 	const assistantIndex = messages.findLastIndex((m) => m.role === "assistant");
 	const assistant = messages[assistantIndex];
 	if (assistant?.role !== "assistant") return false;
@@ -634,6 +770,29 @@ function continueLiveProcess(
 	return true;
 }
 
+function resolveSavedConversationResume(
+	owner: symbol,
+	sessionId: string | undefined,
+	configuration: unknown,
+	messages: Message[],
+): { conversationId: string; trailingUsers: Message[] } | null {
+	const saved = getSavedAgyConversation(owner, sessionId);
+	if (!saved || !isDeepStrictEqual(saved.configuration, configuration)) return null;
+	const nonSystem = messages.filter((m) => m.role !== "system");
+	const conversation = conversationForReuse(messages);
+	if (
+		conversation.length <= saved.conversation.length ||
+		!isDeepStrictEqual(conversation.slice(0, saved.conversation.length), saved.conversation)
+	) {
+		return null;
+	}
+	const trailingUsers = nonSystem.slice(saved.conversation.length);
+	if (trailingUsers.length === 0 || !trailingUsers.every((m) => m.role === "user")) {
+		return null;
+	}
+	return { conversationId: saved.conversationId, trailingUsers };
+}
+
 async function startProcess(
 	runAgy: RunAgy,
 	turn: AgyTurn,
@@ -649,7 +808,13 @@ async function startProcess(
 		return;
 	}
 
-	const input = toAgyInput(context.messages);
+	// Retire any superseded live process for this session before launching a replacement.
+	retireLiveAgyProcessesForSession(owner, options?.sessionId);
+
+	const resumed = resolveSavedConversationResume(owner, options?.sessionId, configuration, context.messages);
+	const input = resumed
+		? toAgyIncrementalUserInput(context.messages, resumed.trailingUsers)
+		: toAgyInput(context.messages);
 	let agyProcess: AgyProcess | undefined;
 
 	const bridge = await createAgyTurnWorkspace({
@@ -674,7 +839,7 @@ async function startProcess(
 
 	let child: ChildProcessWithoutNullStreams | null;
 	try {
-		const args = toAgyArgs(model.id, options?.reasoning);
+		const args = toAgyArgs(model.id, options?.reasoning, resumed?.conversationId);
 		child = await runAgy(args, {
 			cwd: bridge.cwd,
 			env: buildAgyEnv(),
@@ -700,6 +865,8 @@ async function startProcess(
 		options?.sessionId,
 		configuration,
 		structuredClone(conversationForReuse(context.messages)),
+		input.attachedImages.size,
+		resumed?.conversationId ?? "",
 	);
 	agyProcess.start(toAgyStreamJsonInput(bridge.resolvePromptImages(input.promptText)), options?.signal);
 }

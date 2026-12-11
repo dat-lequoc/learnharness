@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { joinDictation, useDictationTarget } from "@/components/dictation";
+import { ArrowUpIcon } from "lucide-react";
+import { finishDictation, isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
 import { composingQuestionKey, pluginQuestionKeySuppressed } from "./plugin-question-keys";
 import { PathInput } from "@/components/path-input";
+import { cn } from "@/lib/utils";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 
@@ -17,6 +19,11 @@ import { isInteractionScopeEligible } from "./plugin-input-focus";
  * channel (never conflated with the quiz thinking), and disappears with
  * the question.
  *
+ * Direct steer (`onSteer`): learners can also submit their note directly
+ * from this field (`Skip & send` or `⌘/Ctrl+Enter`) to skip the pending
+ * check in one click and steer the tutor in a new direction without opening
+ * the question and picking "I don't know".
+ *
  * Dictation: while the check sits UNREVEALED this field is the primary
  * target (the dock releases its claim — dictated reading-thoughts land
  * here, not in the hidden quiz field); once the learner reveals the
@@ -28,6 +35,8 @@ export function ReadingThinkingField({
 	onChange,
 	onEscape,
 	onOpen,
+	onSteer,
+	steerDisabled = false,
 	claim,
 	inputRef,
 }: {
@@ -41,6 +50,10 @@ export function ReadingThinkingField({
 	 *  flush lands here — the field is the live claim), then reveals.
 	 *  Absent = the check is open: Enter keeps the dumping convention. */
 	onOpen?: () => void;
+	/** Direct skip-and-steer callback: dismisses the pending question and
+	 *  immediately submits the learner's typed message to the tutor. */
+	onSteer?: (text: string) => void | Promise<void>;
+	steerDisabled?: boolean;
 	/** Primary dictation claim — true while the check is behind its reveal. */
 	claim: boolean;
 	inputRef?: RefObject<HTMLDivElement | null>;
@@ -60,13 +73,51 @@ export function ReadingThinkingField({
 		useCallback((text: string) => applyDraft(joinDictation(draftRef.current, text)), [applyDraft]),
 		claim,
 	);
+	const canSteer = draft.trim().length > 0;
+	const triggerSteer = useCallback(() => {
+		if (!onSteer || steerDisabled) return;
+		const dispatch = () => {
+			const text = draftRef.current.trim();
+			if (!text) return;
+			void onSteer(text);
+		};
+		if (!isDictationActive()) {
+			dispatch();
+			return;
+		}
+		void finishDictation().then(dispatch, () => {});
+	}, [onSteer, steerDisabled]);
 	return (
 		<div
 			data-testid="reading-thinking-field"
 			className="pointer-events-auto mb-2 rounded-2xl border bg-card/60 px-3 py-2 transition-colors focus-within:border-primary/50"
 		>
-			<div className="pb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-				Thinking while reading
+			<div className="flex items-center justify-between gap-2 pb-1">
+				<div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+					Thinking while reading
+				</div>
+				{onSteer && (
+					<button
+						type="button"
+						data-testid="reading-thinking-send"
+						disabled={!canSteer || steerDisabled}
+						title={
+							canSteer
+								? "Skip check and send message directly to tutor (⌘↵ / Ctrl+↵)"
+								: "Type a message to skip the check and steer the tutor"
+						}
+						onClick={triggerSteer}
+						className={cn(
+							"inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-ui text-[11px] font-medium transition-colors",
+							canSteer && !steerDisabled
+								? "bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 cursor-pointer"
+								: "text-muted-foreground/55 cursor-not-allowed",
+						)}
+					>
+						<span>Skip &amp; send</span>
+						<ArrowUpIcon className="size-3" />
+					</button>
+				)}
 			</div>
 			<PathInput
 				ref={inputRef}
@@ -93,9 +144,17 @@ export function ReadingThinkingField({
 						onEscape?.();
 						return;
 					}
+					// ⌘/Ctrl+Enter with typed text skips the check and sends the
+					// learner's steering note directly when `onSteer` is wired.
+					if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && onSteer && draftRef.current.trim().length > 0) {
+						e.preventDefault();
+						e.stopPropagation();
+						triggerSteer();
+						return;
+					}
 					// ENTER OPENS THE WAITING CHECK (owner, keyboard round
 					// 2026-10-06): while the check sits closed, plain Enter
-					// (and the universal ⌘/Ctrl+Enter) opens it — the dictation
+					// (and ⌘/Ctrl+Enter when empty) opens it — the dictation
 					// flush lands HERE first via the caller's finishDictation,
 					// so spoken thoughts ride along. Shift+Enter stays a newline.
 					if (e.key === "Enter" && onOpen !== undefined && (!e.shiftKey || e.metaKey || e.ctrlKey)) {
@@ -105,14 +164,12 @@ export function ReadingThinkingField({
 						return;
 					}
 					// The dock's dumping convention: plain Enter is a newline.
-					// No submit button here — the check's own submit is this
-					// field's carrier — so ⌘↵ just blurs.
 					if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
 						e.preventDefault();
 						e.currentTarget.blur();
 					}
 				}}
-				placeholder="Whatever comes to mind as you read."
+				placeholder={onSteer ? "Whatever comes to mind as you read — or send to skip & steer…" : "Whatever comes to mind as you read."}
 				className="field-sizing-content lh-input max-h-40 w-full resize-none bg-transparent py-0.5 outline-none placeholder:text-muted-foreground/70"
 			/>
 		</div>

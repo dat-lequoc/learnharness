@@ -105,7 +105,17 @@ declare global {
 	}
 }
 
-const MOBILE_BREAKPOINT = 768;
+const PHONE_BREAKPOINT = 768;
+/** Below 1280px (`xl`), web viewports (Phone + iPad Portrait & Landscape) treat
+ *  the 288px sessions sidebar as an overlay drawer so iPad retains full width
+ *  for editorial reading and the side-by-side Study Rail. */
+const OVERLAY_BREAKPOINT = 1280;
+
+function isTouchViewport(): boolean {
+	if (typeof window === "undefined") return false;
+	if (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches) return true;
+	return typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
+}
 
 const SidebarContext = createContext<{ open: boolean; toggle: () => void; closeMobile: () => void; isMobile: boolean }>({
 	open: false,
@@ -156,21 +166,23 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 		const off = window.lh?.onZoom?.(setZoomVar);
 		void window.lh?.getZoom?.().then(setZoomVar);
 
-		const mobile = window.innerWidth < MOBILE_BREAKPOINT;
-		setIsMobile(mobile);
+		const overlay = window.innerWidth < OVERLAY_BREAKPOINT;
+		const autoClosedDevice = window.innerWidth < PHONE_BREAKPOINT || (overlay && isTouchViewport());
+		setIsMobile(overlay);
 		const stored = localStorage.getItem(STORAGE_KEY);
-		// On phones, start closed so the chat/home view uses the full screen.
-		setOpen(mobile ? false : stored === null ? true : stored === "1");
+		// Phones and touch tablets (<1280px) always start closed; narrow non-touch
+		// windows default closed when unset, while honoring an explicit stored preference.
+		setOpen(autoClosedDevice ? false : stored === null ? !overlay : stored === "1");
 		setMounted(true);
 		return () => off?.();
 	}, []);
 
-	// Track mobile viewport width in plain browsers too so the sidebar acts as
-	// an overlay drawer on phones instead of squishing the chat column.
+	// Track overlay-drawer viewport width in plain browsers so phones and tablets
+	// use a slide-over drawer instead of squishing the reading column.
 	useEffect(() => {
 		const onResize = () => {
-			const mobile = window.innerWidth < MOBILE_BREAKPOINT;
-			setIsMobile(mobile);
+			const overlay = window.innerWidth < OVERLAY_BREAKPOINT;
+			setIsMobile(overlay);
 			if (IS_ELECTRON) setNarrow(window.innerWidth < SIDEBAR_AUTOCLOSE);
 		};
 		onResize();
@@ -238,8 +250,8 @@ export function SidebarToggle() {
 	return (
 		<span
 			className={cn(
-				"sidebar-motion lh-no-drag relative flex h-9 shrink-0 overflow-hidden duration-200",
-				open ? "w-0 -mr-3" : "w-9 mr-0 lh-closed-toggle",
+				"sidebar-motion lh-no-drag relative flex h-7 shrink-0 overflow-hidden duration-200",
+				open ? "w-0 -mr-1.5 sm:-mr-2.5" : "w-7 mr-0 lh-closed-toggle",
 			)}
 		>
 			<Hint label="Open sidebar" action="toggle-sidebar">
@@ -846,13 +858,13 @@ function SessionsSidebar() {
 					aria-hidden="true"
 					data-testid="sidebar-mobile-backdrop"
 					onClick={closeMobile}
-					className="fixed inset-0 z-30 bg-background/60 backdrop-blur-[1px] md:hidden"
+					className="fixed inset-0 z-30 bg-background/60 backdrop-blur-[1px] xl:hidden"
 				/>
 			)}
 			<aside
 				className={cn(
-					"sidebar-motion shrink-0 overflow-hidden duration-200 max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40",
-					open ? "w-72 max-md:shadow-2xl" : "w-0",
+					"sidebar-motion shrink-0 overflow-hidden duration-200 max-xl:fixed max-xl:inset-y-0 max-xl:left-0 max-xl:z-40",
+					open ? "w-72 max-xl:shadow-2xl" : "w-0",
 				)}
 				aria-hidden={!open}
 			>
@@ -861,7 +873,7 @@ function SessionsSidebar() {
 				    Merged chrome (2026-09-17): in Electron this band is the
 				    window's drag surface and starts after the traffic lights
 				    (.lh-lights-gutter); in the browser those classes are inert. */}
-				<div className="lh-drag lh-lights-gutter flex items-center justify-between px-4 py-3">
+				<div className="lh-drag lh-lights-gutter flex h-10 sm:h-11 shrink-0 items-center justify-between border-b border-border/60 px-3">
 					{/* The owner's mark (2026-09-17) replaces the "LH" text — still the
 					    home link, still vertically centered by the band's items-center.
 					    The 92px .lh-lights-gutter keeps it clear of the traffic lights

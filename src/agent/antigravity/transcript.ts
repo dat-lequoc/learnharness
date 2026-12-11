@@ -72,6 +72,7 @@ function collectTextAndImages(
 	attachedImages: Map<string, ImageContent>,
 	label?: string,
 	recordImages = true,
+	imageIdOffset = 0,
 ): string {
 	if (typeof content === "string") {
 		return label ? `${label}\n${content}` : content;
@@ -80,14 +81,14 @@ function collectTextAndImages(
 	const parts: string[] = [];
 	if (label) parts.push(label);
 
-	let previewImgSeq = attachedImages.size;
+	let previewImgSeq = imageIdOffset + attachedImages.size;
 	for (const block of content) {
 		if (block.type === "text") {
 			if (block.text) parts.push(block.text);
 		} else if (block.type === "image") {
 			let id: string;
 			if (recordImages) {
-				id = `img-${attachedImages.size + 1}`;
+				id = `img-${imageIdOffset + attachedImages.size + 1}`;
 				attachedImages.set(id, block);
 			} else {
 				previewImgSeq += 1;
@@ -296,6 +297,48 @@ export function toAgyInput(messages: Message[]): AgyTurnInput {
 	return {
 		systemPrompt: getCurrentSystemPrompt(messages),
 		tools: getCurrentTools(messages),
+		promptText: promptText || "Continue.",
+		attachedImages,
+		stagedContextFiles,
+	};
+}
+
+/**
+ * Format only the newly appended trailing `user` message(s) for continuing an
+ * already-warm `agy` process over `stdin` or resuming a saved `agy` conversation
+ * via `--conversation <id>` without re-flattening prior turns.
+ */
+export function toAgyIncrementalUserInput(
+	allMessages: Message[],
+	trailingUserMessages: Message[],
+	imageIdOffset = 0,
+): AgyTurnInput {
+	const attachedImages = new Map<string, ImageContent>();
+	const stagedContextFiles = new Map<string, string>();
+	const parts: string[] = [];
+
+	for (const msg of trailingUserMessages) {
+		if (msg.role !== "user") continue;
+		const text = collectTextAndImages(
+			msg.content,
+			attachedImages,
+			trailingUserMessages.length > 1 ? "[user]" : undefined,
+			true,
+			imageIdOffset,
+		);
+		if (text) parts.push(text);
+	}
+
+	let promptText = parts.join("\n\n");
+	if (byteLen(promptText) > AGY_MAX_INLINE_PROMPT_BYTES) {
+		const stagedId = `user-input-${imageIdOffset + 1}`;
+		stagedContextFiles.set(stagedId, promptText);
+		promptText = compactLargeText(promptText, 35_000, 95_000, stagedId, "user message");
+	}
+
+	return {
+		systemPrompt: getCurrentSystemPrompt(allMessages),
+		tools: getCurrentTools(allMessages),
 		promptText: promptText || "Continue.",
 		attachedImages,
 		stagedContextFiles,

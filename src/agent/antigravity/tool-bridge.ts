@@ -10,6 +10,13 @@ import { attachedImagePlaceholder, READ_ATTACHED_IMAGE_TOOL, stagedContextPlaceh
 export const AGY_AGENT_NAME = "learnharness" as const;
 export const AGY_MCP_SERVER_NAME = "learnharness" as const;
 
+/**
+ * Lift `agy`'s default 3m0s (180s) MCP tool-call ceiling to 24 hours so a
+ * parked `agy` session holding an open `quiz`, `probe`, or `ask_user_question`
+ * never times out while the learner reads, pauses, or steps away.
+ */
+export const AGY_MCP_TIMEOUT_SECONDS = 86_400;
+
 const PROGRESS_HEARTBEAT_MS = 30_000;
 const PRIVATE_FILE_MODE = 0o600;
 const EXECUTABLE_FILE_MODE = 0o700;
@@ -39,6 +46,11 @@ export interface AgyToolBridge {
 	socketPath: string;
 	/** User-owned PID of the `agy.bin` parent that spawned `mcp-bridge.mjs` (when connected). */
 	getAgyPid(): number | null;
+	/** Stage additional attached images or context files into the existing workspace for warm multi-turn continuations. */
+	stageTurnInputs(
+		attachedImages: ReadonlyMap<string, ImageContent>,
+		stagedContextFiles?: ReadonlyMap<string, string>,
+	): Promise<void>;
 	/** Replace staged image placeholders in the prompt with real `.lh-images/` file paths. */
 	resolvePromptImages(promptText: string): string;
 	resolveToolCall(call: PendingAgyToolCall, result: ToolResultMessage): void;
@@ -492,6 +504,7 @@ export async function createAgyTurnWorkspace(options: {
 							command: process.execPath,
 							args: [bridgeScriptPath, socketPath],
 							env: { LH_AGY_TOKEN: authToken },
+							timeoutSeconds: AGY_MCP_TIMEOUT_SECONDS,
 						},
 					},
 				},
@@ -655,6 +668,26 @@ export async function createAgyTurnWorkspace(options: {
 		socketPath,
 		getAgyPid(): number | null {
 			return agyPid;
+		},
+		async stageTurnInputs(
+			attachedImages: ReadonlyMap<string, ImageContent>,
+			stagedContextFiles?: ReadonlyMap<string, string>,
+		): Promise<void> {
+			if (closed) return;
+			for (const [id, img] of attachedImages) {
+				const safeId = id.replace(/[^a-zA-Z0-9_-]/g, "_");
+				const imgPath = join(imagesDir, `${safeId}.${imageExtForMime(img.mimeType)}`);
+				await writeFile(imgPath, Buffer.from(img.data, "base64"), { mode: PRIVATE_FILE_MODE });
+				stagedImagePaths.set(id, imgPath);
+			}
+			if (stagedContextFiles) {
+				for (const [id, text] of stagedContextFiles) {
+					const safeId = id.replace(/[^a-zA-Z0-9_-]/g, "_");
+					const ctxPath = join(contextDir, `${safeId}.txt`);
+					await writeFile(ctxPath, text, { encoding: "utf8", mode: PRIVATE_FILE_MODE });
+					stagedContextPaths.set(id, ctxPath);
+				}
+			}
 		},
 		resolvePromptImages(promptText: string): string {
 			let resolved = promptText;

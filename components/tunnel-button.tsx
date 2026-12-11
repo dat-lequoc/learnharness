@@ -125,14 +125,14 @@ export function TunnelButton({
 						aria-expanded={open}
 						onClick={toggleOpen}
 						className={cn(
-							"flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium uppercase tracking-wide transition-colors",
+							"flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 text-[11px] font-medium uppercase tracking-wide transition-colors",
 							open
 								? "border-border bg-accent text-foreground"
 								: "border-border/80 text-muted-foreground hover:border-border hover:text-foreground",
 						)}
 					>
 						<SmartphoneIcon className="size-3.5" aria-hidden />
-						<span className="hidden sm:inline">Phone</span>
+						<span className="hidden xl:inline">Phone</span>
 						<span
 							aria-hidden
 							className={cn(

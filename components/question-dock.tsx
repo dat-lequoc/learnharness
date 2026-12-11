@@ -183,6 +183,10 @@ export interface QuestionDockProps {
 	onExpand: () => void;
 	onCollapse?: () => void;
 	onSubmit: (output: QuestionAnswerData) => void;
+	/** Direct skip-and-steer callback from "YOUR THINKING": dismisses the
+	 *  pending question and sends the learner's message directly to the tutor. */
+	onSteer?: (text: string) => void | Promise<void>;
+	steerDisabled?: boolean;
 	onPrepareSubmission?: PrepareBuiltinSubmission;
 	hasPendingInput?: (question: QuestionData) => boolean;
 	preparing?: boolean;
@@ -225,7 +229,10 @@ export function QuestionDock({
 	expanded,
 	reveal = false,
 	onExpand,
+	onCollapse,
 	onSubmit,
+	onSteer,
+	steerDisabled = false,
 	onPrepareSubmission,
 	hasPendingInput,
 	preparing,
@@ -289,12 +296,15 @@ export function QuestionDock({
 					phase={phase}
 					active={expanded}
 					onSubmit={onSubmit}
+					onSteer={onSteer}
+					steerDisabled={steerDisabled}
 					onPrepareSubmission={onPrepareSubmission}
 					hasPendingInput={hasPendingInput}
 					preparing={preparing}
 					initialDraft={initialDraft}
 					onSaveDraft={onSaveDraft}
 					onEscape={onEscape}
+					onCollapse={onCollapse}
 					workingRef={workingRef}
 					dictationClaim={dictationClaim}
 					compactionRunning={compactionRunning}
@@ -384,12 +394,15 @@ function QuestionDockForm({
 	phase = "probe",
 	active,
 	onSubmit,
+	onSteer,
+	steerDisabled = false,
 	onPrepareSubmission,
 	hasPendingInput,
 	preparing,
 	initialDraft,
 	onSaveDraft,
 	onEscape,
+	onCollapse,
 	dictationClaim = true,
 	compactionRunning = false,
 	workingRef,
@@ -862,9 +875,22 @@ function QuestionDockForm({
 	// shared by both arrangements; the refs feed the layout probe.
 	const questionPart = (
 		<div ref={questionPartRef} data-question-part="">
-			<div className={QC_LABEL}>
-				{questionCardLabel(toolName, kind, qd.questionType)}
-				{qd.mode === "multi-select" && " · select all that apply"}
+			<div className={cn(QC_LABEL, onCollapse && "flex items-center justify-between gap-2")}>
+				<span>
+					{questionCardLabel(toolName, kind, qd.questionType)}
+					{qd.mode === "multi-select" && " · select all that apply"}
+				</span>
+				{onCollapse && (
+					<button
+						type="button"
+						data-testid="question-dock-collapse"
+						onClick={onCollapse}
+						aria-label="Minimize question"
+						className="-my-0.5 inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium normal-case tracking-normal text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+					>
+						Hide <ArrowDownIcon className="size-3" />
+					</button>
+				)}
 			</div>
 			<div className={QC_QUESTION}>
 				<ToolContentResponse>{qd.question}</ToolContentResponse>
@@ -1115,13 +1141,39 @@ function QuestionDockForm({
 						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
 								{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
 						</span>
-						<Button
-							type="submit"
-							disabled={!canSubmit || compactionRunning || preparing}
-							className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"
-						>
-							Submit answer
-						</Button>
+						<div className="ml-auto flex items-center gap-1.5">
+							{qd.mode !== "text" && onSteer && thinking.trim().length > 0 && (
+								<Button
+									type="button"
+									variant="outline"
+									data-testid="question-thinking-steer"
+									disabled={steerDisabled || compactionRunning || preparing}
+									onClick={() => {
+										if (steerDisabled || compactionRunning || preparing) return;
+										const dispatch = () => {
+											const t = thinkingTextRef.current.trim();
+											if (!t) return;
+											void onSteer(t);
+										};
+										if (!isDictationActive()) {
+											dispatch();
+											return;
+										}
+										void finishDictation().then(dispatch, () => {});
+									}}
+									className="h-9 rounded-[6px] px-3 text-sm font-medium"
+								>
+									Skip &amp; send
+								</Button>
+							)}
+							<Button
+								type="submit"
+								disabled={!canSubmit || compactionRunning || preparing}
+								className="h-9 rounded-[6px] px-3.5 text-sm font-medium"
+							>
+								Submit answer
+							</Button>
+						</div>
 					</div>
 				</div>
 			</form>

@@ -73,7 +73,9 @@ import { PlanBlock, PlanPopup, latestTree } from "@/components/plan-block";
 import { PlanMarginalia, planExists } from "@/components/plan-window";
 import { MermaidOverlay, SessionMermaidContext, type SessionImage } from "@/components/session-overlay";
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
-import { ArrowRightIcon, DumbbellIcon, MessageCircleQuestionIcon, WaypointsIcon } from "lucide-react";
+import { ArrowRightIcon, DumbbellIcon, MessageCircleQuestionIcon, PanelBottomIcon, PanelRightCloseIcon, PanelRightIcon, PanelRightOpenIcon, WaypointsIcon } from "lucide-react";
+import { formatDisplayTitle } from "@/components/format-display-title";
+import { useStudyRailLayout, type StudyDockLayout } from "@/components/use-study-rail-layout";
 import type { PlanBlockData } from "@/src/core";
 import { QuestionDock } from "@/components/question-dock";
 import { PluginQuestionDock } from "./plugin-question-dock";
@@ -827,6 +829,53 @@ export function Chat({
 			}, attempt.accepted, undefined, attempt.refused);
 		});
 	};
+	const [steeringPending, setSteeringPending] = useState(false);
+	const steeringPendingRef = useRef(false);
+	const steerFromPendingQuestion = async (rawText: string, source: "reading" | "thinking") => {
+		const trimmed = rawText.trim();
+		if (!trimmed || busyRef.current || compacting || submissionRunner.occupied || steeringPendingRef.current) return;
+		if (zeroKeys) { setSetupOpen(true); return; }
+		if (selectedModelUnavailable(catalogRef.current, selectedModel)) { openModelPicker(); return; }
+		steeringPendingRef.current = true;
+		setSteeringPending(true);
+		try {
+			const pluginTarget = capturePluginQuestionDismissal(pluginDismissal.current.canonicalMessages);
+			if (pluginTarget) {
+				if (pluginDismissal.current.reconciliation !== "ready") return;
+				await dismissPluginQuestion(pluginTarget.occurrence, pluginTarget.questionId);
+				if (capturePluginQuestionDismissal(submissionLive.current.nativeMessages) !== null) return;
+				if (pendingPlugin) pluginQuestionDraft(pendingPlugin).readingThinking = "";
+			} else {
+				const p = pendingRef.current;
+				if (p) {
+					const question = (p.input as { question?: string } | null)?.question ?? "";
+					const separateReading =
+						source === "thinking" && readingThinkingRef.current.trim() && readingThinkingRef.current.trim() !== trimmed
+							? readingThinkingRef.current.trim()
+							: undefined;
+					const base = dismissedAnswer(toolQuestionKind(p.tool), question);
+					const dismissed = await dismissQuestion(
+						p.toolCallId,
+						separateReading ? { ...base, readingThinking: separateReading } : base,
+						p.key,
+					);
+					if (!dismissed) return;
+					saveQuestionDraft(p.key, { readingThinking: "", form: undefined });
+				}
+			}
+			clearReadingThinking();
+			void closeSideThreadRef.current();
+			draftRef.current = trimmed;
+			const accepted = await send({ type: "text", text: trimmed });
+			if (!accepted && !textRef.current.trim()) {
+				applyText(trimmed);
+			}
+		} finally {
+			steeringPendingRef.current = false;
+			setSteeringPending(false);
+		}
+	};
+
 	const prepareText = (supplied?: string, openingAccepted?: () => void, beforePost?: (captured: string) => boolean) => {
 		const target = textTarget();
 		if (!target || pendingRef.current || pluginOwnsDock || activeProblemRef.current || compacting) return Promise.resolve(false);
@@ -1623,6 +1672,26 @@ export function Chat({
 	};
 
 	usePluginShortcutPage(`/chat/${encodeURIComponent(chatId)}`, captureActionContext);
+	const studyRail = useStudyRailLayout(sessionFindScopeRef);
+	const isRailMode = studyRail.dockLayout === "rail";
+	const formattedTitle = useMemo(() => formatDisplayTitle(titleText), [titleText]);
+	const sideThreadInPanel = sideThread.state?.mode === "panel" ? (
+		<SideThreadBody
+			key={sideThread.state.threadId}
+			state={sideThread.state}
+			chatId={chatId}
+			draft={sideThread.draftFor(sideThread.state.threadId)}
+			readDraft={sideThread.draftFor.bind(null, sideThread.state.threadId)}
+			dictation={sideDictationFor(sideThread.state.threadId)}
+			onDraftChange={sideThread.saveDraft.bind(null, sideThread.state.threadId)}
+			onAsk={(text, retry) => sideThread.ask(text, retry, sideThread.state!.threadId)}
+			onStop={sideThread.stop}
+			onExpand={sideThread.expand}
+			onFloat={sideThread.float}
+			onClose={closeSideThread}
+			onCurrentStep={goToCurrentSideStep}
+		/>
+	) : null;
 
 	return (
 		<ChatActionsContext.Provider
@@ -1697,12 +1766,12 @@ export function Chat({
 								data-plugin-chrome-title
 								aria-label="Session title"
 								title="Rename this session"
-								className="lh-no-drag min-w-[8ch] max-w-[70%] shrink-0 bg-transparent font-title text-xl tracking-tight caret-current outline-none [field-sizing:content] sm:text-3xl"
+								className="lh-no-drag h-7 min-w-[8ch] max-w-[70%] shrink-0 rounded-md border border-border bg-card/70 px-2 text-sm font-medium tracking-tight caret-current outline-none [field-sizing:content] sm:text-[15px]"
 							/>
 							{/* flex-1 spacer during rename too, so the chips stay at
 							    the right edge; clicks here commit via the header
 							    mousedown handler. */}
-							<div className="min-w-4 flex-1" aria-hidden="true" />
+							<div className="min-w-2 flex-1" aria-hidden="true" />
 						</>
 					) : (
 					<>
@@ -1714,19 +1783,28 @@ export function Chat({
 						>
 <button
 							type="button"
-														onClick={() => {
+							onClick={() => {
 								setTitleDraft(titleText);
 								setRenaming(true);
 							}}
 							data-plugin-chrome-title
-							className="lh-no-drag -mx-1.5 min-w-4 shrink cursor-text truncate rounded-md px-1.5 text-left font-title text-xl tracking-tight transition-colors hover:bg-accent sm:text-3xl"
+							data-raw-title={titleText}
+							title={titleText}
+							className="lh-no-drag -mx-1 flex min-w-0 shrink cursor-text items-center gap-2 rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-accent"
 						>
-							{titleText}
-							</button>
+							<span className="truncate font-title text-sm font-medium tracking-tight text-foreground sm:text-[15px]">
+								{formattedTitle.display}
+							</span>
+							{formattedTitle.host && (
+								<span className="hidden max-w-[180px] shrink-0 truncate rounded bg-muted/70 px-1.5 py-0.5 font-ui text-[11px] font-normal leading-none text-muted-foreground md:inline-flex">
+									{formattedTitle.host}
+								</span>
+							)}
+						</button>
 						</Hint>
 							{/* flex-1 spacer: keeps the chips at the right edge AND stays a
 							    drag surface (no carve-out) — the freed bar is grippable. */}
-							<div className="min-w-4 flex-1" aria-hidden="true" />
+							<div className="min-w-2 flex-1" aria-hidden="true" />
 					</>
 					)}
 					{/* The plan chip (owner, plan-placement round): session-level
@@ -1743,14 +1821,14 @@ export function Chat({
 									setPlanOpen((open) => !open);
 								}}
 								className={cn(
-									"lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium uppercase tracking-wide transition-colors",
+									"lh-no-drag flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 text-[11px] font-medium uppercase tracking-wide transition-colors",
 									planOpen
 										? "border-border bg-accent text-foreground"
 										: "border-border/80 text-muted-foreground hover:border-border hover:text-foreground",
 								)}
 							>
 								<WaypointsIcon className="size-3.5 text-primary" aria-hidden />
-								<span className="hidden sm:inline">Plan</span>
+								<span className="sr-only sm:not-sr-only">Plan</span>
 							</button>
 						</Hint>
 					)}
@@ -1769,7 +1847,7 @@ export function Chat({
 							data-testid="phase-chip"
 							data-phase="practice"
 							aria-hidden="true"
-							className="pointer-events-none flex shrink-0 select-none items-center gap-1 text-xs font-medium uppercase tracking-wide text-muted-foreground"
+							className="pointer-events-none flex shrink-0 select-none items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
 						>
 							<DumbbellIcon className="size-3" />
 							Practice
@@ -1780,15 +1858,40 @@ export function Chat({
 					<PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />
 					<ThemeToggle />
 					<TunnelButton chatId={chatId} variant="topbar" />
+					{studyRail.canUseRail && (
+						<Hint label={isRailMode ? "Hide right study panel" : "Open right study panel"} side="bottom">
+							<button
+								type="button"
+								data-testid="study-rail-toggle"
+								aria-pressed={isRailMode}
+								aria-label={isRailMode ? "Hide right study panel" : "Open right study panel"}
+								onClick={(e) => {
+									blurAfterPointerClick(e);
+									studyRail.toggleRail();
+								}}
+								className={cn(
+									"lh-no-drag relative inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors",
+									isRailMode
+										? "text-foreground hover:bg-accent"
+										: "text-muted-foreground hover:bg-accent hover:text-foreground",
+								)}
+							>
+								{isRailMode ? <PanelRightCloseIcon className="size-4" aria-hidden /> : <PanelRightOpenIcon className="size-4" aria-hidden />}
+								{!isRailMode && (pending || pendingPlugin || activeProblem) && (
+									<span aria-hidden className="absolute right-1 top-1 size-1.5 rounded-full bg-primary" />
+								)}
+							</button>
+						</Hint>
+					)}
 				</TopBar>
 
 				<SessionFind scopeRef={sessionFindScopeRef} scrollContextRef={scrollContextRef} />
-				<div ref={sessionFindScopeRef} className="relative flex min-h-0 flex-1">
-				<Conversation className="h-full min-w-0 flex-1" initial="instant" contextRef={scrollContextRef}>
+				<div ref={sessionFindScopeRef} data-dock-mode={studyRail.dockLayout} className="relative flex min-h-0 flex-1">
+				<Conversation className="flex h-full min-w-0 flex-1" initial="instant" contextRef={scrollContextRef}>
 					<SessionMessageNavigation />
 					<TranscriptElementReporter onElement={setTranscriptElement} />
-					<ConversationContent className="min-h-full gap-0 p-0">
-						<div data-session-find-root="" className={`${COLUMN} flex flex-1 flex-col gap-4 pt-4`}>
+					<ConversationContent scrollClassName="min-w-0 flex-1" className="min-h-full gap-0 p-0">
+						<div data-session-find-root="" className={cn(COLUMN, "flex flex-1 flex-col gap-4 pt-4", isRailMode && "pb-12")}>
 							{messages.length === 0 && !busy && (
 								<ConversationEmptyState
 									title="New session"
@@ -2074,6 +2177,21 @@ export function Chat({
 				    height morph (typing, a question growing the band, the
 				    fold) and NEVER overlaps the composer. */}
 				<DockOverlay
+					layout={studyRail.dockLayout}
+					canUseRail={studyRail.canUseRail}
+					railWidth={studyRail.railWidth}
+					railMinWidth={studyRail.railWidthBounds.min}
+					railMaxWidth={studyRail.railWidthBounds.max}
+					onResizeRail={studyRail.setRailWidth}
+					onResetRailWidth={studyRail.resetRailWidth}
+					onDockBottom={() => studyRail.setRailPref("bottom")}
+					onDockRight={() => {
+						studyRail.setRailPref("auto");
+						studyRail.setRailCollapsed(false);
+					}}
+					onCollapseRail={() => studyRail.setRailCollapsed(true)}
+					sideThreadBody={isRailMode ? sideThreadInPanel : null}
+					onCloseSideThread={closeSideThread}
 					statsPortalHostRef={sessionFindScopeRef}
 					viewReader={inputViewReader}
 					viewTargets={surfaceTarget ? { text: textTarget()!, answer: builtinTarget, thinking: thinkingTarget(), pluginQuestion: pluginQuestionTarget(), pluginProblem: pluginProblemTarget() } : undefined}
@@ -2118,6 +2236,9 @@ export function Chat({
 					readingThinking={readingThinkingSeed.value}
 					readingThinkingRevision={readingThinkingSeed.revision}
 					onReadingThinking={(value) => { applyReadingThinking(value); if (pendingPlugin) pluginQuestionDraft(pendingPlugin).readingThinking = value; }}
+					onSteerReading={(text) => steerFromPendingQuestion(text, "reading")}
+					onSteerQuestion={(text) => steerFromPendingQuestion(text, "thinking")}
+					steerDisabled={busy || compacting || submissionRunner.occupied || steeringPending}
 					phase={phases.at(-1) ?? "probe"}
 					turns={turns}
 					contextTokens={contextTokens}
@@ -2191,23 +2312,9 @@ export function Chat({
 					}}
 				/>
 				</Conversation>
-				{sideThread.state?.mode === "panel" && (
+				{!isRailMode && sideThreadInPanel && (
 					<SideThreadPanel>
-						<SideThreadBody
-							key={sideThread.state.threadId}
-							state={sideThread.state}
-							chatId={chatId}
-							draft={sideThread.draftFor(sideThread.state.threadId)}
-							readDraft={sideThread.draftFor.bind(null, sideThread.state.threadId)}
-							dictation={sideDictationFor(sideThread.state.threadId)}
-							onDraftChange={sideThread.saveDraft.bind(null, sideThread.state.threadId)}
-							onAsk={(text, retry) => sideThread.ask(text, retry, sideThread.state!.threadId)}
-							onStop={sideThread.stop}
-							onExpand={sideThread.expand}
-							onFloat={sideThread.float}
-							onClose={closeSideThread}
-							onCurrentStep={goToCurrentSideStep}
-						/>
+						{sideThreadInPanel}
 					</SideThreadPanel>
 				)}
 
@@ -2431,6 +2538,9 @@ export function DockOverlay({
 	readingThinking,
 	readingThinkingRevision,
 	onReadingThinking,
+	onSteerReading,
+	onSteerQuestion,
+	steerDisabled = false,
 	phase,
 	turns,
 	contextTokens,
@@ -2447,7 +2557,30 @@ export function DockOverlay({
 	dictationCancel,
 	setupCta,
 	queuedSteers,
+	layout = "bottom",
+	canUseRail = false,
+	railWidth,
+	railMinWidth,
+	railMaxWidth,
+	onResizeRail,
+	onResetRailWidth,
+	onDockBottom,
+	onDockRight,
+	onCollapseRail,
+	sideThreadBody,
 }: {
+	layout?: StudyDockLayout;
+	canUseRail?: boolean;
+	railWidth?: number;
+	railMinWidth?: number;
+	railMaxWidth?: number;
+	onResizeRail?: (width: number, persist?: boolean) => void;
+	onResetRailWidth?: () => void;
+	onDockBottom?: () => void;
+	onDockRight?: () => void;
+	onCollapseRail?: () => void;
+	sideThreadBody?: React.ReactNode;
+	onCloseSideThread?: () => void;
 	viewReader?: SessionInputViewReader;
 	viewTargets?: SessionViewTargets;
 	unavailableOccurrence?: import("@/src/core").PluginSubmissionOccurrence;
@@ -2492,6 +2625,9 @@ export function DockOverlay({
 	readingThinking: string;
 	readingThinkingRevision: number;
 	onReadingThinking: (v: string) => void;
+	onSteerReading?: (text: string) => void | Promise<void>;
+	onSteerQuestion?: (text: string) => void | Promise<void>;
+	steerDisabled?: boolean;
 	/** Session phase at the pending question — scales the thinking field. */
 	phase: Phase3;
 	/** The session's usage log — the stats bar beneath the composer folds it. */
@@ -2527,6 +2663,19 @@ export function DockOverlay({
 }) {
 	const controller = useOptionalInteractionLayers();
 	const { isAtBottom, scrollToBottom, scrollRef } = useStickToBottomContext();
+	const isRail = layout === "rail";
+	const isRailRef = useRef(isRail);
+	isRailRef.current = isRail;
+	const scrollCollapsedRef = useRef(false);
+	const [railTab, setRailTab] = useState<"study" | "ask">("study");
+	const hasSideThread = Boolean(sideThreadBody);
+	const prevHasSideThreadRef = useRef(hasSideThread);
+	if (hasSideThread !== prevHasSideThreadRef.current) {
+		prevHasSideThreadRef.current = hasSideThread;
+		setRailTab(hasSideThread ? "ask" : "study");
+	}
+	const activeRailTab = isRail && hasSideThread ? railTab : "study";
+
 	// Render-fresh bottom state (flicker round): the arrival block below reads
 	// it DURING RENDER — the same value the after-paint effect used to read a
 	// frame too late. Assigned per render like the other refs below.
@@ -2570,12 +2719,13 @@ export function DockOverlay({
 		prevPendingIdRef.current = pendingId;
 		if (pendingId && requiresReveal) {
 			const arrival = revealArrival(wasQuestion);
+			scrollCollapsedRef.current = false;
 			setExpanded(arrival.expanded);
 			setRevealed(arrival.revealed);
 		} else if (pendingId) {
-			// Probe arrival (flicker round): open iff following at the bottom.
-			// Painted in THIS render — no stale-open frame, no after-paint flip.
-			setExpanded(probeArrivalExpanded(atBottomRef.current));
+			// Probe arrival (flicker round): open iff following at the bottom (or always open in rail mode).
+			scrollCollapsedRef.current = false;
+			setExpanded(isRail ? true : probeArrivalExpanded(atBottomRef.current));
 		}
 	}
 
@@ -2588,7 +2738,7 @@ export function DockOverlay({
 	// frame-by-frame 2026-09-26, d peaked ~405px). On session mount the dock
 	// starts in its initial state — no scroll, no morph.
 	useEffect(() => {
-		if (!pendingId || pendingId === initialPendingRef.current) return;
+		if (!pendingId || pendingId === initialPendingRef.current || isRailRef.current) return;
 		if (!requiresReveal && atBottomRef.current) void suppressFoldDuringReveal();
 		// fire only when a NEW question lands
 	}, [pendingId]);
@@ -2691,7 +2841,7 @@ export function DockOverlay({
 	// practice and the composer keep the default 46rem. The request carries
 	// only geometry/font inputs — never typing state (#674).
 	const { appearance } = useAppearance();
-	const adaptive = appearance.adaptiveQuestions && !!pending && !pluginQuestion && !unreadablePlugin;
+	const adaptive = !isRail && appearance.adaptiveQuestions && !!pending && !pluginQuestion && !unreadablePlugin;
 	// Full: the card's shell may line up with the transcript's text column
 	// (dockContainerMax: block - 1rem); a set width caps it there.
 	const containerMax = dockContainerMax(blockW, rem, appearance.transcriptMaxWidth);
@@ -2720,6 +2870,7 @@ export function DockOverlay({
 	// learner back to the bottom. Composer mode may give space back.
 	const reserveRef = useRef(0);
 	const offer = useCallback((blockH: number) => {
+		if (isRailRef.current) return;
 		const next = blockH + GRADIENT_H;
 		if (next <= reserveRef.current + 0.5 && pendingRef.current) return;
 		// Stamp growth at the source, including child-only field resizes, so
@@ -2752,9 +2903,29 @@ export function DockOverlay({
 		scrollRef, blockRef, viewportRef, bodyRef, shellRef, contentRef,
 		// The two-column row replaces the question scroll area as the
 		// height-variable region: reconnect the observers when it swaps.
-		expanded, enabled: ownsDock, mode: `${mode}:${questionLayout?.kind ?? "default"}`, onScrollbarInset: setSbInset, onHeight: offerSettled,
+		expanded, enabled: ownsDock && !isRail, mode: `${mode}:${questionLayout?.kind ?? "default"}`, onScrollbarInset: setSbInset, onHeight: offerSettled,
 		onLayout: retargetOpening,
 	});
+
+	useIsoLayoutEffect(() => {
+		if (isRail) {
+			reserveRef.current = 0;
+			onReserve(0);
+			if (shellRef.current) shellRef.current.style.height = "";
+			if (dockRef.current) {
+				dockRef.current.style.maxWidth = "";
+				dockRef.current.style.width = "";
+			}
+			if (viewportRef.current) viewportRef.current.style.maxHeight = "";
+			if (scrollCollapsedRef.current && (!requiresRevealRef.current || revealedRef.current)) {
+				scrollCollapsedRef.current = false;
+				setExpanded(true);
+			}
+		} else {
+			const b = blockRef.current;
+			if (b) offer(b.getBoundingClientRect().height);
+		}
+	}, [isRail, offer, onReserve]);
 
 	// GROWTH MUTE (owner round, 2026-10-05 — the generation churn): during a
 	// live turn the transcript content grows and stick-to-bottom chases it;
@@ -2787,13 +2958,14 @@ export function DockOverlay({
 	// own edge chaining; only when nothing under the cursor can take the
 	// delta do we forward it to the transcript.
 	useEffect(() => {
+		if (isRail) return;
 		const root = blockRef.current;
 		const el = scrollRef.current;
 		if (!root || !el) return;
 		const onWheel = (e: WheelEvent) => forwardDockWheel(e, root, el);
 		root.addEventListener("wheel", onWheel, { passive: false });
 		return () => root.removeEventListener("wheel", onWheel);
-	}, [scrollRef]);
+	}, [scrollRef, isRail]);
 
 	// Explicit expand (bar click): the smooth scroll to the bottom takes
 	// hundreds of ms, during which the position is still legitimately inside
@@ -2818,9 +2990,12 @@ export function DockOverlay({
 		});
 	};
 	const expandAndReveal = () => {
+		scrollCollapsedRef.current = false;
 		setRevealed(true); // the teach-check invitation was accepted (W5)
 		setExpanded(true);
-		void suppressFoldDuringReveal();
+		if (!isRailRef.current) {
+			void suppressFoldDuringReveal();
+		}
 	};
 	const expandAndRevealRef = useRef(expandAndReveal);
 	expandAndRevealRef.current = expandAndReveal;
@@ -2860,7 +3035,7 @@ export function DockOverlay({
 		const el = scrollRef.current;
 		if (!el) return;
 		const onScroll = () => {
-			if (!pendingRef.current) return;
+			if (isRailRef.current || !pendingRef.current) return;
 			// Resize mute (owner, resize round): a geometry change re-clamps
 			// scrollTop and the browser emits the clamp as a scroll event —
 			// reading the transient position folded the box to the bar for a
@@ -2875,11 +3050,15 @@ export function DockOverlay({
 				// folded on stick-to-bottom's catch-up transients; a real fold
 				// needs the distance AND stick-to-bottom agreeing the learner
 				// left the bottom.
-				if (d > COLLAPSE_DIST && !expandIntentRef.current && !atBottomRef.current) setExpanded(false);
+				if (d > COLLAPSE_DIST && !expandIntentRef.current && !atBottomRef.current) {
+					scrollCollapsedRef.current = true;
+					setExpanded(false);
+				}
 			} else if (d < EXPAND_DIST) {
 				// Teach checks stay collapsed until the learner opens them (W5): the
 				// at-bottom auto-expand would pop the form over the teaching.
 				if (requiresRevealRef.current && !revealedRef.current) return;
+				scrollCollapsedRef.current = false;
 				setExpanded(true);
 				void scrollToBottom();
 			}
@@ -2921,7 +3100,7 @@ export function DockOverlay({
 	// never animates; the fold/unfold morphs like teaching always has.
 	useIsoLayoutEffect(() => {
 		const el = shellRef.current;
-		if (!el) return;
+		if (!el || isRail) return;
 		// The private controller owns only this shell's height animation. Late
 		// child layout can retarget an opening over its remaining original time;
 		// closing and ordinary typing retain their existing behavior.
@@ -2931,16 +3110,250 @@ export function DockOverlay({
 	// measured its natural target at the final width; same duration/easing.
 	useIsoLayoutEffect(() => {
 		const el = dockRef.current;
-		if (el) widthMorphRef.current?.layout(el, adaptedW ?? DOCK_W, measureBlock);
+		if (el && !isRail) widthMorphRef.current?.layout(el, adaptedW ?? DOCK_W, measureBlock);
 	});
 
+	const [isResizingRail, setIsResizingRail] = useState(false);
+	const lastResizerTapAtRef = useRef(0);
+	const appliedRailWidth = railWidth ?? 380;
+
 	return (
-		<div className="pointer-events-none absolute inset-x-0 bottom-0" style={{ right: sbInset }}>
-			<div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />
-			<div ref={blockRef} className="relative bg-background pb-5">
-				<div ref={dockRef} data-dock-width={adaptedW ?? undefined} className={DOCK} style={adaptedW ? { maxWidth: adaptedW } : undefined}>
-					<div ref={viewportRef} data-dock-viewport="" className="pointer-events-auto">
-					<div ref={bodyRef}>
+		<>
+		{isRail && (
+			<ConversationScrollButton
+				className="pointer-events-auto bottom-4 z-10"
+				style={{ left: `calc((100% - ${appliedRailWidth}px) / 2)` }}
+			/>
+		)}
+		<div
+			data-testid={isRail ? "study-rail" : undefined}
+			data-dock-layout={layout}
+			className={
+				isRail
+					? cn(
+							"relative flex h-full shrink-0 flex-col border-l border-border/80 bg-background",
+							railWidth === undefined && "w-[clamp(336px,33%,420px)]",
+						)
+					: "pointer-events-none absolute inset-x-0 bottom-0"
+			}
+			style={isRail ? (railWidth !== undefined ? { width: `${appliedRailWidth}px` } : undefined) : { right: sbInset }}
+		>
+			{isRail && onResizeRail && (
+				<div
+					role="separator"
+					tabIndex={0}
+					aria-orientation="vertical"
+					aria-label="Resize study panel"
+					aria-valuemin={railMinWidth ?? 300}
+					aria-valuemax={railMaxWidth ?? 760}
+					aria-valuenow={appliedRailWidth}
+					data-testid="study-rail-resizer"
+					data-resizing={isResizingRail ? "true" : undefined}
+					title="Drag to resize · Double-click to reset"
+					onDoubleClick={(e) => {
+						e.preventDefault();
+						onResetRailWidth?.();
+					}}
+					onKeyDown={(e) => {
+						const step = e.shiftKey ? 64 : 24;
+						if (e.key === "ArrowLeft") {
+							e.preventDefault();
+							e.stopPropagation();
+							onResizeRail(appliedRailWidth + step, true);
+						} else if (e.key === "ArrowRight") {
+							e.preventDefault();
+							e.stopPropagation();
+							onResizeRail(appliedRailWidth - step, true);
+						} else if (e.key === "Home" && railMinWidth !== undefined) {
+							e.preventDefault();
+							e.stopPropagation();
+							onResizeRail(railMinWidth, true);
+						} else if (e.key === "End" && railMaxWidth !== undefined) {
+							e.preventDefault();
+							e.stopPropagation();
+							onResizeRail(railMaxWidth, true);
+						}
+					}}
+					onPointerDown={(e) => {
+						if (e.button !== 0 && e.pointerType === "mouse") return;
+						e.preventDefault();
+						const handle = e.currentTarget;
+						handle.setPointerCapture(e.pointerId);
+						const startX = e.clientX;
+						const startWidth = appliedRailWidth;
+						let latestWidth = startWidth;
+						let moved = false;
+						setIsResizingRail(true);
+						const prevUserSelect = document.body.style.userSelect;
+						const prevCursor = document.body.style.cursor;
+						document.body.style.userSelect = "none";
+						document.body.style.cursor = "col-resize";
+						const onMove = (move: PointerEvent) => {
+							if (Math.abs(move.clientX - startX) > 1) moved = true;
+							if (!moved) return;
+							latestWidth = startWidth + (startX - move.clientX);
+							onResizeRail(latestWidth, false);
+						};
+						const onEnd = () => {
+							handle.removeEventListener("pointermove", onMove);
+							handle.removeEventListener("pointerup", onEnd);
+							handle.removeEventListener("pointercancel", onEnd);
+							document.body.style.userSelect = prevUserSelect;
+							document.body.style.cursor = prevCursor;
+							setIsResizingRail(false);
+							if (moved) {
+								lastResizerTapAtRef.current = 0;
+								onResizeRail(latestWidth, true);
+							} else {
+								const now = Date.now();
+								if (now - lastResizerTapAtRef.current < 320) {
+									lastResizerTapAtRef.current = 0;
+									onResetRailWidth?.();
+								} else {
+									lastResizerTapAtRef.current = now;
+								}
+							}
+						};
+						handle.addEventListener("pointermove", onMove);
+						handle.addEventListener("pointerup", onEnd);
+						handle.addEventListener("pointercancel", onEnd);
+					}}
+					className="group/resizer absolute inset-y-0 -left-1.5 z-20 flex w-3 cursor-col-resize touch-none select-none items-center justify-center outline-none"
+				>
+					<div
+						aria-hidden
+						className={cn(
+							"pointer-events-none h-full w-0.5 transition-colors",
+							isResizingRail
+								? "bg-primary"
+								: "bg-transparent group-hover/resizer:bg-primary/60 group-focus-visible/resizer:bg-primary/70",
+						)}
+					/>
+					<div
+						aria-hidden
+						className={cn(
+							"pointer-events-none absolute top-1/2 h-9 w-1 -translate-y-1/2 rounded-full border border-border/80 transition-colors",
+							isResizingRail
+								? "border-primary bg-primary"
+								: "bg-muted/90 group-hover/resizer:border-primary/70 group-hover/resizer:bg-primary/70",
+						)}
+					/>
+				</div>
+			)}
+			{isRail ? (
+				<div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-card/20 px-3 text-xs">
+					{hasSideThread ? (
+						<div className="flex items-center gap-1" role="tablist" aria-label="Study panel tabs">
+							<button
+								type="button"
+								role="tab"
+								aria-selected={activeRailTab === "study"}
+								onClick={() => setRailTab("study")}
+								className={cn(
+									"relative flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium uppercase tracking-wide transition-colors",
+									activeRailTab === "study"
+										? "bg-accent text-foreground"
+										: "text-muted-foreground hover:text-foreground",
+								)}
+							>
+								Study
+								{ownsDock && <span aria-hidden className="size-1.5 rounded-full bg-primary" />}
+							</button>
+							<button
+								type="button"
+								role="tab"
+								aria-selected={activeRailTab === "ask"}
+								onClick={() => setRailTab("ask")}
+								className={cn(
+									"flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium uppercase tracking-wide transition-colors",
+									activeRailTab === "ask"
+										? "bg-accent text-foreground"
+										: "text-muted-foreground hover:text-foreground",
+								)}
+							>
+								Side question
+							</button>
+						</div>
+					) : (
+						<div className="flex items-center gap-1.5 font-ui text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+							<span>{ownsDock ? "Active check & notes" : "Study & ask"}</span>
+						</div>
+					)}
+					<div className="flex items-center gap-0.5">
+						{onDockBottom && (
+							<Hint label="Move dock to bottom" side="bottom">
+								<button
+									type="button"
+									data-testid="study-rail-dock-bottom"
+									aria-label="Move dock to bottom"
+									onClick={onDockBottom}
+									className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+								>
+									<PanelBottomIcon className="size-3.5" aria-hidden />
+								</button>
+							</Hint>
+						)}
+						{onCollapseRail && (
+							<Hint label="Hide study panel" side="bottom">
+								<button
+									type="button"
+									data-testid="study-rail-collapse"
+									aria-label="Hide study panel"
+									onClick={onCollapseRail}
+									className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+								>
+									<PanelRightCloseIcon className="size-3.5" aria-hidden />
+								</button>
+							</Hint>
+						)}
+					</div>
+				</div>
+			) : (
+				<div className="h-16 sm:h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />
+			)}
+			{isRail && sideThreadBody && (
+				<div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden p-3", activeRailTab !== "ask" && "hidden")}>
+					{sideThreadBody}
+				</div>
+			)}
+			<div
+				ref={blockRef}
+				className={
+					isRail
+						? cn("flex min-h-0 flex-1 flex-col", activeRailTab === "ask" && "hidden")
+						: "relative bg-background pb-3 sm:pb-5"
+				}
+				style={isRail ? ({ "--dock-max-h": "none" } as React.CSSProperties) : undefined}
+			>
+				<div
+					ref={dockRef}
+					data-dock-width={!isRail && adaptedW ? adaptedW : undefined}
+					className={isRail ? "flex min-h-0 w-full flex-1 flex-col" : DOCK}
+					style={!isRail && adaptedW ? { maxWidth: adaptedW } : undefined}
+				>
+					<div
+						ref={viewportRef}
+						data-dock-viewport=""
+						className={
+							isRail
+								? "pointer-events-auto flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-3"
+								: "pointer-events-auto"
+						}
+					>
+					<div ref={bodyRef} className={isRail ? "flex flex-col gap-2.5" : undefined}>
+					{!isRail && canUseRail && onDockRight && (
+						<div className="mb-1.5 flex justify-end">
+							<button
+								type="button"
+								data-testid="study-rail-dock-right"
+								onClick={onDockRight}
+								className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border/80 bg-card/80 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-border hover:text-foreground"
+							>
+								<PanelRightIcon className="size-3" aria-hidden />
+								Dock right
+							</button>
+						</div>
+					)}
 					{setupCta}
 					{reconciliation === "failed" && <div role="alert" className="mb-2 rounded-2xl border bg-card px-4 py-3 text-sm">Could not sync the saved session. <Button type="button" variant="ghost" onClick={onRetrySync}>Retry syncing</Button></div>}
 					{/* The queued-steer indicator (owner spec 2026-10-03): quiet
@@ -2951,27 +3364,34 @@ export function DockOverlay({
 					{/* The reading-thinking field (owner 2026-10-03): mounted while a
 					    teach-phase check waits — the same cue that collapses it. It
 					    claims dictated speech until the learner reveals the check
-					    (the dock reclaims then). Rides the check answer on submit. */}
+					    (the dock reclaims then). Rides the check answer on submit.
+					    On small phones (<640px) when the check is already expanded
+					    and no reading note was typed, collapse visually so the
+					    question prompt + options keep full vertical headroom. */}
 					{(pending || pluginQuestion) && requiresReveal && (
-						<ReadingThinkingField
-							inputRef={readingInputRef}
-							value={readingThinking}
-							revision={readingThinkingRevision}
-							onChange={onReadingThinking}
-							onEscape={dictationCancel}
-							onOpen={
-								!expanded
-									? () => {
-											void finishDictation().then(() => {
-												expandAndRevealRef.current();
-											}, () => {});
-										}
-									: undefined
-							}
-							claim={revealPending}
-						/>
+						<div className={cn(!isRail && expanded && !revealPending && !readingThinking.trim() && "max-sm:sr-only")}>
+							<ReadingThinkingField
+								inputRef={readingInputRef}
+								value={readingThinking}
+								revision={readingThinkingRevision}
+								onChange={onReadingThinking}
+								onEscape={dictationCancel}
+								onSteer={onSteerReading}
+								steerDisabled={steerDisabled}
+								onOpen={
+									!expanded
+										? () => {
+												void finishDictation().then(() => {
+													expandAndRevealRef.current();
+												}, () => {});
+											}
+										: undefined
+								}
+								claim={revealPending}
+							/>
+						</div>
 					)}
-					<div ref={shellRef} data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
+					<div ref={shellRef} data-attachment-composer="" className={cn("pointer-events-auto overflow-hidden rounded-2xl border bg-card", isRail ? "shadow-sm" : "shadow-lg")}>
 						{preparationStatus}
 						{/* Include descendant margins (notably practice thinking's
 						    bottom margin) in the natural content measurement. */}
@@ -2997,8 +3417,13 @@ export function DockOverlay({
 									reveal={revealPending}
 									phase={phase}
 									onExpand={expandAndReveal}
-									onCollapse={() => setExpanded(false)}
+									onCollapse={() => {
+										scrollCollapsedRef.current = false;
+										setExpanded(false);
+									}}
 									onSubmit={onSubmitAnswer}
+									onSteer={onSteerQuestion}
+									steerDisabled={steerDisabled}
 									onPrepareSubmission={onPrepareBuiltin}
 									hasPendingInput={onBuiltinPendingInput}
 									preparing={preparing}
@@ -3012,7 +3437,7 @@ export function DockOverlay({
 									onLayout={setQuestionLayout}
 								/>
 							) : pluginPractice ? (
-								<PluginProblemDock {...pluginPractice} viewReader={customViewReader} expanded={expanded} onExpand={() => { setExpanded(true); void suppressFoldDuringReveal(); }} />
+								<PluginProblemDock {...pluginPractice} viewReader={customViewReader} expanded={expanded} onExpand={() => { scrollCollapsedRef.current = false; setExpanded(true); if (!isRailRef.current) void suppressFoldDuringReveal(); }} />
 							) : practice ? (
 								<PracticeDock
 									viewReader={practiceViewReader}
@@ -3020,10 +3445,14 @@ export function DockOverlay({
 									input={practice.input as { statement: string }}
 									expanded={expanded}
 									onExpand={() => {
+										scrollCollapsedRef.current = false;
 										setExpanded(true);
-										void suppressFoldDuringReveal();
+										if (!isRailRef.current) void suppressFoldDuringReveal();
 									}}
-									onCollapse={() => setExpanded(false)}
+									onCollapse={() => {
+										scrollCollapsedRef.current = false;
+										setExpanded(false);
+									}}
 									onSubmit={onSubmitThinking}
 									onPrepareSubmission={onPrepareThinking}
 									hasPendingInput={pendingThinkingInput}
@@ -3038,43 +3467,25 @@ export function DockOverlay({
 					</div>
 					</div>
 					</div>
-					{/* The stats row: beneath the composer/question shell, not
-					    flush to the screen bottom — static height, outside the
-					    morphing shell so it never joins a height animation. */}
-					<StatsBar
-						portalHostRef={statsPortalHostRef}
-						turns={turns}
-						contextTokens={contextTokens}
-						cliContextWindow={cliContextWindow}
-						pricing={pricing}
-						dictationSlot={dictationSlot}
-						chatId={chatId}
-						onModelChange={onModelChange}
-					/>
-					{/* The scroll-down disc (moved here from the Conversation,
-					    owner refinement round 2026-09-24): anchored to the BLOCK's
-					    top edge — above the composer shell AND the stats row, in
-					    the gradient's transparent band — so it never overlaps
-					    any dock element. Because the anchor is the block itself
-					    (not the scroller's bottom), it rides every height change
-					    LIVE: typing growth, a pending question expanding the
-					    band, the 180ms fold morph. pointer-events-auto: the
-					    overlay is none by default. The isAtBottom/scrollToBottom
-					    context still reaches it — DockOverlay is a Conversation
-					    child. */}
-					<ConversationScrollButton className="pointer-events-auto bottom-full mb-2" />
+					{/* The stats row: pinned at the bottom of the right rail in rail
+					    mode, or beneath the composer/question shell in bottom mode. */}
+					<div className={isRail ? "shrink-0 border-t border-border/60 bg-card/25 px-1 pb-2 pt-0.5" : undefined}>
+						<StatsBar
+							portalHostRef={statsPortalHostRef}
+							turns={turns}
+							contextTokens={contextTokens}
+							cliContextWindow={cliContextWindow}
+							pricing={pricing}
+							dictationSlot={dictationSlot}
+							chatId={chatId}
+							onModelChange={onModelChange}
+						/>
+					</div>
+					{!isRail && (
+						<ConversationScrollButton className="pointer-events-auto bottom-full mb-2" />
+					)}
 				</div>
-				{/* The plan marginalia (owner, plan-placement round): the bare
-				    diagram in the band's right flank — boundaless, meet-fitted, part
-				    of the lesson's page rather than a floating widget. Mounted only
-				    while a question owns the band (its reserved height is the canvas);
-				    folding the dock fades + blurs it out of existence, so reading
-				    the transcript in full wipes the margin clean. Click → popup.
-				    Width (owner, resize round): the box shrinks continuously with
-				    the flank; below MARGIN_MIN_W it FADES (never pops away — no
-				    mid-question unmount), and widening past the floor fades it
-				    back in. */}
-				{(pending || pluginQuestion) && plan && (
+				{!isRail && (pending || pluginQuestion) && plan && (
 					<Hint label="Open the full plan" side="bottom">
 <button
 						type="button"
@@ -3093,5 +3504,6 @@ export function DockOverlay({
 				)}
 			</div>
 		</div>
+		</>
 	);
 }

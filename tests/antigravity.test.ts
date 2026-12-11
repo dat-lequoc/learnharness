@@ -26,7 +26,9 @@ import {
 	validateModelsSettings,
 } from "../src/server/index.ts";
 import {
+	AGY_LIVE_PROCESS_IDLE_TIMEOUT_MS,
 	AGY_MAX_INLINE_PROMPT_BYTES,
+	AGY_MCP_TIMEOUT_SECONDS,
 	agyBinaryOverride,
 	agyLiveProcessIdleTimeoutMs,
 	antigravityModel,
@@ -902,6 +904,119 @@ readline.createInterface({ input: process.stdin }).once("line", async () => {
 			assert.equal(call.name, "quiz");
 			assert.deepEqual(call.arguments, { question: "What closes the loop?" });
 		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("persists warm agy session across free-text stop turns (timeoutSeconds=86400, 6h window) and resumes via --conversation after idle eviction", async () => {
+		assert.equal(AGY_MCP_TIMEOUT_SECONDS, 86_400);
+		assert.equal(AGY_LIVE_PROCESS_IDLE_TIMEOUT_MS, 6 * 60 * 60_000);
+
+		const dir = mkdtempSync(path.join(tmpdir(), "lh-fake-agy-persist-"));
+		const fakeCliPath = path.join(dir, "fake-agy-persist.mjs");
+
+		writeFileSync(
+			fakeCliPath,
+			`
+import * as fs from "node:fs";
+import * as path from "node:path";
+import * as readline from "node:readline";
+
+const cwd = process.cwd();
+const mcpCfg = JSON.parse(fs.readFileSync(path.join(cwd, ".agents", "mcp_config.json"), "utf8"));
+const timeoutSec = mcpCfg.mcpServers.learnharness.timeoutSeconds;
+const convIdx = process.argv.indexOf("--conversation");
+const resumedConvId = convIdx >= 0 ? process.argv[convIdx + 1] : null;
+const convId = resumedConvId || "conv-persist-42";
+
+function emit(obj) { process.stdout.write(JSON.stringify(obj) + "\\n"); }
+
+let turnNum = 0;
+readline.createInterface({ input: process.stdin }).on("line", (raw) => {
+	if (!raw.trim()) return;
+	turnNum++;
+	const ev = JSON.parse(raw);
+	const text = String(ev?.message?.content || "");
+	if (turnNum === 1) {
+		emit({ event: "init", conversation_id: convId, init: { model: "gemini-4-neon-xhigh", cwd, agent: "learnharness" } });
+	}
+	const reply = \`turn=\${turnNum} resumed=\${resumedConvId || "none"} timeout=\${timeoutSec} msg=\${text}\`;
+	emit({ event: "step_update", step_update: { step_index: turnNum * 2, state: "DONE", step_type: "agent_response", text_delta: reply, usage: { input_tokens: 20, output_tokens: 10, total_tokens: 30 } } });
+	emit({ event: "result", result: { conversation_id: convId, status: "SUCCESS", response: reply } });
+});
+`,
+		);
+
+		let spawnCount = 0;
+		const seenArgs: string[][] = [];
+		const streamFn = createAntigravityStreamFunction(
+			(args, options) => {
+				spawnCount++;
+				seenArgs.push(args);
+				return spawn(process.execPath, [fakeCliPath, ...args], { cwd: options.cwd, env: options.env, stdio: "pipe" });
+			},
+			() => "default",
+		);
+		const quizTool: Tool = {
+			name: "quiz",
+			description: "Pose a check question",
+			parameters: Type.Object({ question: Type.String() }),
+		};
+		const model = {
+			id: "gemini-4-neon",
+			name: "Gemini 4 Neon",
+			api: "antigravity-cli" as const,
+			provider: "antigravity",
+			baseUrl: "",
+			reasoning: true,
+			input: ["text", "image"] as ("text" | "image")[],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 1_000_000,
+			maxTokens: 65_536,
+		};
+		const sysMsg: Message = {
+			role: "system",
+			content: "Tutor prompt",
+			toolsAdded: [quizTool],
+			timestamp: Date.now(),
+		};
+		const u1: Message = { role: "user", content: "FIRST_MSG", timestamp: Date.now() };
+
+		const prevIdle = agyLiveProcessIdleTimeoutMs.current;
+		try {
+			// Turn 1: ends with stopReason="stop", parks warm process
+			const msg1 = await streamFn(model, normalizeContext({ messages: [sysMsg, u1] }), { sessionId: "persist-sess", reasoning: "xhigh" }).result();
+			assert.equal(spawnCount, 1);
+			assert.equal(msg1.stopReason, "stop");
+			const t1 = msg1.content[0]?.type === "text" ? msg1.content[0].text : "";
+			assert.equal(t1, "turn=1 resumed=none timeout=86400 msg=FIRST_MSG");
+
+			// Turn 2: reuses the SAME warm agy process via stdin (spawnCount stays 1!) and sends ONLY incremental message
+			agyLiveProcessIdleTimeoutMs.current = 60;
+			const u2: Message = { role: "user", content: "SECOND_MSG", timestamp: Date.now() };
+			const msg2 = await streamFn(
+				model,
+				normalizeContext({ messages: [sysMsg, u1, msg1, u2] }),
+				{ sessionId: "persist-sess", reasoning: "xhigh" },
+			).result();
+			assert.equal(spawnCount, 1, "should reuse warm agy process across free-text stop turns");
+			const t2 = msg2.content[0]?.type === "text" ? msg2.content[0].text : "";
+			assert.equal(t2, "turn=2 resumed=none timeout=86400 msg=SECOND_MSG");
+
+			// Wait for the 60ms test idle eviction to retire the warm process, then verify Turn 3 resumes via --conversation!
+			await new Promise((r) => setTimeout(r, 110));
+			const u3: Message = { role: "user", content: "THIRD_MSG", timestamp: Date.now() };
+			const msg3 = await streamFn(
+				model,
+				normalizeContext({ messages: [sysMsg, u1, msg1, u2, msg2, u3] }),
+				{ sessionId: "persist-sess", reasoning: "xhigh" },
+			).result();
+			assert.equal(spawnCount, 2, "should spawn once evicted and pass --conversation");
+			assert.ok(seenArgs[1]?.includes("--conversation") && seenArgs[1]?.includes("conv-persist-42"));
+			const t3 = msg3.content[0]?.type === "text" ? msg3.content[0].text : "";
+			assert.equal(t3, "turn=1 resumed=conv-persist-42 timeout=86400 msg=THIRD_MSG");
+		} finally {
+			agyLiveProcessIdleTimeoutMs.current = prevIdle;
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});
