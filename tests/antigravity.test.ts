@@ -1155,6 +1155,146 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});
+
+	test("reuses the same warm agy process when a parked tool call (e.g. pdf_render) is followed by toolResult + trailing image user message", async () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "lh-fake-agy-pdf-render-"));
+		const fakeCliPath = path.join(dir, "fake-agy-pdf-render.mjs");
+
+		writeFileSync(
+			fakeCliPath,
+			`
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { spawn } from "node:child_process";
+import * as readline from "node:readline";
+
+const cwd = process.cwd();
+const mcpCfg = JSON.parse(fs.readFileSync(path.join(cwd, ".agents", "mcp_config.json"), "utf8"));
+const srv = mcpCfg.mcpServers.learnharness;
+const mcpProc = spawn(srv.command, srv.args, { cwd, env: { ...process.env, ...(srv.env || {}) }, stdio: ["pipe", "pipe", "inherit"] });
+
+let rpcSeq = 1;
+let renderCallRpcId = null;
+function sendRpc(method, params) {
+	const id = rpcSeq++;
+	mcpProc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\\n");
+	return id;
+}
+function emit(obj) {
+	process.stdout.write(JSON.stringify(obj) + "\\n");
+}
+
+sendRpc("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "fake-agy", version: "1.0" } });
+
+readline.createInterface({ input: mcpProc.stdout }).on("line", (line) => {
+	if (!line.trim()) return;
+	const msg = JSON.parse(line);
+	if (msg.id === renderCallRpcId && msg.result) {
+		const combined = (msg.result.content || []).map((c) => c.text || "").join("\\n");
+		const match = combined.match(/"Path":"([^"]+)"/);
+		const exists = match ? fs.existsSync(match[1]) : false;
+		const finalBrief = "Brief from warm process: stagedImageExists=" + exists + " hasHeader=" + combined.includes("The rendered page(s)");
+		emit({ event: "step_update", step_update: { step_index: 3, state: "DONE", step_type: "agent_response", text_delta: finalBrief, usage: { input_tokens: 180, output_tokens: 25, total_tokens: 205 } } });
+		emit({ event: "result", result: { conversation_id: "conv-pdf-warm-1", status: "SUCCESS", response: finalBrief } });
+	}
+});
+
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+	if (!line.trim()) return;
+	const parsed = JSON.parse(line);
+	if (parsed.event !== "user") return;
+	emit({ event: "init", conversation_id: "conv-pdf-warm-1", init: { model: "gemini-4-neon-high", cwd, agent: "learnharness" } });
+	emit({ event: "step_update", step_update: { step_index: 1, state: "ACTIVE", step_type: "tool", tool_name: "call_mcp_tool", tool_info: { parameters: { ServerName: "learnharness", ToolName: "pdf_render", Arguments: { pages: "43-44" } } } } });
+	renderCallRpcId = sendRpc("tools/call", { name: "pdf_render", arguments: { pages: "43-44" } });
+});
+`,
+		);
+
+		let spawnCount = 0;
+		const streamFn = createAntigravityStreamFunction(
+			(args, options) => {
+				spawnCount++;
+				return spawn(process.execPath, [fakeCliPath, ...args], { cwd: options.cwd, env: options.env, stdio: "pipe" });
+			},
+			() => "default",
+		);
+		const renderTool: Tool = {
+			name: "pdf_render",
+			description: "Render PDF pages",
+			parameters: Type.Object({ pages: Type.String() }),
+		};
+		const model = {
+			id: "gemini-4-neon",
+			name: "Gemini 4 Neon",
+			api: "antigravity-cli" as const,
+			provider: "antigravity",
+			baseUrl: "",
+			reasoning: true,
+			input: ["text", "image"] as ("text" | "image")[],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 1_000_000,
+			maxTokens: 65_536,
+		};
+		const pngBase64 = Buffer.from([
+			0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+			0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+			0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+			0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+			0x42, 0x60, 0x82,
+		]).toString("base64");
+
+		try {
+			const sysMsg: Message = {
+				role: "system",
+				content: "PDF reader specialist",
+				toolsAdded: [renderTool],
+				timestamp: Date.now(),
+			};
+			const userMsg: Message = {
+				role: "user",
+				content: "Read pages 43-44",
+				timestamp: Date.now(),
+			};
+			const turn1 = await streamFn(
+				model,
+				normalizeContext({ messages: [sysMsg, userMsg] }),
+				{ sessionId: "pdf-warm-sess", reasoning: "high" },
+			).result();
+			assert.equal(spawnCount, 1);
+			assert.equal(turn1.stopReason, "toolUse");
+			const call = turn1.content.find((b) => b.type === "toolCall");
+			assert.ok(call && call.type === "toolCall");
+
+			const toolRes: Message = {
+				role: "toolResult",
+				toolCallId: call.id,
+				toolName: "pdf_render",
+				content: [{ type: "text", text: "Rendered 2 page(s) at 150 DPI." }],
+				isError: false,
+				timestamp: Date.now(),
+			};
+			const trailingImageUser: Message = {
+				role: "user",
+				content: [
+					{ type: "text", text: "The rendered page(s), in order (p43, p44):" },
+					{ type: "image", data: pngBase64, mimeType: "image/png" },
+				],
+				timestamp: Date.now(),
+			};
+			const turn2 = await streamFn(
+				model,
+				normalizeContext({ messages: [sysMsg, userMsg, turn1, toolRes, trailingImageUser] }),
+				{ sessionId: "pdf-warm-sess", reasoning: "high" },
+			).result();
+			assert.equal(spawnCount, 1, "must reuse the parked agy process instead of cold-restarting on pdf_render images");
+			assert.equal(turn2.stopReason, "stop");
+			const textOut = turn2.content.find((b) => b.type === "text");
+			assert.equal(textOut?.type === "text" ? textOut.text : "", "Brief from warm process: stagedImageExists=true hasHeader=true");
+		} finally {
+			retireAllLiveAgyProcesses();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
 });
 
 describe("Antigravity CLI catalog & settings integration", () => {

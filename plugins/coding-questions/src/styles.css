@@ -158,6 +158,133 @@
   background: var(--accent, #262626);
   color: var(--foreground, #e6e6e6);
 }
+.lh-ipy-fullscreen-btn.is-active {
+  border-color: var(--border, #434343);
+  background: var(--accent, #262626);
+  color: var(--foreground, #e6e6e6);
+}
+.lh-ipy-panes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.lh-ipy-code-pane,
+.lh-ipy-output-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.lh-ipy-editor-host.has-custom-height .lh-coding-question .cm-scroller {
+  height: var(--lh-ipy-editor-h);
+  max-height: none;
+}
+.lh-ipy-console.has-custom-height .lh-ipy-feed,
+.lh-ipy-console.has-custom-height .lh-ipy-vars {
+  height: var(--lh-ipy-console-h);
+  max-height: none;
+}
+.lh-ipy-v-resizer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 10px;
+  margin: -0.2rem 0;
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+}
+.lh-ipy-v-resizer__grip {
+  width: 2.25rem;
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border, #434343) 80%, transparent);
+  transition: background 120ms, transform 120ms;
+}
+.lh-ipy-v-resizer:hover .lh-ipy-v-resizer__grip,
+.lh-ipy-v-resizer.is-dragging .lh-ipy-v-resizer__grip {
+  background: var(--primary, #93c5fd);
+  transform: scaleX(1.15);
+}
+.lh-ipy-fs-splitter {
+  display: none;
+}
+
+/* ─── Fullscreen Jupyter Notebook Workspace ─── */
+.lh-ipy-workbench.is-fullscreen {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.lh-ipy-workbench.is-fullscreen .lh-ipy-v-resizer {
+  display: none;
+}
+.lh-ipy-workbench.is-fullscreen .lh-ipy-panes {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.lh-ipy-workbench.is-fullscreen .lh-ipy-code-pane,
+.lh-ipy-workbench.is-fullscreen .lh-ipy-output-pane {
+  min-height: 0;
+}
+.lh-ipy-workbench.is-fullscreen .lh-ipy-editor-host {
+  flex: 1 1 auto;
+  min-height: 12rem;
+  display: flex;
+  flex-direction: column;
+}
+.lh-ipy-workbench.is-fullscreen .lh-coding-question {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.lh-ipy-workbench.is-fullscreen .lh-coding-question .cm-editor {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.lh-ipy-workbench.is-fullscreen .lh-coding-question .cm-scroller {
+  height: 100% !important;
+  max-height: none !important;
+}
+.lh-ipy-workbench.is-fullscreen .lh-ipy-console {
+  flex: 1 1 auto;
+  min-height: 12rem;
+}
+.lh-ipy-workbench.is-fullscreen .lh-ipy-feed,
+.lh-ipy-workbench.is-fullscreen .lh-ipy-vars {
+  flex: 1 1 auto;
+  height: auto !important;
+  max-height: none !important;
+}
+@media (min-width: 900px) {
+  .lh-ipy-workbench.is-fullscreen .lh-ipy-panes {
+    display: grid;
+    grid-template-columns: minmax(0, var(--lh-ipy-fs-split, 54%)) 12px minmax(0, 1fr);
+    gap: 0.35rem;
+    align-items: stretch;
+  }
+  .lh-ipy-workbench.is-fullscreen .lh-ipy-fs-splitter {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+  }
+  .lh-ipy-fs-splitter__grip {
+    width: 3px;
+    height: 2.75rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--border, #434343) 85%, transparent);
+    transition: background 120ms, transform 120ms;
+  }
+  .lh-ipy-fs-splitter:hover .lh-ipy-fs-splitter__grip,
+  .lh-ipy-fs-splitter.is-dragging .lh-ipy-fs-splitter__grip {
+    background: var(--primary, #93c5fd);
+    transform: scaleY(1.15);
+  }
+}
 .lh-ipy-actions {
   display: flex;
   flex-wrap: wrap;

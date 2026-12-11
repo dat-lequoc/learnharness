@@ -10,7 +10,7 @@ import { SubmittedImages } from "./submitted-images";
 import { usePageSurfaceBoundary, SurfaceRegion } from "./plugin-surfaces";
 import { findSurfaceBoundary } from "./plugin-surface-targets";
 import { scheduleOpeningSubmission } from "./plugin-submission-opening";
-import { activeProblemOccurrenceOf, buildAnswer, toClientQuestion, type PluginSubmission, type PluginSubmissionTarget, type QuestionData } from "@/src/core";
+import { activeProblemOccurrenceOf, buildAnswer, toClientQuestion, type AppearanceSettings, type PluginSubmission, type PluginSubmissionTarget, type QuestionData } from "@/src/core";
 import { validatePluginBuiltinSubmissionAnswer } from "@/src/core";
 import { visibleQueuedSteers } from "@/components/session-core";
 import { SetupDialog } from "@/components/setup-dialog";
@@ -259,6 +259,172 @@ export function PendingTurnIndicator({ evaluating }: { evaluating: boolean }) {
 			<BrailleSpinner label={evaluating ? "Evaluating" : "Thinking"} />
 			<Shimmer duration={1}>{evaluating ? "EVALUATING…" : "THINKING…"}</Shimmer>
 		</span>
+	);
+}
+
+/** Drag handles on the outer edges of the centered reading column (.lh-transcript-column)
+ *  so learners can widen or narrow the reading column directly in place (synced live
+ *  with Appearance's `--lh-transcript-max` CSS variable and persisted to settings).
+ *  In 2-column Study Rail mode, dragging the right edge outward when the reading column
+ *  already fills the reading pane also shrinks the Right Study Rail so the reading
+ *  column grows bigger regardless of which handle the learner grabs. */
+function ReadingColumnEdgeResizers({
+	columnRef,
+	isRailMode,
+	railWidth,
+	onResizeRail,
+}: {
+	columnRef: React.RefObject<HTMLDivElement | null>;
+	isRailMode: boolean;
+	railWidth: number;
+	onResizeRail: (width: number, persist?: boolean) => void;
+}) {
+	const { delta, onAppearanceChange } = useAppearance();
+	const [resizingSide, setResizingSide] = useState<"left" | "right" | null>(null);
+
+	const persistWidth = useCallback(
+		(nextRem: number | null) => {
+			const nextDelta: AppearanceSettings = { ...(delta ?? {}) };
+			if (nextRem === null) {
+				delete nextDelta.transcriptMaxWidth;
+			} else {
+				nextDelta.transcriptMaxWidth = nextRem;
+			}
+			onAppearanceChange(nextDelta);
+			void fetch("/api/settings/appearance", {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(nextDelta),
+			}).catch(() => {});
+		},
+		[delta, onAppearanceChange],
+	);
+
+	const toggleFullWidth = useCallback(() => {
+		const isFull = delta?.transcriptMaxWidth === undefined;
+		if (isFull) {
+			document.documentElement.style.setProperty("--lh-transcript-max", "56rem");
+			persistWidth(56);
+		} else {
+			document.documentElement.style.removeProperty("--lh-transcript-max");
+			persistWidth(null);
+		}
+	}, [delta?.transcriptMaxWidth, persistWidth]);
+
+	const makeEdgeHandle = (side: "left" | "right") => (
+		<div
+			key={side}
+			aria-hidden
+			data-testid={`reading-column-resizer-${side}`}
+			data-resizing={resizingSide === side ? "true" : undefined}
+			title="Drag to widen or narrow reading column · Double-click to toggle full width"
+			onDoubleClick={(e) => {
+				e.preventDefault();
+				toggleFullWidth();
+			}}
+			onPointerDown={(e) => {
+				if (e.button !== 0 && e.pointerType === "mouse") return;
+				const colEl = columnRef.current;
+				if (!colEl) return;
+				e.preventDefault();
+				const handle = e.currentTarget;
+				try {
+					handle.setPointerCapture(e.pointerId);
+				} catch {
+					// synthetic pointer events without active pointerId still track on window
+				}
+				const startX = e.clientX;
+				const startColWidth = colEl.getBoundingClientRect().width;
+				const startScrollerWidth = colEl.parentElement?.clientWidth ?? window.innerWidth;
+				const startRailWidth = railWidth;
+				const pushingRail = isRailMode && side === "right" && startColWidth >= startScrollerWidth - 24;
+				const remPx = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+				let latestRem: number | null = delta?.transcriptMaxWidth ?? null;
+				let latestRailW: number | null = null;
+				let moved = false;
+				setResizingSide(side);
+				const prevUserSelect = document.body.style.userSelect;
+				const prevCursor = document.body.style.cursor;
+				document.body.style.userSelect = "none";
+				document.body.style.cursor = "ew-resize";
+
+				const onMove = (move: PointerEvent) => {
+					const dx = move.clientX - startX;
+					if (Math.abs(dx) > 1) moved = true;
+					if (!moved) return;
+					if (pushingRail && dx > 0) {
+						latestRailW = startRailWidth - dx;
+						onResizeRail(latestRailW, false);
+						const grownPx = startColWidth + dx;
+						const rawRem = grownPx / remPx - 1;
+						if (rawRem > 120) {
+							latestRem = null;
+							document.documentElement.style.removeProperty("--lh-transcript-max");
+						} else {
+							const snappedRem = Math.min(120, Math.max(46, Math.ceil(rawRem / 2) * 2));
+							latestRem = snappedRem;
+							document.documentElement.style.setProperty("--lh-transcript-max", `${snappedRem}rem`);
+						}
+						return;
+					}
+					const liveScrollerWidth = colEl.parentElement?.clientWidth ?? startScrollerWidth;
+					const outward = side === "right" ? dx : -dx;
+					const targetPx = Math.max(46 * remPx + remPx, startColWidth + 2 * outward);
+					const rawRem = targetPx / remPx - 1;
+					if (targetPx >= liveScrollerWidth - 16 || rawRem > 120) {
+						latestRem = null;
+						document.documentElement.style.removeProperty("--lh-transcript-max");
+					} else {
+						const snappedRem = Math.min(120, Math.max(46, Math.round(rawRem / 2) * 2));
+						latestRem = snappedRem;
+						document.documentElement.style.setProperty("--lh-transcript-max", `${snappedRem}rem`);
+					}
+				};
+				const onEnd = () => {
+					window.removeEventListener("pointermove", onMove);
+					window.removeEventListener("pointerup", onEnd);
+					window.removeEventListener("pointercancel", onEnd);
+					document.body.style.userSelect = prevUserSelect;
+					document.body.style.cursor = prevCursor;
+					setResizingSide(null);
+					if (moved) {
+						if (latestRailW !== null) onResizeRail(latestRailW, true);
+						persistWidth(latestRem);
+					}
+				};
+				window.addEventListener("pointermove", onMove);
+				window.addEventListener("pointerup", onEnd);
+				window.addEventListener("pointercancel", onEnd);
+			}}
+			className={cn(
+				"group/colresizer max-sm:hidden absolute inset-y-0 z-20 flex w-3 cursor-ew-resize touch-none select-none justify-center",
+				side === "left" ? "left-0" : "right-0",
+			)}
+		>
+			<div
+				className={cn(
+					"pointer-events-none h-full w-0.5 transition-colors",
+					resizingSide === side
+						? "bg-primary"
+						: "bg-transparent group-hover/colresizer:bg-primary/50",
+				)}
+			/>
+			<div
+				className={cn(
+					"pointer-events-none sticky top-[45vh] h-9 w-1 rounded-full border transition-opacity",
+					resizingSide === side
+						? "border-primary bg-primary opacity-100"
+						: "border-border/80 bg-muted/90 opacity-0 group-hover/colresizer:border-primary/70 group-hover/colresizer:bg-primary/70 group-hover/colresizer:opacity-100",
+				)}
+			/>
+		</div>
+	);
+
+	return (
+		<>
+			{makeEdgeHandle("left")}
+			{makeEdgeHandle("right")}
+		</>
 	);
 }
 
@@ -1707,6 +1873,7 @@ export function Chat({
 		(activeProblem?.pluginProblem && activeProblem.pluginProblem.pluginId === "coding-questions"),
 	);
 	const studyRail = useStudyRailLayout(sessionFindScopeRef, { preferWide: preferWideStudyRail });
+	const readingColumnRef = useRef<HTMLDivElement>(null);
 	const isRailMode = studyRail.dockLayout === "rail";
 	const formattedTitle = useMemo(() => formatDisplayTitle(titleText), [titleText]);
 	const sideThreadInPanel = sideThread.state?.mode === "panel" ? (
@@ -1955,7 +2122,13 @@ export function Chat({
 					<SessionMessageNavigation />
 					<TranscriptElementReporter onElement={setTranscriptElement} />
 					<ConversationContent scrollClassName="min-w-0 flex-1" className="min-h-full gap-0 p-0">
-						<div data-session-find-root="" className={cn(COLUMN, "flex flex-1 flex-col gap-4 pt-4", isRailMode && "pb-12")}>
+						<div ref={readingColumnRef} data-session-find-root="" className={cn(COLUMN, "relative flex flex-1 flex-col gap-4 pt-4", isRailMode && "pb-12")}>
+							<ReadingColumnEdgeResizers
+								columnRef={readingColumnRef}
+								isRailMode={isRailMode}
+								railWidth={studyRail.railWidth}
+								onResizeRail={studyRail.setRailWidth}
+							/>
 							{messages.length === 0 && !busy && (
 								<ConversationEmptyState
 									title="New session"
@@ -2919,7 +3092,7 @@ export function DockOverlay({
 	// transcript width. Folded bars, reveal invitations, plugin questions,
 	// practice and the composer keep the default 46rem. The request carries
 	// only geometry/font inputs — never typing state (#674).
-	const { appearance } = useAppearance();
+	const { appearance, delta: appearanceDelta, onAppearanceChange } = useAppearance();
 	const adaptive = !isRail && appearance.adaptiveQuestions && !!pending && !pluginQuestion && !unreadablePlugin;
 	// Full: the card's shell may line up with the transcript's text column
 	// (dockContainerMax: block - 1rem); a set width caps it there.
@@ -2937,7 +3110,43 @@ export function DockOverlay({
 	const adaptedW = adaptive && expanded && !revealPending && questionLayout && questionLayout.width + geometry.chrome > DOCK_W
 		? questionLayout.width + geometry.chrome
 		: null;
-	const dockW = Math.min(adaptedW ?? DOCK_W, blockW || Infinity);
+	const isCodingBottomDock =
+		!isRail &&
+		(pluginQuestion?.pluginId === "coding-questions" ||
+			Boolean(pluginPractice && pluginPractice.snapshot.pluginId === "coding-questions"));
+	const [customBottomDockW, setCustomBottomDockW] = useState<number | null>(null);
+	const [customBottomDockH, setCustomBottomDockH] = useState<number | null>(null);
+	const [isResizingBottomW, setIsResizingBottomW] = useState(false);
+	const [isResizingBottomH, setIsResizingBottomH] = useState(false);
+
+	useEffect(() => {
+		try {
+			const savedW = window.localStorage.getItem("lh:bottom-dock-width");
+			if (savedW !== null) {
+				const parsedW = Number(savedW);
+				if (Number.isFinite(parsedW) && parsedW >= 480) setCustomBottomDockW(Math.round(parsedW));
+			}
+			const savedH = window.localStorage.getItem("lh:bottom-dock-height");
+			if (savedH !== null) {
+				const parsedH = Number(savedH);
+				if (Number.isFinite(parsedH) && parsedH >= 200) setCustomBottomDockH(Math.round(parsedH));
+			}
+		} catch {
+			// ignore storage restrictions
+		}
+	}, []);
+
+	const maxAllowedBottomW = blockW > 0 ? Math.max(480, blockW - 12) : 1600;
+	const codingDefaultBottomW =
+		isCodingBottomDock && blockW > 0
+			? Math.min(1060, Math.max(DOCK_W, Math.round(blockW * 0.88)))
+			: null;
+	const effectiveBottomW = !isRail
+		? customBottomDockW !== null
+			? Math.min(maxAllowedBottomW, Math.max(480, customBottomDockW))
+			: (codingDefaultBottomW ?? adaptedW)
+		: null;
+	const dockW = Math.min(effectiveBottomW ?? DOCK_W, blockW || Infinity);
 	const flankW = Math.round(blockW / 2 - dockW / 2 - 2 * MARGIN_GAP);
 	const dockRef = useRef<HTMLDivElement>(null);
 	const widthMorphRef = useRef<ReturnType<typeof createDockWidthMorph> | null>(null);
@@ -3190,7 +3399,9 @@ export function DockOverlay({
 	// measured its natural target at the final width; same duration/easing.
 	useIsoLayoutEffect(() => {
 		const el = dockRef.current;
-		if (el && !isRail) widthMorphRef.current?.layout(el, adaptedW ?? DOCK_W, measureBlock);
+		if (el && !isRail && !isResizingBottomW) {
+			widthMorphRef.current?.layout(el, effectiveBottomW ?? DOCK_W, measureBlock);
+		}
 	});
 
 	const [isResizingRail, setIsResizingRail] = useState(false);
@@ -3258,10 +3469,19 @@ export function DockOverlay({
 						if (e.button !== 0 && e.pointerType === "mouse") return;
 						e.preventDefault();
 						const handle = e.currentTarget;
-						handle.setPointerCapture(e.pointerId);
+						try {
+							handle.setPointerCapture(e.pointerId);
+						} catch {
+							// ignore synthetic pointerId
+						}
 						const startX = e.clientX;
 						const startWidth = appliedRailWidth;
+						const sessionW = statsPortalHostRef?.current?.clientWidth ?? window.innerWidth;
+						const remPx = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+						const minRailW = railMinWidth ?? 300;
+						const maxRailW = railMaxWidth ?? 760;
 						let latestWidth = startWidth;
+						let widenedRem: number | null | undefined = undefined;
 						let moved = false;
 						setIsResizingRail(true);
 						const prevUserSelect = document.body.style.userSelect;
@@ -3273,17 +3493,45 @@ export function DockOverlay({
 							if (!moved) return;
 							latestWidth = startWidth + (startX - move.clientX);
 							onResizeRail(latestWidth, false);
+							// When dragging the split line right (shrinking the rail to widen the reading column),
+							// automatically expand any narrower --lh-transcript-max cap so the reading column grows with it!
+							if (latestWidth < startWidth && appearanceDelta?.transcriptMaxWidth !== undefined) {
+								const clampedRail = Math.min(maxRailW, Math.max(minRailW, latestWidth));
+								const readingPanePx = sessionW - clampedRail;
+								const currentMaxPx = (appearanceDelta.transcriptMaxWidth + 1) * remPx;
+								if (readingPanePx > currentMaxPx + 4) {
+									const neededRem = Math.ceil((readingPanePx / remPx - 1) / 2) * 2;
+									if (neededRem > 120) {
+										widenedRem = null;
+										document.documentElement.style.removeProperty("--lh-transcript-max");
+									} else {
+										widenedRem = Math.max(46, neededRem);
+										document.documentElement.style.setProperty("--lh-transcript-max", `${widenedRem}rem`);
+									}
+								}
+							}
 						};
 						const onEnd = () => {
-							handle.removeEventListener("pointermove", onMove);
-							handle.removeEventListener("pointerup", onEnd);
-							handle.removeEventListener("pointercancel", onEnd);
+							window.removeEventListener("pointermove", onMove);
+							window.removeEventListener("pointerup", onEnd);
+							window.removeEventListener("pointercancel", onEnd);
 							document.body.style.userSelect = prevUserSelect;
 							document.body.style.cursor = prevCursor;
 							setIsResizingRail(false);
 							if (moved) {
 								lastResizerTapAtRef.current = 0;
 								onResizeRail(latestWidth, true);
+								if (widenedRem !== undefined) {
+									const nextDelta: AppearanceSettings = { ...(appearanceDelta ?? {}) };
+									if (widenedRem === null) delete nextDelta.transcriptMaxWidth;
+									else nextDelta.transcriptMaxWidth = widenedRem;
+									onAppearanceChange(nextDelta);
+									void fetch("/api/settings/appearance", {
+										method: "PUT",
+										headers: { "Content-Type": "application/json" },
+										body: JSON.stringify(nextDelta),
+									}).catch(() => {});
+								}
 							} else {
 								const now = Date.now();
 								if (now - lastResizerTapAtRef.current < 320) {
@@ -3294,9 +3542,9 @@ export function DockOverlay({
 								}
 							}
 						};
-						handle.addEventListener("pointermove", onMove);
-						handle.addEventListener("pointerup", onEnd);
-						handle.addEventListener("pointercancel", onEnd);
+						window.addEventListener("pointermove", onMove);
+						window.addEventListener("pointerup", onEnd);
+						window.addEventListener("pointercancel", onEnd);
 					}}
 					className="group/resizer absolute inset-y-0 -left-1.5 z-20 flex w-3 cursor-col-resize touch-none select-none items-center justify-center outline-none"
 				>
@@ -3406,10 +3654,90 @@ export function DockOverlay({
 			>
 				<div
 					ref={dockRef}
-					data-dock-width={!isRail && adaptedW ? adaptedW : undefined}
-					className={isRail ? "flex min-h-0 w-full flex-1 flex-col" : DOCK}
-					style={!isRail && adaptedW ? { maxWidth: adaptedW } : undefined}
+					data-dock-width={!isRail && effectiveBottomW ? effectiveBottomW : undefined}
+					className={isRail ? "flex min-h-0 w-full flex-1 flex-col" : cn(DOCK, "relative")}
+					style={!isRail && effectiveBottomW ? { maxWidth: effectiveBottomW } : undefined}
 				>
+					{!isRail && (["left", "right"] as const).map((side) => (
+						<div
+							key={side}
+							aria-hidden
+							data-testid={`bottom-dock-width-resizer-${side}`}
+							title="Drag to widen or narrow bottom dock · Double-click to reset"
+							onDoubleClick={(e) => {
+								e.preventDefault();
+								setCustomBottomDockW(null);
+								try {
+									window.localStorage.removeItem("lh:bottom-dock-width");
+								} catch {
+									// ignore
+								}
+							}}
+							onPointerDown={(e) => {
+								if (e.button !== 0 && e.pointerType === "mouse") return;
+								const dockEl = dockRef.current;
+								if (!dockEl) return;
+								e.preventDefault();
+								const handle = e.currentTarget;
+								try {
+									handle.setPointerCapture(e.pointerId);
+								} catch {
+									// ignore synthetic pointerId
+								}
+								const startX = e.clientX;
+								const startW = dockEl.getBoundingClientRect().width;
+								const maxW = blockRef.current ? Math.max(480, blockRef.current.clientWidth - 12) : window.innerWidth - 16;
+								let latestW = Math.round(startW);
+								let moved = false;
+								setIsResizingBottomW(true);
+								const prevUserSelect = document.body.style.userSelect;
+								const prevCursor = document.body.style.cursor;
+								document.body.style.userSelect = "none";
+								document.body.style.cursor = "ew-resize";
+								const onMove = (move: PointerEvent) => {
+									const dx = move.clientX - startX;
+									if (Math.abs(dx) > 1) moved = true;
+									if (!moved) return;
+									const outward = side === "right" ? dx : -dx;
+									latestW = Math.round(Math.min(maxW, Math.max(480, startW + 2 * outward)));
+									dockEl.style.maxWidth = `${latestW}px`;
+									setCustomBottomDockW(latestW);
+								};
+								const onEnd = () => {
+									window.removeEventListener("pointermove", onMove);
+									window.removeEventListener("pointerup", onEnd);
+									window.removeEventListener("pointercancel", onEnd);
+									document.body.style.userSelect = prevUserSelect;
+									document.body.style.cursor = prevCursor;
+									setIsResizingBottomW(false);
+									if (moved) {
+										setCustomBottomDockW(latestW);
+										try {
+											window.localStorage.setItem("lh:bottom-dock-width", String(latestW));
+										} catch {
+											// ignore
+										}
+									}
+								};
+								window.addEventListener("pointermove", onMove);
+								window.addEventListener("pointerup", onEnd);
+								window.addEventListener("pointercancel", onEnd);
+							}}
+							className={cn(
+								"group/dockw pointer-events-auto max-sm:hidden absolute inset-y-2 z-20 flex w-3 cursor-ew-resize touch-none select-none items-center justify-center",
+								side === "left" ? "left-1" : "right-1",
+							)}
+						>
+							<div
+								className={cn(
+									"pointer-events-none h-10 w-1 rounded-full border transition-opacity",
+									isResizingBottomW
+										? "border-primary bg-primary opacity-100"
+										: "border-border/80 bg-muted/90 opacity-0 group-hover/dockw:border-primary/70 group-hover/dockw:bg-primary/70 group-hover/dockw:opacity-100",
+								)}
+							/>
+						</div>
+					))}
 					<div
 						ref={viewportRef}
 						data-dock-viewport=""
@@ -3473,9 +3801,92 @@ export function DockOverlay({
 					<div
 						ref={shellRef}
 						data-attachment-composer=""
-						style={isRail ? ({ "--dock-max-h": "none" } as React.CSSProperties) : undefined}
-						className={cn("pointer-events-auto overflow-hidden rounded-2xl border bg-card", isRail ? "shadow-sm" : "shadow-lg")}
+						style={
+							isRail
+								? ({ "--dock-max-h": "none" } as React.CSSProperties)
+								: customBottomDockH !== null && expanded
+									? ({
+											"--lh-bottom-dock-body-max-h": `${Math.max(120, customBottomDockH - 120)}px`,
+											"--dock-max-h": `${Math.max(120, customBottomDockH - 120)}px`,
+										} as React.CSSProperties)
+									: undefined
+						}
+						className={cn("pointer-events-auto relative overflow-hidden rounded-2xl border bg-card", isRail ? "shadow-sm" : "shadow-lg")}
 					>
+						{!isRail && expanded && (ownsDock || isCodingBottomDock) && (
+							<div
+								aria-hidden
+								data-testid="bottom-dock-height-resizer"
+								title="Drag to resize dock height · Double-click to reset"
+								onDoubleClick={(e) => {
+									e.preventDefault();
+									setCustomBottomDockH(null);
+									try {
+										window.localStorage.removeItem("lh:bottom-dock-height");
+									} catch {
+										// ignore
+									}
+								}}
+								onPointerDown={(e) => {
+									if (e.button !== 0 && e.pointerType === "mouse") return;
+									const shellEl = shellRef.current;
+									if (!shellEl) return;
+									e.preventDefault();
+									const handle = e.currentTarget;
+									try {
+										handle.setPointerCapture(e.pointerId);
+									} catch {
+										// ignore synthetic pointerId
+									}
+									const startY = e.clientY;
+									const startH = shellEl.getBoundingClientRect().height;
+									const maxH = Math.round(window.innerHeight * 0.88);
+									let latestH = Math.round(startH);
+									let moved = false;
+									setIsResizingBottomH(true);
+									const prevUserSelect = document.body.style.userSelect;
+									const prevCursor = document.body.style.cursor;
+									document.body.style.userSelect = "none";
+									document.body.style.cursor = "row-resize";
+									const onMove = (move: PointerEvent) => {
+										const dy = startY - move.clientY;
+										if (Math.abs(dy) > 1) moved = true;
+										if (!moved) return;
+										latestH = Math.round(Math.min(maxH, Math.max(220, startH + dy)));
+										setCustomBottomDockH(latestH);
+									};
+									const onEnd = () => {
+										window.removeEventListener("pointermove", onMove);
+										window.removeEventListener("pointerup", onEnd);
+										window.removeEventListener("pointercancel", onEnd);
+										document.body.style.userSelect = prevUserSelect;
+										document.body.style.cursor = prevCursor;
+										setIsResizingBottomH(false);
+										if (moved) {
+											setCustomBottomDockH(latestH);
+											try {
+												window.localStorage.setItem("lh:bottom-dock-height", String(latestH));
+											} catch {
+												// ignore
+											}
+										}
+									};
+									window.addEventListener("pointermove", onMove);
+									window.addEventListener("pointerup", onEnd);
+									window.addEventListener("pointercancel", onEnd);
+								}}
+								className="group/dockh flex h-3 w-full cursor-row-resize touch-none select-none items-center justify-center"
+							>
+								<div
+									className={cn(
+										"pointer-events-none h-1 w-10 rounded-full border transition-colors",
+										isResizingBottomH
+											? "border-primary bg-primary"
+											: "border-border/80 bg-muted/90 group-hover/dockh:border-primary/70 group-hover/dockh:bg-primary/70",
+									)}
+								/>
+							</div>
+						)}
 						{preparationStatus}
 						{/* Include descendant margins (notably practice thinking's
 						    bottom margin) in the natural content measurement. */}

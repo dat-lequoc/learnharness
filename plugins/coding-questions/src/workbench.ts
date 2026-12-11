@@ -153,8 +153,10 @@ export function mountIpythonWorkbench(
   let revealedHints = 0;
   let undoResetCode: string | null = null;
   let undoResetTimer: ReturnType<typeof setTimeout> | null = null;
+  let isFullscreen = false;
   const scratchHistory: string[] = [];
   let scratchHistoryIdx = -1;
+  const win = doc.defaultView;
 
   const starterCode = normalizeLineEndings(props.payload.starterCode ?? "");
   const initialCode =
@@ -257,16 +259,164 @@ export function mountIpythonWorkbench(
     "ipython-export-ipynb",
   );
 
-  topActions.append(resetBtn, restartKernelBtn, exportBtn);
+  const onFullscreenKeyDown = (e: KeyboardEvent) => {
+    if (!isFullscreen) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      setFullscreen(false);
+    }
+  };
+
+  function setFullscreen(next: boolean) {
+    if (isFullscreen === next) return;
+    isFullscreen = next;
+    root.classList.toggle("is-fullscreen", isFullscreen);
+    fullscreenBtn.classList.toggle("is-active", isFullscreen);
+    fullscreenBtn.textContent = isFullscreen ? "⤡ Exit Notebook (Esc)" : "⛶ Notebook";
+    fullscreenBtn.title = isFullscreen
+      ? "Exit fullscreen Jupyter notebook mode (Esc)"
+      : "Open fullscreen Jupyter notebook mode";
+    if (win) {
+      if (isFullscreen) win.addEventListener("keydown", onFullscreenKeyDown, true);
+      else win.removeEventListener("keydown", onFullscreenKeyDown, true);
+    }
+    if (!disposed && active) editorRef?.view.focus();
+  }
+
+  const fullscreenBtn = makeButton(
+    doc,
+    "⛶ Notebook",
+    "lh-ipy-ghost-btn lh-ipy-fullscreen-btn",
+    () => setFullscreen(!isFullscreen),
+    "ipython-fullscreen-toggle",
+  );
+  fullscreenBtn.title = "Open fullscreen Jupyter notebook mode";
+
+  topActions.append(resetBtn, restartKernelBtn, exportBtn, fullscreenBtn);
   topBar.append(kernelPill, topActions);
   root.append(topBar);
 
-  // 2. CodeMirror 6 Editor Host
+  const panes = doc.createElement("div");
+  panes.className = "lh-ipy-panes";
+  try {
+    const savedSplit = win?.localStorage.getItem("lh:ipy-fs-split");
+    if (savedSplit !== null && savedSplit !== undefined) {
+      const pct = Number(savedSplit);
+      if (Number.isFinite(pct) && pct >= 28 && pct <= 76) {
+        panes.style.setProperty("--lh-ipy-fs-split", `${pct}%`);
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  const codePane = doc.createElement("div");
+  codePane.className = "lh-ipy-code-pane";
+
+  // 2. CodeMirror 6 Editor Host + Vertical Drag Resizer
   const editorHost = doc.createElement("div");
-  root.append(editorHost);
+  editorHost.className = "lh-ipy-editor-host";
+  try {
+    const savedEditorH = win?.localStorage.getItem("lh:ipy-editor-h");
+    if (savedEditorH !== null && savedEditorH !== undefined) {
+      const px = Number(savedEditorH);
+      if (Number.isFinite(px) && px >= 100) {
+        editorHost.classList.add("has-custom-height");
+        editorHost.style.setProperty("--lh-ipy-editor-h", `${Math.round(px)}px`);
+      }
+    }
+  } catch {
+    // ignore
+  }
   editorRef = createCodeView(editorHost, props.payload.language, initialCode, active, (code) => {
     if (active) publish(code);
   });
+
+  function attachVerticalResizer(
+    handle: HTMLElement,
+    getTargetEl: () => HTMLElement | null,
+    hostEl: HTMLElement,
+    cssVar: string,
+    storageKey: string,
+    minPx: number,
+  ) {
+    handle.addEventListener("dblclick", (e) => {
+      e.preventDefault();
+      hostEl.classList.remove("has-custom-height");
+      hostEl.style.removeProperty(cssVar);
+      try {
+        win?.localStorage.removeItem(storageKey);
+      } catch {
+        // ignore
+      }
+    });
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      const targetEl = getTargetEl();
+      if (!targetEl || !win) return;
+      e.preventDefault();
+      try {
+        handle.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore synthetic pointerId
+      }
+      const startY = e.clientY;
+      const startH = targetEl.getBoundingClientRect().height;
+      const maxH = Math.round((win.innerHeight || 900) * 0.75);
+      let latestH = Math.round(startH);
+      let moved = false;
+      handle.classList.add("is-dragging");
+      const prevSelect = doc.body.style.userSelect;
+      const prevCursor = doc.body.style.cursor;
+      doc.body.style.userSelect = "none";
+      doc.body.style.cursor = "row-resize";
+      const onMove = (move: PointerEvent) => {
+        const dy = move.clientY - startY;
+        if (Math.abs(dy) > 1) moved = true;
+        if (!moved) return;
+        latestH = Math.round(Math.min(maxH, Math.max(minPx, startH + dy)));
+        hostEl.classList.add("has-custom-height");
+        hostEl.style.setProperty(cssVar, `${latestH}px`);
+      };
+      const onEnd = () => {
+        win.removeEventListener("pointermove", onMove);
+        win.removeEventListener("pointerup", onEnd);
+        win.removeEventListener("pointercancel", onEnd);
+        handle.classList.remove("is-dragging");
+        doc.body.style.userSelect = prevSelect;
+        doc.body.style.cursor = prevCursor;
+        if (moved) {
+          try {
+            win.localStorage.setItem(storageKey, String(latestH));
+          } catch {
+            // ignore
+          }
+        }
+      };
+      win.addEventListener("pointermove", onMove);
+      win.addEventListener("pointerup", onEnd);
+      win.addEventListener("pointercancel", onEnd);
+    });
+  }
+
+  const codeResizer = doc.createElement("div");
+  codeResizer.className = "lh-ipy-v-resizer";
+  codeResizer.dataset.testid = "ipython-code-resizer";
+  codeResizer.title = "Drag to resize code editor · Double-click to reset";
+  const codeResizerGrip = doc.createElement("span");
+  codeResizerGrip.className = "lh-ipy-v-resizer__grip";
+  codeResizer.append(codeResizerGrip);
+  attachVerticalResizer(
+    codeResizer,
+    () => editorHost.querySelector<HTMLElement>(".cm-scroller"),
+    editorHost,
+    "--lh-ipy-editor-h",
+    "lh:ipy-editor-h",
+    100,
+  );
+  codePane.append(editorHost, codeResizer);
 
   // 3. Mobile / Touch Quick-Symbol Bar (visible on mobile viewports via CSS)
   const keyBar = doc.createElement("div");
@@ -296,7 +446,7 @@ export function mountIpythonWorkbench(
   for (const [lbl, fn] of mobileKeys) {
     keyBar.append(makeButton(doc, lbl, "lh-ipy-keybar__btn", fn));
   }
-  root.append(keyBar);
+  codePane.append(keyBar);
 
   // 4. Primary Action Toolbar: [▶ Run (⇧↵)] / [■ Stop], [✓ Check], [💡 Hint]
   const actionBar = doc.createElement("div");
@@ -369,7 +519,7 @@ export function mountIpythonWorkbench(
   );
 
   actionBar.append(runBtn, checkBtn, hintBtn, clearOutBtn);
-  root.append(actionBar, hintBox);
+  codePane.append(actionBar, hintBox);
 
   // 5. Console & Namespace Inspector + Pinned `In [n]:` Scratch REPL
   const consoleCard = doc.createElement("div");
@@ -502,7 +652,101 @@ export function mountIpythonWorkbench(
   scratchRow.append(scratchPrompt, scratchInput, scratchRunBtn);
 
   consoleCard.append(tabBar, outputFeed, varsPane, scratchRow);
-  root.append(consoleCard);
+  try {
+    const savedConsoleH = win?.localStorage.getItem("lh:ipy-console-h");
+    if (savedConsoleH !== null && savedConsoleH !== undefined) {
+      const px = Number(savedConsoleH);
+      if (Number.isFinite(px) && px >= 80) {
+        consoleCard.classList.add("has-custom-height");
+        consoleCard.style.setProperty("--lh-ipy-console-h", `${Math.round(px)}px`);
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  const consoleResizer = doc.createElement("div");
+  consoleResizer.className = "lh-ipy-v-resizer";
+  consoleResizer.dataset.testid = "ipython-console-resizer";
+  consoleResizer.title = "Drag to resize IPython output height · Double-click to reset";
+  const consoleResizerGrip = doc.createElement("span");
+  consoleResizerGrip.className = "lh-ipy-v-resizer__grip";
+  consoleResizer.append(consoleResizerGrip);
+  attachVerticalResizer(
+    consoleResizer,
+    () => (activeConsoleTab === "vars" ? varsPane : outputFeed),
+    consoleCard,
+    "--lh-ipy-console-h",
+    "lh:ipy-console-h",
+    80,
+  );
+
+  const outputPane = doc.createElement("div");
+  outputPane.className = "lh-ipy-output-pane";
+  outputPane.append(consoleCard, consoleResizer);
+
+  // Fullscreen 2-column horizontal split bar (Code Cell ↔ IPython Output)
+  const fsSplitter = doc.createElement("div");
+  fsSplitter.className = "lh-ipy-fs-splitter";
+  fsSplitter.dataset.testid = "ipython-fullscreen-split";
+  fsSplitter.title = "Drag to resize code / output split · Double-click to reset";
+  const fsSplitterGrip = doc.createElement("span");
+  fsSplitterGrip.className = "lh-ipy-fs-splitter__grip";
+  fsSplitter.append(fsSplitterGrip);
+  fsSplitter.addEventListener("dblclick", (e) => {
+    e.preventDefault();
+    panes.style.removeProperty("--lh-ipy-fs-split");
+    try {
+      win?.localStorage.removeItem("lh:ipy-fs-split");
+    } catch {
+      // ignore
+    }
+  });
+  fsSplitter.addEventListener("pointerdown", (e) => {
+    if ((e.button !== 0 && e.pointerType === "mouse") || !win) return;
+    e.preventDefault();
+    try {
+      fsSplitter.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore synthetic pointerId
+    }
+    const rect = panes.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    let latestPct = 54;
+    let moved = false;
+    fsSplitter.classList.add("is-dragging");
+    const prevSelect = doc.body.style.userSelect;
+    const prevCursor = doc.body.style.cursor;
+    doc.body.style.userSelect = "none";
+    doc.body.style.cursor = "col-resize";
+    const onMove = (move: PointerEvent) => {
+      moved = true;
+      const rawPct = ((move.clientX - rect.left) / rect.width) * 100;
+      latestPct = Math.round(Math.min(76, Math.max(28, rawPct)) * 10) / 10;
+      panes.style.setProperty("--lh-ipy-fs-split", `${latestPct}%`);
+    };
+    const onEnd = () => {
+      win.removeEventListener("pointermove", onMove);
+      win.removeEventListener("pointerup", onEnd);
+      win.removeEventListener("pointercancel", onEnd);
+      fsSplitter.classList.remove("is-dragging");
+      doc.body.style.userSelect = prevSelect;
+      doc.body.style.cursor = prevCursor;
+      if (moved) {
+        try {
+          win.localStorage.setItem("lh:ipy-fs-split", String(latestPct));
+        } catch {
+          // ignore
+        }
+      }
+    };
+    win.addEventListener("pointermove", onMove);
+    win.addEventListener("pointerup", onEnd);
+    win.addEventListener("pointercancel", onEnd);
+  });
+
+  panes.append(codePane, fsSplitter, outputPane);
+  root.append(panes);
   container.append(root);
 
   function clearEmptyPlaceholder() {
@@ -821,6 +1065,10 @@ export function mountIpythonWorkbench(
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    if (isFullscreen) {
+      isFullscreen = false;
+      win?.removeEventListener("keydown", onFullscreenKeyDown, true);
+    }
     if (undoResetTimer) clearTimeout(undoResetTimer);
     offStream();
     props.signal.removeEventListener("abort", dispose);

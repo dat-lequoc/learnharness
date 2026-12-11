@@ -158,8 +158,11 @@ export function PluginQuestionDockContent({ viewReader, snapshot, chatId, draft,
 	const isCodingPlugin = snapshot.pluginId === "coding-questions";
 	return <div ref={root} data-testid="plugin-question-dock">
 		{!expanded && <QuestionDockBar toolName="explain" question={snapshot.input.question} toolLabel={snapshot.label} variant={reveal ? "reveal" : "collapsed"} onExpand={() => { void finishDictation().then(onExpand, () => {}); }} />}
-		<div className={expanded ? "dock-variant" : "invisible h-0 overflow-hidden"}>
-			<div className={onCollapse ? "max-h-[56dvh] space-y-3 overflow-y-auto overscroll-y-contain px-4 py-3" : "space-y-3 px-4 py-3"}>
+		<div className={expanded ? "dock-variant" : "invisible h-0 overflow-hidden"} data-plugin-question-frame="">
+			<div
+				data-plugin-question-body=""
+				className={onCollapse ? "max-h-[var(--lh-bottom-dock-body-max-h,56dvh)] space-y-3 overflow-y-auto overscroll-y-contain px-4 py-3" : "space-y-3 px-4 py-3"}
+			>
 				<div className="flex items-center justify-between gap-2">
 					<div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{snapshot.input.type === "predict" ? "Prediction" : snapshot.label}</div>
 					{onCollapse && (

@@ -52,6 +52,7 @@ export function createCodeView(
       doc: normalizeLineEndings(code),
       extensions: [
         lineNumbers(),
+        EditorView.lineWrapping,
         history(),
         drawSelection(),
         bracketMatching(),

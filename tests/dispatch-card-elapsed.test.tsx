@@ -109,6 +109,10 @@ describe("DispatchCard elapsed timer", () => {
 		const card = () => dom.document.querySelector('[data-testid="dispatch-card"]');
 		assert.ok(card(), "dispatch-card should render while running");
 		assert.match(card()!.textContent!, /· 0s/);
+		assert.ok(
+			dom.document.querySelector('[data-testid="dispatch-running-pill"]'),
+			"running job must display an explicit running badge so long sub-agent calls never look frozen",
+		);
 		assert.equal(clock.active.size, 1, "should register a 1s interval while running");
 		assert.equal([...clock.active.values()][0]!.ms, 1000);
 

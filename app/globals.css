@@ -898,3 +898,56 @@ body {
 	max-height: none;
 	overflow-y: visible;
 }
+
+/* Fullscreen Jupyter / IPython Notebook mode: promote the live PluginQuestionDock
+   (and Practice PluginProblemDock) directly into a full-viewport workspace with zero
+   unmount or lost editor/dictation state. Neutralize ancestor transform animations
+   so position: fixed anchors cleanly to the browser viewport. */
+.dock-variant:has(.lh-ipy-workbench.is-fullscreen) {
+	animation: none !important;
+	transform: none !important;
+}
+
+[data-testid="plugin-question-dock"]:has(.lh-ipy-workbench.is-fullscreen),
+[data-testid="plugin-problem-dock"]:has(.lh-ipy-workbench.is-fullscreen) {
+	position: fixed;
+	inset: 0.625rem;
+	z-index: 80;
+	display: flex;
+	flex-direction: column;
+	border-radius: 0.875rem;
+	border: 1px solid var(--border);
+	background: var(--card);
+	color: var(--card-foreground);
+	box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+	overflow: hidden;
+}
+
+[data-testid="plugin-question-dock"]:has(.lh-ipy-workbench.is-fullscreen) > [data-plugin-question-frame] {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+[data-testid="plugin-question-dock"]:has(.lh-ipy-workbench.is-fullscreen) [data-plugin-question-body] {
+	flex: 1 1 auto;
+	min-height: 0;
+	max-height: none !important;
+	display: flex;
+	flex-direction: column;
+	overflow-y: auto;
+}
+
+[data-testid="plugin-question-dock"]:has(.lh-ipy-workbench.is-fullscreen) [data-plugin-question-body] > :not(:last-child) {
+	height: auto !important;
+	flex: 0 0 auto !important;
+}
+
+[data-testid="plugin-question-dock"]:has(.lh-ipy-workbench.is-fullscreen) [data-plugin-question-body] > div:last-child,
+[data-testid="plugin-question-dock"]:has(.lh-ipy-workbench.is-fullscreen) [data-plugin-question-body] > div:last-child > div {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}

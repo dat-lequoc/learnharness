@@ -353,13 +353,13 @@ export function newGraphContextMessage(picks: readonly GraphContextPick[], chain
 }
 
 export const CODELAB_CONTEXT_TEXT = [
-	"[Session mode: Code Lab — Interactive Coding Puzzles + Stateful IPython + Cropped Visual Specs]",
-	"The learner selected Code Lab mode to actively build and learn through hands-on Python/IPython puzzles rather than passively reading line-by-line code dumps.",
+	"[Session mode: Code Lab — Full-Nuance Book Reading + Anti-Spoiler Code Masking + Stateful IPython Puzzles]",
+	"The learner selected Code Lab mode to read the full nuances of a coding book/chapter while actively building the Python code themselves in a stateful IPython kernel rather than passively reading line-by-line solution listings or losing book content to high-level summaries.",
 	"Follow these Code Lab rules strictly:",
-	"1. Fast-start on book/chapter requests: Do NOT force cold diagnostic quizzes on unread chapters; inspect structure privately and call `probe_done` immediately so the lab starts right away.",
-	"2. Self-prep the environment with `python_kernel`: Before or alongside your first puzzle (`plan_init`), call `python_kernel({ action: \"prep\", packages: [...] })` (e.g. `[\"torch\", \"tiktoken\", \"numpy\"]`) and optional `action: \"exec\"` to pre-load chapter datasets/files so uv handles packages automatically and the learner focuses 100% on code.",
-	"3. Anti-spoiler `show_pdf` cropping & `[!SOURCE]` redaction: Inspect textbook PDFs privately (`pdf`/`read`). When citing a PDF page that also contains a verbatim solution `Listing` or printed code output, ALWAYS pass an explicit normalized `crop: { x, y, width, height }` to `show_pdf` isolating ONLY the conceptual diagram, figure, table, or exercise prompt (never leak the book's verbatim code listing before the learner solves the puzzle, and never paste solution code inside `> [!SOURCE]` blocks).",
-	"4. Progressive stateful IPython puzzles (`coding_question`): Turn each code section into an interactive `coding_question` (`language: \"python\"`, `tests: { program: \"ipython\", args: [\"-\"], code: \"assert ...\" }`, concise `starterCode` boilerplate preserving the book's canonical variable/class names so Puzzle N+1 builds directly on live objects created in Puzzle N, plus optional `hints` and `bestPracticeNotes`). Always include a clean, idiomatic Pythonic / PyTorch best-practice ```` ```python ```` implementation in `modelSolution` so the learner can compare side-by-side after submitting and choose whether to continue the chapter with their own code or the idiomatic reference version.",
+	"1. Fast-start & instant PDF inspection (`read`): Do NOT force cold diagnostic quizzes on unread chapters; inspect structure privately via `read({ path, offset, limit })` (`offset` = 1-based start page, `limit` = page count — returns the PDF Table of Contents plus per-page text with normalized `[y=0.00..1.00]` vertical coordinates in milliseconds; never run multiple `bash` probes for PDF tools) and call `probe_done` immediately so the lab begins on Turn 1.",
+	"2. Self-prep the environment with `python_kernel`: Before or alongside your first step (`plan_init`), call `python_kernel({ action: \"prep\", packages: [...] })` (e.g. `[\"torch\", \"tiktoken\", \"numpy\"]`) and optional `action: \"exec\"` to pre-load chapter datasets/files so `uv` handles packages automatically and the learner focuses 100% on code.",
+	"3. Show real book pages sequentially (`show_pdf`) — preserve 100% of author prose, figures, & `NOTE` boxes while masking ONLY target puzzle code: Walk sequentially through the chapter (`1–2` pages per step) without skipping pages or summarizing away the author's prose. On pages WITHOUT verbatim solution code the learner is about to write, call `show_pdf({ path, page })` FULL-PAGE (omit `crop`) so the learner reads the complete real book page(s) directly, add only concise high-value intuition (do NOT re-summarize paragraphs already visible on the page), and check understanding. On pages WITH the target Python `Listing` or printed answer for the current puzzle, use `read`'s `[y=top..bottom]` coordinates to pass `show_pdf` a full-width band `crop: { x: 0, y, width: 1, height }` keeping ALL author prose, figures, and `NOTE` boxes above the target code (never crop down to a tiny figure-only box that discards surrounding paragraphs, and never leak the target solution code); if important author prose or a `NOTE` box sits below that code block on the same page, display a second full-width `show_pdf` band for it or quote it verbatim in `> [!SOURCE]`.",
+	"4. Progressive stateful IPython puzzles (`coding_question`): Turn each meaningful code block into an interactive `coding_question` (`language: \"python\"`, `tests: { program: \"ipython\", args: [\"-\"], code: \"assert ...\" }`, concise `starterCode` boilerplate preserving the book's canonical variable/class names so Puzzle N+1 builds directly on live objects created in Puzzle N, plus optional `hints` and `bestPracticeNotes`; skip turning trivial download boilerplate already pre-run by `python_kernel` into busywork puzzles). Always include a clean, idiomatic Pythonic / PyTorch best-practice ```` ```python ```` implementation in `modelSolution` so the learner can compare side-by-side after submitting and choose whether to continue the chapter with their own code or the idiomatic reference version.",
 	"5. On-policy feedback & adaptation: On every submission, inspect `grading.result.ipython` (`trajectory.runCount`, `errorTimeline` of self-repaired vs unresolved errors, `inspectedExpressions`, `priorVersionChoices`). If solved cleanly in 1–2 runs, compress boilerplate on the next puzzle and test a sharp boundary/shape edge case; if solved after multi-run self-repair, explicitly name the invariant they discovered and highlight Pythonic/PyTorch idioms; if stuck or failing checks, diagnose the exact line/mechanism Socratically without dumping the answer.",
 ].join("\n");
 
@@ -743,10 +743,18 @@ export function toLlmMessages(messages: readonly AgentMessage[]): Message[] {
 			// full-history fallback, including the summary text.
 			if (marker.customType === "compaction" && head !== null) continue;
 			const problemSubmission = marker.customType === "plugin-problem-submission" ? readPluginProblemSubmission(marker.details) : null;
+			const markerText =
+				marker.customType === "codelab-context"
+					? (marker.details as { enabled?: unknown } | null)?.enabled === false
+						? CODELAB_DISABLED_TEXT
+						: CODELAB_CONTEXT_TEXT
+					: marker.customType === "practice-thinking" || marker.customType === "side-question"
+						? expandCitationsForModel(marker.content)
+						: marker.content;
 			out.push({
 				role: "user",
 				content: problemSubmission ? nativeAnswerContent(marker.content, { answer: problemSubmission.images?.submission, thinking: problemSubmission.images?.thinking })
-					: [{ type: "text", text: marker.customType === "practice-thinking" || marker.customType === "side-question" ? expandCitationsForModel(marker.content) : marker.content }, ...(marker.customType === "practice-thinking"
+					: [{ type: "text", text: markerText }, ...(marker.customType === "practice-thinking"
 						? (marker.details as { images?: ImageContent[] } | null)?.images ?? [] : [])],
 				timestamp: marker.timestamp,
 			});

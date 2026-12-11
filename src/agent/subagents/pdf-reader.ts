@@ -218,9 +218,12 @@ export async function runPdfReaderAgent(
 	let finalText = "";
 	let nudged = false;
 	let captureError: unknown;
+	let nextModelPhase = "triaging document";
 
 	try {
 		for (let iteration = 0; maxIterations === undefined || iteration < maxIterations; iteration++) {
+			opts.onActivity?.(`${nextModelPhase}…`);
+			const phaseForTurn = nextModelPhase;
 			const result = await streamOnce(
 				streamEngine,
 				INSTRUCTIONS,
@@ -231,6 +234,7 @@ export async function runPdfReaderAgent(
 				opts.abortSignal,
 				opts.chatId ? providerEventObserver(opts.chatId, "job:pdfReader") : undefined,
 				capture,
+				(status) => opts.onActivity?.(status === "thinking" ? `${phaseForTurn} · thinking…` : status),
 			);
 			// Money channel: each iteration is one model call.
 			opts.onUsage?.(result.usage);
@@ -251,6 +255,7 @@ export async function runPdfReaderAgent(
 				// count, not a delivery gate.
 				if (consulted.size === 0 && !nudged) {
 					nudged = true;
+					nextModelPhase = "consulting PDF pages";
 					messages = [
 						...messages,
 						{ role: "user", content: UNREAD_FINISH_MESSAGE, timestamp: Date.now() },
@@ -272,6 +277,7 @@ export async function runPdfReaderAgent(
 						opts.onActivity?.("pdf_info: triaging");
 						const r = await pdfInfoText(pdfPath);
 						toolResults.push(toolText(call.id, call.name, String(r)));
+						nextModelPhase = "selecting pages from triage";
 					} else if (call.name === "pdf_extract") {
 						const spec = String(args.pages ?? "all");
 						opts.onActivity?.(`pdf_extract: ${spec}`);
@@ -281,6 +287,7 @@ export async function runPdfReaderAgent(
 							consulted.add(p);
 							read.add(p);
 						}
+						nextModelPhase = `reading extracted pages (${spec})`;
 					} else if (call.name === "pdf_search") {
 						const query = String(args.query ?? "");
 						const contextLines = numOr(args.context_lines, 3);
@@ -298,6 +305,7 @@ export async function runPdfReaderAgent(
 								: cap.map((h) => `=== Page ${h.page}, line ${h.line} ===\n${h.context}`).join("\n") +
 									(hits.length > cap.length ? `\n\n[${hits.length - cap.length} more hits — narrow the query.]` : "");
 						toolResults.push(toolText(call.id, call.name, body));
+						nextModelPhase = `reviewing ${hits.length} search hit${hits.length === 1 ? "" : "s"}`;
 					} else if (call.name === "pdf_render") {
 						const spec = String(args.pages ?? "1");
 						const dpi = numOr(args.dpi, 150);
@@ -322,6 +330,7 @@ export async function runPdfReaderAgent(
 						}
 						if (pages.length === 0) {
 							toolResults.push(toolText(call.id, call.name, "ERROR: no pages rendered (spec matched nothing?)"));
+							nextModelPhase = "adapting after empty render";
 						} else {
 							renderedImages = [...(renderedImages ?? []), ...processed];
 							toolResults.push(
@@ -331,6 +340,7 @@ export async function runPdfReaderAgent(
 									`Rendered ${pages.length} page(s) at ${dpi} DPI — processed images or explicit omission notes follow below. Read the images carefully (equations, diagrams, layout).`,
 								),
 							);
+							nextModelPhase = `inspecting rendered pages (${pages.map((p) => p.page).join(", ")})`;
 						}
 					} else {
 						toolResults.push(toolText(call.id, call.name, `ERROR: unknown tool "${call.name}"`));
@@ -439,6 +449,7 @@ async function streamOnce(
 	abortSignal?: AbortSignal,
 	onProviderStreamEvent?: ProviderEventObserver,
 	capture?: BackgroundCapture,
+	onProgress?: (status: string) => void,
 ): Promise<AssistantMessage> {
 	// 0.87.1: provider-facing contexts are TranscriptContexts — the prompt
 	// and tool declarations fold into a leading system message.
@@ -449,9 +460,26 @@ async function streamOnce(
 		signal: abortSignal,
 		onProviderStreamEvent: onProviderStreamEvent as never,
 	} as never);
+	let streamedChars = 0;
+	let lastProgressAt = 0;
+	const emitThrottled = (status: string, force = false) => {
+		if (!onProgress) return;
+		const now = Date.now();
+		if (force || now - lastProgressAt >= 900) {
+			lastProgressAt = now;
+			onProgress(status);
+		}
+	};
 	for await (const event of stream) {
-		if (event.type === "done") { capture?.reply(event.message); return event.message; }
-		if (event.type === "error") {
+		if (event.type === "thinking_start" || event.type === "thinking_delta") {
+			if (streamedChars === 0) emitThrottled("thinking");
+		} else if (event.type === "text_delta" && event.delta) {
+			streamedChars += event.delta.length;
+			emitThrottled(`writing PDF brief… (${streamedChars} chars)`);
+		} else if (event.type === "done") {
+			capture?.reply(event.message);
+			return event.message;
+		} else if (event.type === "error") {
 			capture?.reply(event.error);
 			if (event.reason === "aborted") {
 				const err = new Error("aborted");

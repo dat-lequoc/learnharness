@@ -212,14 +212,98 @@ describe("Code Lab stateful IPython kernel, Spine replay, version swap & on-poli
     assert.equal(afterCrash.replayedCells, 2);
   });
 
-  it("registers codelab-context cleanly in core message projections and widens Study Rail default for Code Lab", () => {
+  it("registers codelab-context cleanly in core message projections and widens Study Rail default for Code Lab", async () => {
+    const { CODELAB_CONTEXT_TEXT, toLlmMessages } = await import("../src/core/native-messages.ts");
     const msgs = [newCodeLabContextMessage(true), newUserMessage("Teach me Ch 2")];
     assert.equal(isCodeLabSession(msgs), true);
     assert.equal(reconstructRequestCause(msgs), "foreground");
     const toggledOff = [...msgs, newCodeLabContextMessage(false)];
     assert.equal(isCodeLabSession(toggledOff), false);
 
+    // Existing persisted sessions with an older codelab-context string dynamically project the latest CODELAB_CONTEXT_TEXT
+    const legacyMarker = { ...newCodeLabContextMessage(true), content: "[legacy codelab text]" };
+    const projected = toLlmMessages([legacyMarker, newUserMessage("Continue")]);
+    const projectedText = Array.isArray(projected[0]?.content) && projected[0]?.content[0]?.type === "text"
+      ? projected[0].content[0].text
+      : "";
+    assert.equal(projectedText, CODELAB_CONTEXT_TEXT);
+
     assert.equal(defaultStudyRailWidth(1400, false), 420);
     assert.equal(defaultStudyRailWidth(1400, true), 600);
+  });
+
+  it("mounts resizable code/console zones and toggles Fullscreen Jupyter Notebook mode with Esc exit", async () => {
+    const { parseHTML } = await import("linkedom");
+    const { mountIpythonWorkbench } = await import("../plugins/coding-questions/src/workbench.ts");
+    const dom = parseHTML("<!doctype html><html><body><div id='host'></div></body></html>");
+    const saved = new Map<string, PropertyDescriptor | undefined>();
+    const stubs: Record<string, unknown> = {
+      window: dom.window,
+      document: dom.document,
+      HTMLElement: dom.window.HTMLElement,
+      Element: dom.window.Element,
+      Node: dom.window.Node,
+      MutationObserver: dom.window.MutationObserver,
+      requestAnimationFrame: () => 0,
+      cancelAnimationFrame: () => {},
+    };
+    (dom.document as unknown as { getSelection?: () => unknown }).getSelection = () => ({
+      rangeCount: 0,
+      addRange() {},
+      removeAllRanges() {},
+      setBaseAndExtent() {},
+    });
+    (dom.document as unknown as { hasFocus?: () => boolean }).hasFocus = () => true;
+    for (const [k, v] of Object.entries(stubs)) {
+      saved.set(k, Object.getOwnPropertyDescriptor(globalThis, k));
+      Object.defineProperty(globalThis, k, { configurable: true, writable: true, value: v });
+    }
+    const ac = new AbortController();
+    try {
+      const host = dom.document.getElementById("host")!;
+      const handle = mountIpythonWorkbench(
+        host,
+        {
+          call: async () => ({ warm: true, pythonVersion: "3.12", availablePackages: ["torch"], globals: [], spineCellCount: 0 }),
+        } as never,
+        {
+          chatId: "chat_fs_test",
+          targetId: "q1",
+          payload: { language: "python", starterCode: "x = 42\n" } as never,
+          answer: { status: "empty" },
+          active: true,
+          signal: ac.signal,
+          onChange() {},
+        },
+      );
+      const wb = host.querySelector('[data-testid="ipython-workbench"]')!;
+      assert.ok(wb, "workbench mounted");
+      assert.ok(host.querySelector('[data-testid="ipython-code-resizer"]'), "code zone drag resizer rendered");
+      assert.ok(host.querySelector('[data-testid="ipython-console-resizer"]'), "console zone drag resizer rendered");
+      assert.ok(host.querySelector('[data-testid="ipython-fullscreen-split"]'), "fullscreen 2-pane split resizer rendered");
+
+      const fsBtn = host.querySelector<HTMLButtonElement>('[data-testid="ipython-fullscreen-toggle"]')!;
+      assert.ok(fsBtn, "fullscreen notebook button rendered");
+      assert.equal(wb.classList.contains("is-fullscreen"), false);
+
+      fsBtn.click();
+      assert.equal(wb.classList.contains("is-fullscreen"), true, "toggles into Fullscreen Jupyter Notebook mode");
+      assert.match(fsBtn.textContent ?? "", /Exit Notebook/);
+
+      const esc = Object.assign(
+        new dom.window.Event("keydown", { bubbles: true, cancelable: true }),
+        { key: "Escape" },
+      );
+      dom.window.dispatchEvent(esc);
+      assert.equal(wb.classList.contains("is-fullscreen"), false, "Escape exits Fullscreen Notebook cleanly");
+
+      handle.dispose();
+    } finally {
+      ac.abort();
+      for (const [k, d] of saved) {
+        if (d) Object.defineProperty(globalThis, k, d);
+        else Reflect.deleteProperty(globalThis, k);
+      }
+    }
   });
 });

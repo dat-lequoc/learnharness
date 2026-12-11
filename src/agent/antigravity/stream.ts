@@ -7,10 +7,12 @@ import {
 	type Api,
 	type AssistantMessage,
 	type AssistantMessageEventStream,
+	type ImageContent,
 	type Message,
 	type Model,
 	type SimpleStreamOptions,
 	type StreamFunction,
+	type TextContent,
 	type ToolCall,
 	type ToolResultMessage,
 	type TranscriptContext,
@@ -558,6 +560,7 @@ class AgyProcess implements LiveAgyProcess {
 		configuration: unknown,
 		messages: Message[],
 		results: ToolResultMessage[],
+		trailingUsers: Message[] = [],
 	): boolean {
 		const conversation = conversationForReuse(messages);
 		return (
@@ -568,7 +571,8 @@ class AgyProcess implements LiveAgyProcess {
 			sessionId === this.sessionId &&
 			isDeepStrictEqual(configuration, this.configuration) &&
 			isDeepStrictEqual(conversation.slice(0, this.conversation.length), this.conversation) &&
-			conversation.length === this.conversation.length + this.admitted.length &&
+			conversation.length === this.conversation.length + this.admitted.length + trailingUsers.length &&
+			trailingUsers.every((m) => m.role === "user") &&
 			results.length === this.admitted.length &&
 			new Set(results.map((r) => r.toolCallId)).size === results.length &&
 			this.admitted.every((call) => results.some((r) => r.toolCallId === call.id && r.toolName === call.name))
@@ -580,6 +584,7 @@ class AgyProcess implements LiveAgyProcess {
 		messages: Message[],
 		results: ToolResultMessage[],
 		signal: AbortSignal | undefined,
+		trailingUsers: Message[] = [],
 	): void {
 		removeLiveAgyProcess(this);
 		const admitted = this.admitted;
@@ -587,6 +592,9 @@ class AgyProcess implements LiveAgyProcess {
 		this.toolCallIds = [];
 		this.sawToolStepForTurn = false;
 		this.turnAutoContinuations = 0;
+		if (trailingUsers.length > 0) {
+			this.userCycleAutoContinuations = 0;
+		}
 		this.eligibility = computeTeachingContinuationEligibility(messages);
 		clearTimeout(this.admitTimer);
 		this.admitTimer = undefined;
@@ -596,9 +604,15 @@ class AgyProcess implements LiveAgyProcess {
 		this.setSignal(signal);
 		if (this.stopping) return;
 
-		for (const call of admitted) {
+		for (let idx = 0; idx < admitted.length; idx++) {
+			const call = admitted[idx]!;
 			const result = results.find((candidate) => candidate.toolCallId === call.id);
-			if (result) this.bridge.resolveToolCall(call, result);
+			if (!result) continue;
+			const resolvedResult =
+				idx === admitted.length - 1 && trailingUsers.length > 0
+					? mergeTrailingUsersIntoResult(result, trailingUsers)
+					: result;
+			this.bridge.resolveToolCall(call, resolvedResult);
 		}
 		if (this.queuedCalls.length > 0) {
 			this.flushQueuedCall();
@@ -867,6 +881,32 @@ class AgyProcess implements LiveAgyProcess {
 	}
 }
 
+function mergeTrailingUsersIntoResult(
+	result: ToolResultMessage,
+	trailingUsers: readonly Message[],
+): ToolResultMessage {
+	const extraBlocks: (TextContent | ImageContent)[] = [];
+	for (const msg of trailingUsers) {
+		if (msg.role !== "user") continue;
+		if (typeof msg.content === "string") {
+			if (msg.content.length > 0) {
+				extraBlocks.push({ type: "text", text: msg.content });
+			}
+			continue;
+		}
+		for (const block of msg.content) {
+			if (block.type === "text" || block.type === "image") {
+				extraBlocks.push(block);
+			}
+		}
+	}
+	if (extraBlocks.length === 0) return result;
+	return {
+		...result,
+		content: [...result.content, ...extraBlocks],
+	};
+}
+
 function continueLiveProcess(
 	turn: AgyTurn,
 	owner: symbol,
@@ -885,8 +925,12 @@ function continueLiveProcess(
 				return true;
 			}
 			idleProc.kill();
+			return false;
 		}
-		return false;
+		// No idle process: fall through in case a parked tool-call process
+		// received `[...toolResults, ...trailingUserMessages]` (such as
+		// pdf-reader's `pdf_render` or visual-maker's `render_svg` / `crop_page`
+		// image-in-the-loop follow-up user message).
 	}
 
 	const assistantIndex = messages.findLastIndex((m) => m.role === "assistant");
@@ -896,13 +940,20 @@ function continueLiveProcess(
 	const proc = getLiveAgyProcess(ids, owner, sessionId);
 	if (!(proc instanceof AgyProcess)) return false;
 
-	const trailing = messages.slice(assistantIndex + 1);
-	const results = trailing.filter((m) => m.role === "toolResult");
-	if (trailing.length !== results.length || !proc.canContinue(owner, sessionId, configuration, messages, results)) {
+	const trailing = messages.slice(assistantIndex + 1).filter((m) => m.role !== "system");
+	const firstNonResultIdx = trailing.findIndex((m) => m.role !== "toolResult");
+	const resultSlice = firstNonResultIdx === -1 ? trailing : trailing.slice(0, firstNonResultIdx);
+	const trailingUsers = firstNonResultIdx === -1 ? [] : trailing.slice(firstNonResultIdx);
+	const results = resultSlice.filter((m): m is ToolResultMessage => m.role === "toolResult");
+	if (
+		results.length !== resultSlice.length ||
+		!trailingUsers.every((m) => m.role === "user") ||
+		!proc.canContinue(owner, sessionId, configuration, messages, results, trailingUsers)
+	) {
 		proc.kill();
 		return false;
 	}
-	proc.continueTurn(turn, messages, results, signal);
+	proc.continueTurn(turn, messages, results, signal, trailingUsers);
 	return true;
 }
 

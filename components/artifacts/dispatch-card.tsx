@@ -108,11 +108,19 @@ function DispatchActivityCard({ job, label }: { job: JobRecord | null; label: st
 			<div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
 				{/* The working-state grammar (owner, streaming round 2026-10-01):
 				    the Braille spinner replaces the pulsing dot — one indicator
-				    everywhere. This is the ONLY dispatch-card change; the card's
-				    shape is untouched. */}
+				    everywhere, paired with a live "running" pill while active so
+				    long vision/PDF sub-agent calls never look frozen. */}
 				<BrailleSpinner label={`${label} running`} />
 				{label}
 				{elapsed !== null && <span className="font-normal">· {elapsed}s</span>}
+				{job?.status === "running" && (
+					<span
+						className="ml-auto rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium lowercase tracking-normal text-foreground"
+						data-testid="dispatch-running-pill"
+					>
+						running
+					</span>
+				)}
 			</div>
 			{job?.activity && (
 				<div className="mt-1 truncate text-sm text-muted-foreground" data-testid="dispatch-activity-line">

@@ -156,3 +156,26 @@ describe("read tool — image semantics (native content parts)", () => {
 		assert.equal((result.content[0] as { type: "text"; text: string }).text, "body");
 	});
 });
+
+describe("read tool — PDF semantics (outline + normalized [y=0.xx..0.yy] vertical bands)", () => {
+	const pdfFixture = path.join(import.meta.dirname, "fixtures", "sample-3page.pdf");
+
+	it("extracts PDF text with normalized [y=top..bottom] coordinates instead of binary %PDF bytes", async () => {
+		const { text } = await run({ path: pdfFixture });
+		assert.doesNotMatch(text, /^%PDF-/, "must parse PDF structure instead of dumping raw %PDF binary");
+		assert.match(text, /PDF document \(3 pages total\)\./);
+		assert.match(text, /=== PDF Page 1 ===/);
+		assert.match(text, /\[y=0\.\d{2}\.\.0\.\d{2}\]/, "each block carries normalized 0..1 vertical coordinates");
+		assert.match(text, /Showing PDF pages 1-3 of 3\./);
+	});
+
+	it("supports 1-based page offset and limit on PDFs and rejects out-of-range page offsets", async () => {
+		const slice = (await run({ path: pdfFixture, offset: 2, limit: 1 })).text;
+		assert.match(slice, /=== PDF Page 2 ===/);
+		assert.doesNotMatch(slice, /=== PDF Page 1 ===/);
+		assert.doesNotMatch(slice, /=== PDF Page 3 ===/);
+		assert.match(slice, /Showing PDF pages 2-2 of 3\. Use offset=3, limit=6 to read further pages\./);
+
+		await assert.rejects(() => run({ path: pdfFixture, offset: 10 }), /beyond end of PDF/);
+	});
+});

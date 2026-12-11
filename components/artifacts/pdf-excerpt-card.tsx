@@ -148,7 +148,11 @@ export function PdfExcerptPresentation({
 				{hasHighlights ? (
 					<SvgImage
 						svg={svgDoc}
-						className="block h-auto w-auto max-h-[60vh] max-w-full"
+						className={
+							details.crop
+								? "block h-auto w-auto max-h-[65vh] max-w-full"
+								: "block h-auto w-auto max-h-[84vh] max-w-full"
+						}
 					/>
 				) : (
 					/* eslint-disable-next-line @next/next/no-img-element */
@@ -157,7 +161,11 @@ export function PdfExcerptPresentation({
 						alt={details.caption ?? citation}
 						width={image.width}
 						height={image.height}
-						className="block h-auto w-auto max-h-[60vh] max-w-full"
+						className={
+							details.crop
+								? "block h-auto w-auto max-h-[65vh] max-w-full"
+								: "block h-auto w-auto max-h-[84vh] max-w-full"
+						}
 						draggable={false}
 					/>
 				)}

@@ -95,7 +95,7 @@ export function createShowPdfTool(ctx: {
 			"Show one page (or a cropped region) of a learner's PDF inline in the lesson immediately, with a page citation and optional caption or highlight boxes. " +
 			"Instant and synchronous — appears right in the current turn (even alongside an explanation or right before a quiz/probe). " +
 			"Use `crop` (normalized 0..1 x/y/width/height) to zoom into a clear band such as the top, middle, or bottom of a page, and optional `highlights` to frame the exact part you are referencing. " +
-			"The result only confirms what was shown — the image is not sent back to you; use the `pdf` tool to read/search PDFs first so your page citations are grounded. " +
+			"The result only confirms what was shown — the image is not sent back to you; use `read({ path, offset, limit })` (or the `pdf` vision tool for scanned/diagram-dense pages) first so your page numbers and normalized `[y=top..bottom]` crop coordinates are grounded. " +
 			"When a page is crowded and needs pixel-exact figure cropping plus precision arrows/labels, use `visual` with `pdf: { path, page }` instead (in teaching mode). " +
 			"Local PDF paths follow File access settings; use `ls` to discover allowed folders.",
 		parameters: showPdfInput,
