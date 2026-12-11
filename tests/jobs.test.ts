@@ -1542,29 +1542,18 @@ describe("prompt composition", () => {
 		assert.ok(!prober.includes("predict → teach → check"), "the teaching cycle stays out of the prober");
 	});
 
-	it("Socratic rigor & retention doctrine composes into teacher only; strict free-recall grading composes into both", () => {
+	it("quiet source-context & domain-authentic check guardrails compose into teacher only", () => {
 		const teacher = composeInstructions("teacher");
 		const prober = composeInstructions("prober");
 		for (const pin of [
-			"Narrow before re-lecturing on a miss",
-			"Devil's advocate on right answers",
-			"Unannounced spaced checks",
-			"Higher bar for load-bearing nodes and the session goal",
-			"Honor explicit pacing cues",
-			'include "find the flaw" and edge cases',
+			"treat its filename, title, and chapter-wide page span as shared context",
+			"Honor explicit pacing cues immediately",
+			"faithful to the domain's real semantics",
 		]) {
-			assert.ok(teacher.includes(pin), `teacher prompt missing rigor rule: ${pin}`);
+			assert.ok(teacher.includes(pin), `teacher prompt missing rule: ${pin}`);
 			assert.ok(!prober.includes(pin), `prober prompt should not include teach-only rule: ${pin}`);
 		}
-		for (const [name, prompt] of [
-			["teacher", teacher],
-			["prober", prober],
-		] as const) {
-			assert.ok(
-				prompt.includes("never attribute insight he didn't actually express"),
-				`${name} carries strict free-recall grading`,
-			);
-		}
+		assert.ok(!teacher.includes("Devil's advocate on right answers"), "removed Socratic over-engineering bloat");
 	});
 
 	it("skip-probe autonomy, guided walkthroughs, and [!SOURCE] formatting compose into their target phases", () => {

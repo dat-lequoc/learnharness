@@ -37,6 +37,7 @@ import {
 } from "streamdown";
 import { mdComponents } from "@/components/md-blocks";
 import { repairMathForDisplay, transformMathDelimiters } from "@/src/core";
+import type { Element, Root } from "hast";
 import { rehypeGluePunctuation } from "@/components/md-nobreak";
 import { gapBlanksHandlers } from "@/components/md-gap-blanks";
 
@@ -393,12 +394,42 @@ export const streamdownLinkSafety = { enabled: false };
 // Punctuation glue (components/md-nobreak.ts) runs last in this list:
 // after sanitize/harden (its class survives) and before rehype-katex, which
 // Streamdown appends after the list.
+/** Unwrap CLI-emitted `[label](file:///path)` anchors into clean inline `<code>`
+ *  (or `<span>` when already wrapping `<code>`) before `rehype-harden` turns
+ *  `file:` links into `"label [blocked]"` badges. Other blocked schemes
+ *  (`javascript:`, `vbscript:`, `data:`) still reach `rehype-harden` untouched. */
+function rehypeUnwrapFileLinks() {
+  function visitNode(parent: Root | Element) {
+    for (let i = 0; i < parent.children.length; i++) {
+      const child = parent.children[i]!;
+      if (child.type !== "element") continue;
+      if (child.tagName === "a") {
+        const href = typeof child.properties?.href === "string" ? child.properties.href.trim() : "";
+        if (/^file:/i.test(href)) {
+          const hasCodeChild = child.children.some((c) => c.type === "element" && c.tagName === "code");
+          parent.children[i] = {
+            type: "element",
+            tagName: hasCodeChild ? "span" : "code",
+            properties: {},
+            children: child.children,
+          };
+          continue;
+        }
+      }
+      visitNode(child);
+    }
+  }
+  return (tree: Root) => {
+    visitNode(tree);
+  };
+}
+
 const [hardenPlugin, hardenOptions] = defaultRehypePlugins.harden as [unknown, Record<string, unknown>];
 export const streamdownRehypePlugins = [
-  ...Object.values({
-    ...defaultRehypePlugins,
-    harden: [hardenPlugin, { ...hardenOptions, allowedImagePrefixes: [] }],
-  }),
+  defaultRehypePlugins.raw,
+  rehypeUnwrapFileLinks,
+  defaultRehypePlugins.sanitize,
+  [hardenPlugin, { ...hardenOptions, allowedImagePrefixes: [] }],
   rehypeGluePunctuation,
 ] as NonNullable<StreamdownProps["rehypePlugins"]>;
 

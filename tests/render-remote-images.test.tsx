@@ -55,8 +55,18 @@ for (const [name, render] of Object.entries(renderers)) {
 
 		it("links render as native target=_blank anchors so click / Cmd+click / right-click open in a new tab", () => {
 			const html = render("[the paper](https://example.com/paper)");
-			assert.match(html, /<a[^>]+href="https:\/\/example.com\/paper"[^>]*target="_blank"[^>]*>the paper<\/a>/);
+			assert.match(html, /<a[^>]+href="https:\/\/example\.com\/paper"[^>]*target="_blank"[^>]*>the paper<\/a>/);
 			assert.doesNotMatch(html, /<button[^>]+data-streamdown="link"/);
+		});
+
+		it("unwraps CLI-emitted file:// links into clean inline pills without [blocked], while keeping javascript: links blocked", () => {
+			const fileHtml = render("Chapter 2 of [Build-a-Large-Language-Model-From-Scratch-Raschka.pdf](file:///home/user/Build-a-Large-Language-Model-From-Scratch-Raschka.pdf)");
+			assert.doesNotMatch(fileHtml, /\[blocked\]/);
+			assert.doesNotMatch(fileHtml, /href="file:/);
+			assert.match(fileHtml, /Build-a-Large-Language-Model-From-Scratch-Raschka\.pdf/);
+
+			const jsHtml = render("[evil](javascript:alert(1))");
+			assert.doesNotMatch(jsHtml, /href="javascript:/);
 		});
 	});
 }
