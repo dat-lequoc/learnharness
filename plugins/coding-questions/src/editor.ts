@@ -19,7 +19,14 @@ function codeFromAnswer(answer: PluginQuestionAnswerState): string {
 }
 
 /** Every editor is owned by one host mount; no global editor or plugin draft store. */
-function createCodeView(container: HTMLElement, language: string, code: string, active: boolean, onChange?: (code: string) => void) {
+export function createCodeView(
+  container: HTMLElement,
+  language: string,
+  code: string,
+  active: boolean,
+  onChange?: (code: string) => void,
+  headerRightSlot?: (header: HTMLElement) => void,
+) {
   const document = container.ownerDocument;
   const frame = document.createElement("div");
   frame.className = "lh-coding-question";
@@ -30,6 +37,7 @@ function createCodeView(container: HTMLElement, language: string, code: string, 
   const status = document.createElement("span");
   status.setAttribute("role", "status");
   header.append(label, status);
+  headerRightSlot?.(header);
   frame.append(header);
   container.append(frame);
 

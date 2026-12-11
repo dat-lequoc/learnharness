@@ -109,3 +109,394 @@
 @media (prefers-reduced-motion: reduce) {
   .lh-coding-disclosure > button { transition: none; }
 }
+
+/* ─── Stateful Python / IPython Code Lab Workbench ─── */
+.lh-ipy-workbench {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.lh-ipy-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 11px;
+  color: var(--muted-foreground, #8d8d8d);
+}
+.lh-ipy-kernel-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--border, #434343);
+  background: var(--card, var(--background, #181818));
+  color: var(--foreground, #e6e6e6);
+  font-family: var(--font-mono, var(--font-ui, monospace));
+  font-size: 11px;
+}
+.lh-ipy-topbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.lh-ipy-ghost-btn {
+  padding: 0.2rem 0.45rem;
+  border-radius: 0.375rem;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-foreground, #8d8d8d);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 120ms, color 120ms;
+}
+.lh-ipy-ghost-btn:hover {
+  background: var(--accent, #262626);
+  color: var(--foreground, #e6e6e6);
+}
+.lh-ipy-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.lh-ipy-actions__right {
+  margin-left: auto;
+}
+.lh-ipy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2rem;
+  padding: 0.25rem 0.7rem;
+  border-radius: 0.4rem;
+  border: 1px solid var(--border, #434343);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: opacity 120ms, background 120ms;
+}
+.lh-ipy-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.lh-ipy-btn--run {
+  background: var(--primary, #e6e6e6);
+  color: var(--primary-foreground, #141414);
+  border-color: transparent;
+}
+.lh-ipy-btn--run.is-running {
+  background: var(--destructive, #dc2626);
+  color: #ffffff;
+}
+.lh-ipy-btn--secondary {
+  background: var(--card, #1d1e20);
+  color: var(--foreground, #e6e6e6);
+}
+.lh-ipy-btn--secondary:hover:not(:disabled) {
+  background: var(--accent, #2a2b2e);
+}
+.lh-ipy-keybar {
+  display: none;
+  overflow-x: auto;
+  gap: 0.25rem;
+  padding-bottom: 0.15rem;
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .lh-ipy-keybar {
+    display: flex;
+  }
+}
+.lh-ipy-keybar__btn {
+  flex: 0 0 auto;
+  min-height: 1.9rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 0.35rem;
+  border: 1px solid var(--border, #434343);
+  background: var(--card, #1d1e20);
+  color: var(--foreground, #e6e6e6);
+  font-family: var(--font-mono, monospace);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.lh-ipy-hints {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.45rem;
+  border: 1px solid var(--border, #434343);
+  background: color-mix(in srgb, var(--accent, #262626) 55%, transparent);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.lh-ipy-console {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border, #434343);
+  border-radius: 0.5rem;
+  background: var(--background, #141414);
+  overflow: hidden;
+}
+.lh-ipy-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.3rem 0.5rem;
+  border-bottom: 1px solid var(--border, #434343);
+  background: color-mix(in srgb, var(--muted, #222) 55%, transparent);
+}
+.lh-ipy-tab {
+  padding: 0.15rem 0.55rem;
+  border-radius: 0.3rem;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground, #8d8d8d);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.lh-ipy-tab.is-active {
+  background: var(--accent, #2c2d30);
+  color: var(--foreground, #e6e6e6);
+}
+.lh-ipy-feed,
+.lh-ipy-vars {
+  max-height: 15rem;
+  min-height: 3.25rem;
+  overflow: auto;
+  padding: 0.5rem 0.65rem;
+  font-family: var(--font-mono, var(--font-ui, monospace));
+  font-size: 12px;
+  line-height: 1.5;
+}
+.lh-ipy-empty {
+  color: var(--muted-foreground, #8d8d8d);
+  font-size: 11.5px;
+}
+.lh-ipy-notice {
+  margin-bottom: 0.35rem;
+  color: var(--muted-foreground, #8d8d8d);
+  font-size: 11px;
+}
+.lh-ipy-entry {
+  padding: 0.35rem 0;
+  border-bottom: 1px dashed color-mix(in srgb, var(--border, #434343) 65%, transparent);
+}
+.lh-ipy-entry:last-child {
+  border-bottom: 0;
+}
+.lh-ipy-entry__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.2rem;
+  font-size: 11px;
+  color: var(--muted-foreground, #8d8d8d);
+}
+.lh-ipy-jump-btn {
+  padding: 0.1rem 0.4rem;
+  border-radius: 0.25rem;
+  border: 1px solid var(--border, #434343);
+  background: var(--card, #1d1e20);
+  color: var(--foreground, #e6e6e6);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.lh-ipy-pre {
+  margin: 0.15rem 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  color: var(--foreground, #e6e6e6);
+}
+.lh-ipy-pre--error,
+.lh-ipy-pre--stderr {
+  color: var(--destructive, #ef4444);
+}
+.lh-ipy-out-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  margin-top: 0.2rem;
+}
+.lh-ipy-out-tag {
+  flex: 0 0 auto;
+  color: var(--primary, #93c5fd);
+  font-weight: 600;
+  font-size: 11px;
+  padding-top: 0.1rem;
+}
+.lh-ipy-tensor-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 0.2rem;
+  padding: 0.12rem 0.5rem;
+  border-radius: 0.3rem;
+  border: 1px solid var(--border, #434343);
+  background: color-mix(in srgb, var(--accent, #262626) 70%, transparent);
+  font-size: 11px;
+  color: var(--foreground, #e6e6e6);
+}
+.lh-ipy-ok-quiet {
+  color: var(--muted-foreground, #8d8d8d);
+  font-size: 11px;
+}
+.lh-ipy-figure {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-top: 0.35rem;
+  border-radius: 0.375rem;
+  border: 1px solid var(--border, #434343);
+}
+.lh-ipy-checks {
+  margin: 0.35rem 0;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.4rem;
+  border: 1px solid var(--border, #434343);
+  background: color-mix(in srgb, var(--card, #1d1e20) 80%, transparent);
+}
+.lh-ipy-checks__head {
+  font-weight: 600;
+  font-size: 11.5px;
+  margin-bottom: 0.25rem;
+}
+.lh-ipy-check-item {
+  font-size: 11.5px;
+  padding: 0.1rem 0;
+}
+.lh-ipy-check-item.is-pass {
+  color: var(--success, #22c55e);
+}
+.lh-ipy-check-item.is-fail {
+  color: var(--destructive, #ef4444);
+}
+.lh-ipy-vars-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+.lh-ipy-vars-table th,
+.lh-ipy-vars-table td {
+  text-align: left;
+  padding: 0.2rem 0.35rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--border, #434343) 55%, transparent);
+  vertical-align: top;
+}
+.lh-ipy-var-name {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.lh-ipy-var-type {
+  color: var(--muted-foreground, #8d8d8d);
+  white-space: nowrap;
+}
+.lh-ipy-var-val {
+  overflow-wrap: anywhere;
+}
+.lh-ipy-scratch {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.55rem;
+  border-top: 1px solid var(--border, #434343);
+  background: color-mix(in srgb, var(--card, #1a1a1a) 75%, transparent);
+}
+.lh-ipy-scratch__prompt {
+  flex: 0 0 auto;
+  font-family: var(--font-mono, monospace);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted-foreground, #8d8d8d);
+}
+.lh-ipy-scratch__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--foreground, #e6e6e6);
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  outline: none;
+}
+.lh-ipy-scratch__btn {
+  flex: 0 0 auto;
+  padding: 0.15rem 0.45rem;
+  border-radius: 0.3rem;
+  border: 1px solid var(--border, #434343);
+  background: var(--card, #222);
+  color: var(--foreground, #e6e6e6);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+/* ─── Post-Submit Best-Practice Comparison & Kernel Version Selector ─── */
+.lh-ipy-answered {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.lh-ipy-best-practice-tip {
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.45rem;
+  border: 1px solid var(--border, #434343);
+  background: color-mix(in srgb, var(--accent, #262626) 55%, transparent);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.lh-ipy-compare-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.lh-ipy-compare-tabs,
+.lh-ipy-version-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+.lh-ipy-compare-tab,
+.lh-ipy-version-btn {
+  padding: 0.2rem 0.55rem;
+  border-radius: 0.35rem;
+  border: 1px solid var(--border, #434343);
+  background: transparent;
+  color: var(--muted-foreground, #8d8d8d);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.lh-ipy-compare-tab.is-active,
+.lh-ipy-version-btn.is-selected {
+  background: var(--accent, #2c2d30);
+  color: var(--foreground, #e6e6e6);
+  border-color: var(--muted-foreground, #8d8d8d);
+}
+.lh-ipy-version-picker__label,
+.lh-ipy-version-status {
+  font-size: 11px;
+  color: var(--muted-foreground, #8d8d8d);
+}
+.lh-ipy-compare-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+@media (min-width: 880px) {
+  .lh-ipy-compare-grid.is-side-by-side {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

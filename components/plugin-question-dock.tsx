@@ -23,6 +23,9 @@ const keyOf = (snapshot: PluginQuestionSnapshot) => pluginQuestionOccurrenceKey(
 interface PluginQuestionDockProps {
 	viewReader?: import("./session-view-readers").ViewReaderRef<{ available: boolean }>;
 	snapshot: PluginQuestionSnapshot; chatId: string; draft: PluginQuestionDraft; expanded: boolean; reveal: boolean; onExpand(): void;
+	onCollapse?: () => void;
+	onSteer?: (note: string) => void;
+	steerDisabled?: boolean;
 	prepareSubmission?: PreparePluginQuestionSubmission;
 	ready: boolean; reconciliation: "ready" | "syncing" | "failed"; available: boolean; readingRef: RefObject<HTMLDivElement | null>;
 	onMicAvailable(available: boolean): void; send(input: ChatInput): Promise<boolean>; dismiss(): Promise<void>;
@@ -34,7 +37,7 @@ export function PluginQuestionDock(props: PluginQuestionDockProps) {
 }
 
 /** Host-only component seam for deterministic DOM/capture fixtures, not SDK. */
-export function PluginQuestionDockContent({ viewReader, snapshot, chatId, draft, expanded, reveal, onExpand, ready, reconciliation, available, readingRef, onMicAvailable, send, dismiss, registration, prepareSubmission }: PluginQuestionDockProps & { registration?: QuestionRendererRegistration }) {
+export function PluginQuestionDockContent({ viewReader, snapshot, chatId, draft, expanded, reveal, onExpand, onCollapse, onSteer, steerDisabled = false, ready, reconciliation, available, readingRef, onMicAvailable, send, dismiss, registration, prepareSubmission }: PluginQuestionDockProps & { registration?: QuestionRendererRegistration }) {
 	const controller = useOptionalInteractionLayers();
 	const root = useRef<HTMLDivElement>(null);
 	const editor = useRef<HTMLDivElement>(null);
@@ -144,11 +147,26 @@ export function PluginQuestionDockContent({ viewReader, snapshot, chatId, draft,
 	useEffect(() => { onMicAvailable(micAvailable); return () => onMicAvailable(false); }, [micAvailable, onMicAvailable]);
 	const unavailable = canonicalReady && (!available || !registration || failed);
 	const canSubmit = canonicalReady && ready && available && !!registration && leaseRegistration.current === registration && leaseKey.current === key && !failed && !!lease.current?.ready && draft.answer.status === "ready" && !submitting;
+	const hasSteerNote = draft.thinking.trim().length > 0;
+	const canSteer = Boolean(onSteer) && hasSteerNote && !steerDisabled && !submitting;
+	const isCodingPlugin = snapshot.pluginId === "coding-questions";
 	return <div ref={root} data-testid="plugin-question-dock">
 		{!expanded && <QuestionDockBar toolName="explain" question={snapshot.input.question} toolLabel={snapshot.label} variant={reveal ? "reveal" : "collapsed"} onExpand={() => { void finishDictation().then(onExpand, () => {}); }} />}
 		<div className={expanded ? "dock-variant" : "invisible h-0 overflow-hidden"}>
-			<div className="space-y-3 px-4 py-3">
-				<div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{snapshot.input.type === "predict" ? "Prediction" : snapshot.label}</div>
+			<div className={onCollapse ? "max-h-[56dvh] space-y-3 overflow-y-auto overscroll-y-contain px-4 py-3" : "space-y-3 px-4 py-3"}>
+				<div className="flex items-center justify-between gap-2">
+					<div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{snapshot.input.type === "predict" ? "Prediction" : snapshot.label}</div>
+					{onCollapse && (
+						<button
+							type="button"
+							data-testid="plugin-question-collapse"
+							onClick={onCollapse}
+							className="rounded px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+						>
+							Hide
+						</button>
+					)}
+				</div>
 				<PluginQuestionPresentation snapshot={snapshot} chatId={chatId} registration={mountRegistration} failed={() => { setFailed(true); lease.current?.dispose(); }} />
 				{reconciliation === "syncing" && <p role="status" className="text-sm text-muted-foreground">Preparing question…</p>}
 				{unavailable && <p role="status" className="text-sm text-muted-foreground">Question unavailable</p>}
@@ -164,12 +182,30 @@ export function PluginQuestionDockContent({ viewReader, snapshot, chatId, draft,
 							if (composingQuestionKey(event) || pluginQuestionKeySuppressed(event)) return;
 							if (!isInteractionScopeEligible(event.currentTarget, controller)) return;
 							if (event.key === "Enter" && !event.altKey && (!event.shiftKey || event.metaKey || event.ctrlKey)) { event.preventDefault(); void submit(); }
-						}} className="field-sizing-content lh-input max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground/70" placeholder="Your thinking" />
+						}} className="field-sizing-content lh-input max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground/70" placeholder={isCodingPlugin ? "Notes, questions, or steer the tutor…" : "Your thinking"} />
 					</>}
-					<div className="flex items-center justify-between gap-2 p-1">
-						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">↵ submits · ⇧↵ newline</span>
-						{unavailable && <Button type="button" variant="ghost" disabled={!ready || submitting} onClick={() => { if (latch.current) return; latch.current = true; void finishDictation().then(dismiss).catch(() => {}).finally(() => { latch.current = false; }); }}>Dismiss question</Button>}
-						<Button type="submit" disabled={!canSubmit} className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium">Submit answer</Button>
+					<div className="flex flex-wrap items-center justify-between gap-2 p-1">
+						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">{isCodingPlugin ? "⌘/Ctrl+↵ submits · ⇧↵ runs cell" : "↵ submits · ⇧↵ newline"}</span>
+						<div className="ml-auto flex items-center gap-1.5">
+							{onSteer && hasSteerNote && (
+								<Button
+									type="button"
+									variant="ghost"
+									data-testid="plugin-question-steer"
+									disabled={!canSteer}
+									onClick={() => {
+										const note = draft.thinking.trim();
+										if (!note || !onSteer) return;
+										void finishDictation().then(() => onSteer(note), () => {});
+									}}
+									className="h-9 rounded-[6px] px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+								>
+									Skip &amp; send
+								</Button>
+							)}
+							{unavailable && <Button type="button" variant="ghost" disabled={!ready || submitting} onClick={() => { if (latch.current) return; latch.current = true; void finishDictation().then(dismiss).catch(() => {}).finally(() => { latch.current = false; }); }}>Dismiss question</Button>}
+							<Button type="submit" disabled={!canSubmit} className="h-9 rounded-[6px] px-3.5 text-sm font-medium">Submit answer</Button>
+						</div>
 					</div>
 				</div>
 			</form>

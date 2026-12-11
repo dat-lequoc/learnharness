@@ -1,6 +1,5 @@
-import { chainsForSelection, formatChainLine } from "@/src/core";
-import { newGraphContextMessage, type GraphContextPick } from "@/src/core";
-import { compactionInFlight, createChat, isTurnRunning, listChats, readSettingsRecord, stores, titleFromPrompt } from "@/src/server";
+import { chainsForSelection, formatChainLine, newCodeLabContextMessage, newGraphContextMessage, type GraphContextPick, type LhMessage } from "@/src/core";
+import { compactionInFlight, createChat, getPluginHost, isTurnRunning, listChats, readSettingsRecord, stores, titleFromPrompt } from "@/src/server";
 import type { ChatListItem } from "@/src/core";
 
 /** The session picker's list: record-derived summaries (phase, pending
@@ -20,12 +19,21 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-	const body = (await req.json().catch(() => ({}))) as { title?: unknown; kind?: unknown; graphContext?: unknown } | null;
+	const body = (await req.json().catch(() => ({}))) as { title?: unknown; kind?: unknown; preset?: unknown; graphContext?: unknown } | null;
 	if (body === null) return Response.json({ error: "Invalid JSON body" }, { status: 400 });
 	const title = typeof body.title === "string" ? body.title : "";
 	// Practice sessions (owner, 2026-10-04): kind "practice" marks the
 	// record — the practice agent + its tools from turn 1, no extraction.
 	const kind = body.kind === "practice" ? ("practice" as const) : undefined;
+	const isCodeLab = body.preset === "codelab" && kind !== "practice";
+	if (isCodeLab) {
+		try {
+			const host = await getPluginHost();
+			await host.setEnabled("coding-questions", true);
+		} catch {
+			// Best-effort auto-activation of core coding-questions plugin.
+		}
+	}
 	const chat = createChat(titleFromPrompt(title || "Untitled session"), kind);
 	// PER-SESSION MODELS (owner, 2026-09-28): a session owns its model +
 	// thinking level from birth — stamped verbatim from the STRONG slot,
@@ -60,13 +68,20 @@ export async function POST(req: Request) {
 					)
 					.slice(0, 64)
 			: [];
+	const initialMessages: LhMessage[] = [];
+	if (isCodeLab) {
+		initialMessages.push(newCodeLabContextMessage(true));
+	}
 	if (picks.length > 0) {
 		const byId = new Map(stores.graphStore.readNodes().map((n) => [n.id, n]));
 		const pickedNodes = picks.map((p) => byId.get(p.id)).filter((n) => n !== undefined);
 		const chainLines = chainsForSelection(pickedNodes, stores.graphStore.readChains()).map((c) =>
 			formatChainLine(c, Object.fromEntries(byId)),
 		);
-		stores.chatStore.saveMessages(chat.id, [newGraphContextMessage(picks, chainLines)]);
+		initialMessages.push(newGraphContextMessage(picks, chainLines));
+	}
+	if (initialMessages.length > 0) {
+		stores.chatStore.saveMessages(chat.id, initialMessages);
 	}
 	return Response.json({ id: chat.id, title: chat.title });
 }

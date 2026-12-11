@@ -75,6 +75,7 @@ export interface LhMarkerMessage {
 	role: "custom";
 	customType:
 		| "graph-context"
+		| "codelab-context"
 		| "probe-handoff"
 		| "subagent-steer"
 		| "subagent-abort"
@@ -349,6 +350,43 @@ export function newGraphContextMessage(picks: readonly GraphContextPick[], chain
 		details: { propositions: picks, chains },
 		timestamp: Date.now(),
 	};
+}
+
+export const CODELAB_CONTEXT_TEXT = [
+	"[Session mode: Code Lab — Interactive Coding Puzzles + Stateful IPython + Cropped Visual Specs]",
+	"The learner selected Code Lab mode to actively build and learn through hands-on Python/IPython puzzles rather than passively reading line-by-line code dumps.",
+	"Follow these Code Lab rules strictly:",
+	"1. Fast-start on book/chapter requests: Do NOT force cold diagnostic quizzes on unread chapters; inspect structure privately and call `probe_done` immediately so the lab starts right away.",
+	"2. Self-prep the environment with `python_kernel`: Before or alongside your first puzzle (`plan_init`), call `python_kernel({ action: \"prep\", packages: [...] })` (e.g. `[\"torch\", \"tiktoken\", \"numpy\"]`) and optional `action: \"exec\"` to pre-load chapter datasets/files so uv handles packages automatically and the learner focuses 100% on code.",
+	"3. Anti-spoiler `show_pdf` cropping & `[!SOURCE]` redaction: Inspect textbook PDFs privately (`pdf`/`read`). When citing a PDF page that also contains a verbatim solution `Listing` or printed code output, ALWAYS pass an explicit normalized `crop: { x, y, width, height }` to `show_pdf` isolating ONLY the conceptual diagram, figure, table, or exercise prompt (never leak the book's verbatim code listing before the learner solves the puzzle, and never paste solution code inside `> [!SOURCE]` blocks).",
+	"4. Progressive stateful IPython puzzles (`coding_question`): Turn each code section into an interactive `coding_question` (`language: \"python\"`, `tests: { program: \"ipython\", args: [\"-\"], code: \"assert ...\" }`, concise `starterCode` boilerplate preserving the book's canonical variable/class names so Puzzle N+1 builds directly on live objects created in Puzzle N, plus optional `hints` and `bestPracticeNotes`). Always include a clean, idiomatic Pythonic / PyTorch best-practice ```` ```python ```` implementation in `modelSolution` so the learner can compare side-by-side after submitting and choose whether to continue the chapter with their own code or the idiomatic reference version.",
+	"5. On-policy feedback & adaptation: On every submission, inspect `grading.result.ipython` (`trajectory.runCount`, `errorTimeline` of self-repaired vs unresolved errors, `inspectedExpressions`, `priorVersionChoices`). If solved cleanly in 1–2 runs, compress boilerplate on the next puzzle and test a sharp boundary/shape edge case; if solved after multi-run self-repair, explicitly name the invariant they discovered and highlight Pythonic/PyTorch idioms; if stuck or failing checks, diagnose the exact line/mechanism Socratically without dumping the answer.",
+].join("\n");
+
+export const CODELAB_DISABLED_TEXT =
+	"[Session mode update] — Code Lab mode was turned off; return to standard Teach guidance (using coding_question only when code writing genuinely fits the step).";
+
+export function newCodeLabContextMessage(enabled = true): LhMarkerMessage {
+	return {
+		id: newMessageId(),
+		role: "custom",
+		customType: "codelab-context",
+		content: enabled ? CODELAB_CONTEXT_TEXT : CODELAB_DISABLED_TEXT,
+		display: false,
+		details: { enabled },
+		timestamp: Date.now(),
+	};
+}
+
+export function isCodeLabSession(messages: readonly LhMessage[]): boolean {
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const m = messages[i];
+		if (m && m.role === "custom" && m.customType === "codelab-context") {
+			const details = m.details as { enabled?: unknown } | null | undefined;
+			return details?.enabled !== false;
+		}
+	}
+	return false;
 }
 
 /** The learner's thinking submission (ONE send lane, owner round
@@ -989,7 +1027,7 @@ export function nativeInputCause(message: AgentMessage, history: readonly AgentM
 	if (message.role === "custom") {
 		if (["probe-handoff", "subagent-steer", "subagent-abort"].includes(message.customType)) return "automatic";
 		if (["practice-thinking", "plugin-problem-submission", "practice-next"].includes(message.customType)) return "learner";
-		return ["graph-context", "plan-block", "problem-dismissed", "compaction", "side-question", "side-question-told"].includes(message.customType) ? "neutral" : "unrecognizable";
+		return ["graph-context", "codelab-context", "plan-block", "problem-dismissed", "compaction", "side-question", "side-question-told"].includes(message.customType) ? "neutral" : "unrecognizable";
 	}
 	if (message.role === "toolResult") {
 		const pluginAnswer = readPluginQuestionAnswer(message.details);

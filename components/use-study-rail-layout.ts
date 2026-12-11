@@ -45,9 +45,11 @@ export function clampStudyRailWidth(requestedWidth: number, containerWidth: numb
 	return Math.round(Math.min(max, Math.max(min, requestedWidth)));
 }
 
-export function defaultStudyRailWidth(containerWidth: number): number {
-	if (containerWidth <= 0) return 380;
-	const ideal = Math.min(420, Math.max(336, Math.round(containerWidth * 0.33)));
+export function defaultStudyRailWidth(containerWidth: number, preferWide = false): number {
+	if (containerWidth <= 0) return preferWide ? 500 : 380;
+	const ideal = preferWide
+		? Math.min(600, Math.max(450, Math.round(containerWidth * 0.45)))
+		: Math.min(420, Math.max(336, Math.round(containerWidth * 0.33)));
 	return clampStudyRailWidth(ideal, containerWidth);
 }
 
@@ -66,7 +68,11 @@ export interface StudyRailLayoutState {
 	resetRailWidth: () => void;
 }
 
-export function useStudyRailLayout(containerRef: RefObject<HTMLElement | null>): StudyRailLayoutState {
+export function useStudyRailLayout(
+	containerRef: RefObject<HTMLElement | null>,
+	options?: { preferWide?: boolean },
+): StudyRailLayoutState {
+	const preferWide = options?.preferWide ?? false;
 	const [containerWidth, setContainerWidth] = useState(0);
 	const [canUseRail, setCanUseRail] = useState(false);
 	const [railPref, setRailPrefState] = useState<StudyRailPreference>("auto");
@@ -161,8 +167,8 @@ export function useStudyRailLayout(containerRef: RefObject<HTMLElement | null>):
 		() =>
 			customRailWidth !== null
 				? clampStudyRailWidth(customRailWidth, containerWidth)
-				: defaultStudyRailWidth(containerWidth),
-		[customRailWidth, containerWidth],
+				: defaultStudyRailWidth(containerWidth, preferWide),
+		[customRailWidth, containerWidth, preferWide],
 	);
 
 	const dockLayout: StudyDockLayout = canUseRail && railPref === "auto" && !railCollapsed ? "rail" : "bottom";

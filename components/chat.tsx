@@ -54,6 +54,7 @@ import { JobsContext } from "@/components/jobs-context";
 import { StatsBar } from "@/components/stats-bar";
 import { useServerEvent, useServerResync } from "@/components/server-events";
 import {
+	isCodeLabSession,
 	isProviderKeyRefusal,
 	firstSourceTextParts,
 	cliContextWindowOf,
@@ -73,7 +74,7 @@ import { PlanBlock, PlanPopup, latestTree } from "@/components/plan-block";
 import { PlanMarginalia, planExists } from "@/components/plan-window";
 import { MermaidOverlay, SessionMermaidContext, type SessionImage } from "@/components/session-overlay";
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
-import { ArrowRightIcon, DumbbellIcon, MessageCircleQuestionIcon, PanelBottomIcon, PanelRightCloseIcon, PanelRightIcon, PanelRightOpenIcon, WaypointsIcon } from "lucide-react";
+import { ArrowRightIcon, Code2Icon, DumbbellIcon, MessageCircleQuestionIcon, PanelBottomIcon, PanelRightCloseIcon, PanelRightIcon, PanelRightOpenIcon, WaypointsIcon } from "lucide-react";
 import { formatDisplayTitle } from "@/components/format-display-title";
 import { useStudyRailLayout, type StudyDockLayout } from "@/components/use-study-rail-layout";
 import type { PlanBlockData } from "@/src/core";
@@ -1672,7 +1673,40 @@ export function Chat({
 	};
 
 	usePluginShortcutPage(`/chat/${encodeURIComponent(chatId)}`, captureActionContext);
-	const studyRail = useStudyRailLayout(sessionFindScopeRef);
+	const codeLabDerived = useMemo(() => isCodeLabSession(nativeMessages), [nativeMessages]);
+	const [codeLabOverride, setCodeLabOverride] = useState<boolean | null>(null);
+	useEffect(() => { setCodeLabOverride(null); }, [codeLabDerived, chatId]);
+	const isCodeLab = codeLabOverride ?? codeLabDerived;
+	const [togglingCodeLab, setTogglingCodeLab] = useState(false);
+	const toggleCodeLabMode = useCallback(async () => {
+		if (togglingCodeLab || busy || kind === "practice") return;
+		const targetNext = !isCodeLab;
+		setTogglingCodeLab(true);
+		setCodeLabOverride(targetNext);
+		try {
+			const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}/codelab`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ enabled: targetNext }),
+			});
+			if (res.ok) {
+				await syncFromServer();
+			} else {
+				setCodeLabOverride(null);
+			}
+		} catch {
+			setCodeLabOverride(null);
+		} finally {
+			setTogglingCodeLab(false);
+		}
+	}, [togglingCodeLab, busy, kind, isCodeLab, chatId, syncFromServer]);
+
+	const preferWideStudyRail = Boolean(
+		isCodeLab ||
+		(pendingPlugin && pendingPlugin.pluginId === "coding-questions") ||
+		(activeProblem?.pluginProblem && activeProblem.pluginProblem.pluginId === "coding-questions"),
+	);
+	const studyRail = useStudyRailLayout(sessionFindScopeRef, { preferWide: preferWideStudyRail });
 	const isRailMode = studyRail.dockLayout === "rail";
 	const formattedTitle = useMemo(() => formatDisplayTitle(titleText), [titleText]);
 	const sideThreadInPanel = sideThread.state?.mode === "panel" ? (
@@ -1853,7 +1887,37 @@ export function Chat({
 							Practice
 						</span>
 					) : (
-						<PhaseChip phase={phases.at(-1) ?? "probe"} />
+						<>
+							<Hint
+								label={
+									isCodeLab
+										? "Code Lab active (IPython puzzles + cropped PDF specs) — click to disable"
+										: "Enable Code Lab mode (interactive Python/IPython puzzles)"
+								}
+								side="bottom"
+							>
+								<button
+									type="button"
+									data-testid="topbar-codelab-toggle"
+									aria-pressed={isCodeLab}
+									disabled={busy || togglingCodeLab}
+									onClick={(e) => {
+										blurAfterPointerClick(e);
+										void toggleCodeLabMode();
+									}}
+									className={cn(
+										"lh-no-drag flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2 text-[11px] font-medium uppercase tracking-wide transition-colors disabled:cursor-default disabled:opacity-50",
+										isCodeLab
+											? "border-primary/50 bg-primary/15 text-foreground"
+											: "border-border/80 text-muted-foreground hover:border-border hover:text-foreground",
+									)}
+								>
+									<Code2Icon className={cn("size-3.5", isCodeLab ? "text-primary" : "text-muted-foreground")} aria-hidden />
+									<span className="sr-only sm:not-sr-only">Code Lab</span>
+								</button>
+							</Hint>
+							<PhaseChip phase={phases.at(-1) ?? "probe"} />
+						</>
 					)}
 					<PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />
 					<ThemeToggle />
@@ -3384,7 +3448,7 @@ export function DockOverlay({
 					    On small phones (<640px) when the check is already expanded
 					    and no reading note was typed, collapse visually so the
 					    question prompt + options keep full vertical headroom. */}
-					{(pending || pluginQuestion) && requiresReveal && (
+					{(pending || (pluginQuestion && (!isRail || revealPending))) && requiresReveal && (
 						<div className={cn(!isRail && expanded && !revealPending && !readingThinking.trim() && "max-sm:sr-only")}>
 							<ReadingThinkingField
 								inputRef={readingInputRef}
@@ -3417,7 +3481,34 @@ export function DockOverlay({
 							className={mode === initialModeRef.current ? "flow-root" : "flow-root dock-variant"}
 						>
 							{pluginQuestion && pluginDraft ? (
-								<PluginQuestionDock viewReader={customViewReader} snapshot={pluginQuestion} chatId={chatId} draft={pluginDraft} expanded={expanded} reveal={revealPending} onExpand={expandAndReveal} ready={pluginReady} available={pluginAvailable} reconciliation={reconciliation} readingRef={readingInputRef} onMicAvailable={onPluginMicAvailable} send={onPluginSend} dismiss={onPluginDismiss} prepareSubmission={onPreparePluginQuestion} />
+								<PluginQuestionDock
+									viewReader={customViewReader}
+									snapshot={pluginQuestion}
+									chatId={chatId}
+									draft={pluginDraft}
+									expanded={expanded}
+									reveal={revealPending}
+									onExpand={expandAndReveal}
+									onCollapse={
+										!isRail
+											? () => {
+													scrollCollapsedRef.current = false;
+													userCollapsedIdRef.current = activeDockItemId;
+													setExpanded(false);
+												}
+											: undefined
+									}
+									onSteer={onSteerQuestion}
+									steerDisabled={steerDisabled}
+									ready={pluginReady}
+									available={pluginAvailable}
+									reconciliation={reconciliation}
+									readingRef={readingInputRef}
+									onMicAvailable={onPluginMicAvailable}
+									send={onPluginSend}
+									dismiss={onPluginDismiss}
+									prepareSubmission={onPreparePluginQuestion}
+								/>
 							) : unreadablePlugin ? (
 								<div className="px-4 py-3">
 									{reconciliation === "syncing" && <p role="status" className="text-sm text-muted-foreground">Preparing question…</p>}
