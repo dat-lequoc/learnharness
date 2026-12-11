@@ -890,3 +890,11 @@ body {
 	outline: 1px solid var(--border);
 	border-radius: 0.25rem;
 }
+
+/* Right Study Rail: [data-dock-viewport] is already the single scrollable panel,
+   so inner question/practice scroll areas expand naturally without a nested sub-scrollbar. */
+[data-dock-layout="rail"] [data-dock-scroll-area],
+[data-dock-layout="rail"] [data-dock-height-region] {
+	max-height: none;
+	overflow-y: visible;
+}

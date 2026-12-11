@@ -3403,7 +3403,6 @@ export function DockOverlay({
 						? cn("flex min-h-0 flex-1 flex-col", activeRailTab === "ask" && "hidden")
 						: "relative bg-background pb-3 sm:pb-5"
 				}
-				style={isRail ? ({ "--dock-max-h": "none" } as React.CSSProperties) : undefined}
 			>
 				<div
 					ref={dockRef}
@@ -3471,7 +3470,12 @@ export function DockOverlay({
 							/>
 						</div>
 					)}
-					<div ref={shellRef} data-attachment-composer="" className={cn("pointer-events-auto overflow-hidden rounded-2xl border bg-card", isRail ? "shadow-sm" : "shadow-lg")}>
+					<div
+						ref={shellRef}
+						data-attachment-composer=""
+						style={isRail ? ({ "--dock-max-h": "none" } as React.CSSProperties) : undefined}
+						className={cn("pointer-events-auto overflow-hidden rounded-2xl border bg-card", isRail ? "shadow-sm" : "shadow-lg")}
+					>
 						{preparationStatus}
 						{/* Include descendant margins (notably practice thinking's
 						    bottom margin) in the natural content measurement. */}

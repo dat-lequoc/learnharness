@@ -270,6 +270,12 @@ describe("the reading-thinking field (owner round, 2026-10-07 + direct skip-and-
 		const f = await mountSteerFixture(teachCheckMessages, { containerWidth: 1152 });
 		try {
 			assert.ok(document.querySelector('[data-testid="study-rail"]'), "Right Study Rail is active at 1152px");
+			const shell = document.querySelector<HTMLElement>('[data-testid="study-rail"] [data-attachment-composer]')!;
+			assert.equal(
+				shell.style.getPropertyValue("--dock-max-h"),
+				"none",
+				"shell keeps --dock-max-h: none so Probe/Check cards never clamp to 55dvh with a nested sub-scrollbar",
+			);
 			assert.equal(document.querySelector('[data-testid="teach-check-reveal"]'), null, "check auto-opens without requiring an Open click");
 			const collapseBtn = document.querySelector<HTMLButtonElement>('[data-testid="question-dock-collapse"]');
 			assert.ok(collapseBtn, "expanded check form and Hide button are immediately visible");
