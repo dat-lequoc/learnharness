@@ -469,23 +469,31 @@ def _run_checks(check_code, answer_code=None, cwd=None, timeout_sec=20.0):
         if any(top_asserts):
             for idx, node in enumerate(tree.body):
                 if isinstance(node, ast.Assert):
-                    label = None
-                    if node.msg is not None:
-                        try:
-                            msg_val = eval(compile(ast.Expression(node.msg), "<check>", "eval"), check_ns)
-                            label = str(msg_val)
-                        except Exception:
-                            label = ast.unparse(node.test) if hasattr(ast, "unparse") else f"Check {len(items) + 1}"
-                    else:
-                        label = ast.unparse(node.test) if hasattr(ast, "unparse") else f"Check {len(items) + 1}"
+                    test_expr = ast.unparse(node.test) if hasattr(ast, "unparse") else f"Check {len(items) + 1}"
+                    const_msg = (
+                        node.msg.value.strip()
+                        if isinstance(node.msg, ast.Constant) and isinstance(node.msg.value, str)
+                        else ""
+                    )
+                    _fail_tokens = (
+                        "mismatch", "expected", "got ", "got:", "failed", "error",
+                        "must ", "should ", "missing", "wrong", "invalid", "!=",
+                        "instead", "did not", "doesn't", "does not",
+                    )
+                    positive_label = (
+                        const_msg
+                        if const_msg and not any(tok in const_msg.lower() for tok in _fail_tokens)
+                        else ""
+                    )
                     mod_single = ast.Module(body=[node], type_ignores=[])
                     try:
                         exec(compile(mod_single, "<check>", "exec"), check_ns)
-                        items.append({"id": f"check_{len(items)+1}", "label": label[:140], "passed": True})
+                        pass_label = positive_label or test_expr
+                        items.append({"id": f"check_{len(items)+1}", "label": pass_label[:140], "passed": True})
                     except AssertionError as aerr:
                         overall = "failed"
-                        diag = str(aerr) or f"Assertion failed: {label}"
-                        items.append({"id": f"check_{len(items)+1}", "label": label[:140], "passed": False, "diagnostic": diag[:220]})
+                        diag = str(aerr) or f"Assertion failed: {test_expr}"
+                        items.append({"id": f"check_{len(items)+1}", "label": test_expr[:140], "passed": False, "diagnostic": diag[:220]})
                 else:
                     mod_stmt = ast.Module(body=[node], type_ignores=[])
                     exec(compile(mod_stmt, "<check>", "exec"), check_ns)

@@ -111,6 +111,39 @@ describe("show_pdf tool & renderPdfExcerpt", () => {
 			/page 9 does not exist/i,
 		);
 	});
+
+	it("paints opaque masks over full-page normalized [y..yEnd] bands and badges masked count", async () => {
+		const pdfPath = writeSamplePdf("masked.pdf");
+		const unmasked = await renderPdfExcerpt(pdfPath, 1);
+		const saved = new Map<string, ImageSnapshot>();
+		const tool = createShowPdfTool({
+			chatId: "chat-test",
+			chatStore: {
+				saveImageSnapshot: (_chatId, id, snap) => {
+					saved.set(id, snap);
+				},
+			},
+		});
+
+		const res = await tool.execute!("tc-4", {
+			path: pdfPath,
+			page: 1,
+			masks: [
+				{ y: 0.15, yEnd: 0.35, label: "Step 1 — implement in IPython →" },
+				{ y: 0.55, height: 0.2 },
+			],
+		});
+		const text = res.content.find((b) => b.type === "text")?.text ?? "";
+		assert.match(text, /2 masked bands/);
+		const details = res.details as ShowPdfDetails;
+		assert.equal(details.masks?.length, 2);
+		assert.notEqual(details.snapshotId, unmasked.snapshotId, "masked PNG pixels must differ from unmasked page");
+		const snap = saved.get(details.snapshotId)!;
+		assert.ok(snap);
+
+		const html = renderToStaticMarkup(<PdfExcerptPresentation image={snap} details={details} />);
+		assert.ok(html.includes("masked.pdf · p. 1 (2 masked)"), "citation badge notes masked count");
+	});
 });
 
 describe("PdfExcerptCard & PdfExcerptPresentation", () => {

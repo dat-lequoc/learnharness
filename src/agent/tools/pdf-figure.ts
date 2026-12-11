@@ -1,6 +1,6 @@
 import type { Stats } from "node:fs";
 import * as fs from "node:fs/promises";
-import { renderOpenPdfPage, type PdfCrop } from "../subagents/headless.ts";
+import { renderOpenPdfPage, type PdfCrop, type PdfMaskRange } from "../subagents/headless.ts";
 import { openPdfBytes } from "../subagents/pdf-ops.ts";
 import { resolveSourcePath } from "./fs-shared.ts";
 import { learnerImageFromBytes, type LearnerImage } from "./learner-image.ts";
@@ -18,6 +18,8 @@ export interface PdfFigureImage extends LearnerImage {
 	page: number;
 	/** Absent for the whole page. */
 	crop?: PdfCrop;
+	/** Present when code/answer bands were masked on the rendered page. */
+	masks?: PdfMaskRange[];
 }
 
 /** A box in the pixels of the page image the maker was shown. */
@@ -180,13 +182,14 @@ export function normalizePdfFractionCrop(box: PdfCrop): PdfCrop {
 	return { x, y, width: Math.min(round(right), 1) - x, height: Math.min(round(bottom), 1) - y };
 }
 
-/** Render one page (or normalized 0..1 crop) of a learner's PDF directly into a
- *  session-storable PNG image, closing the PDF document before returning. */
+/** Render one page (or normalized 0..1 crop, with optional opaque full-page mask bands)
+ *  of a learner's PDF directly into a session-storable PNG image, closing the PDF document before returning. */
 export async function renderPdfExcerpt(
 	rawPath: string,
 	page: number,
 	crop?: PdfCrop,
 	signal?: AbortSignal,
+	masks?: readonly PdfMaskRange[],
 ): Promise<PdfFigureImage> {
 	const normalizedCrop = crop ? normalizePdfFractionCrop(crop) : undefined;
 	const { path, doc, close } = await openFigurePdf(rawPath, page, signal);
@@ -195,7 +198,12 @@ export async function renderPdfExcerpt(
 		const sourcePage = await doc.getPage(page);
 		const png = await renderOpenPdfPage(
 			sourcePage,
-			{ dpi: MAX_FIGURE_DPI, fitLongSide: FIGURE_LONG_SIDE, ...(normalizedCrop ? { crop: normalizedCrop } : {}) },
+			{
+				dpi: MAX_FIGURE_DPI,
+				fitLongSide: FIGURE_LONG_SIDE,
+				...(normalizedCrop ? { crop: normalizedCrop } : {}),
+				...(masks && masks.length > 0 ? { masks } : {}),
+			},
 			signal,
 		);
 		signal?.throwIfAborted();
@@ -204,6 +212,7 @@ export async function renderPdfExcerpt(
 			...image,
 			page,
 			...(normalizedCrop ? { crop: normalizedCrop } : {}),
+			...(masks && masks.length > 0 ? { masks: [...masks] } : {}),
 		};
 	} finally {
 		await close().catch(() => {});

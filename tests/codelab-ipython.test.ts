@@ -92,7 +92,7 @@ describe("Code Lab stateful IPython kernel, Spine replay, version swap & on-poli
       checkCode: [
         "_grading_secret = 'DO_NOT_LEAK'",
         "tokens.append('CORRUPTED_BY_CHECK')",
-        "assert len(tokens) == 11, 'corrupted copy inside check frame has 11'",
+        "assert len(tokens) == 11, f'mismatch: got {len(tokens)} expected 11'",
         "assert '--' in vocab, 'em-dash token preserved'",
         "assert len(vocab) == 999, 'intentional failing assertion for partial check test'",
       ].join("\n"),
@@ -101,8 +101,12 @@ describe("Code Lab stateful IPython kernel, Spine replay, version swap & on-poli
     assert.equal(checkResult.checkStatus, "partial");
     assert.equal(checkResult.items.length, 3);
     assert.equal(checkResult.items[0]?.passed, true);
+    assert.equal(checkResult.items[0]?.label, "len(tokens) == 11");
     assert.equal(checkResult.items[1]?.passed, true);
+    assert.equal(checkResult.items[1]?.label, "em-dash token preserved");
     assert.equal(checkResult.items[2]?.passed, false);
+    assert.equal(checkResult.items[2]?.label, "len(vocab) == 999");
+    assert.equal(checkResult.items[2]?.diagnostic, "intentional failing assertion for partial check test");
 
     // Verify user_ns was NOT mutated or polluted by checkCode!
     const afterCheck = await manager.execInteractive({

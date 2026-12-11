@@ -117,13 +117,19 @@ export function PdfExcerptPresentation({
 	details,
 }: {
 	image: ImageSnapshot;
-	details: Pick<ShowPdfDetails, "path" | "page" | "crop" | "highlights" | "caption" | "mimeType">;
+	details: Pick<ShowPdfDetails, "path" | "page" | "crop" | "masks" | "highlights" | "caption" | "mimeType">;
 }) {
 	const overlay = useSessionMermaid();
 	const hasHighlights = Boolean(details.highlights && details.highlights.length > 0);
 	const svgDoc = pdfExcerptSvgDocument(image, details.highlights);
 	const fileName = baseName(details.path);
-	const citation = `${fileName} · p. ${details.page}${details.crop ? " (excerpt)" : ""}`;
+	const badgeTags = [
+		...(details.crop ? ["excerpt"] : []),
+		...(details.masks && details.masks.length > 0
+			? [`${details.masks.length} masked`]
+			: []),
+	];
+	const citation = `${fileName} · p. ${details.page}${badgeTags.length > 0 ? ` (${badgeTags.join(", ")})` : ""}`;
 
 	const save = () => {
 		const filename = pdfExcerptDownloadName(details);

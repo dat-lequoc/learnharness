@@ -2309,16 +2309,49 @@ export function Chat({
 															{renderSideEntry(sideEntries.get(m.id)?.get(pi))}
 															{teachBoundary ? <PhaseDivider phase="teach" /> : pi > 0 ? <Separator className="my-3" /> : null}
 														</Fragment>;
-													case "data-plan-block":
-														// The plan in the chat (wave 4): a frozen snapshot
-														// block — rendered as carried, never re-derived.
-														return (
-															<PlanBlock
-																key={pi}
-																data={part.data as PlanBlockData}
-																onOpen={() => setPlanOpen(true)}
-															/>
+													case "data-plan-block": {
+														// Show the full inline DAG only on a dedicated initial plan-presentation
+														// turn. When a turn dives directly into teaching (PDF pages / questions)
+														// or rewrites the map mid-lesson, render a quiet 1-line roadmap chip
+														// opening the live Plan popup instead of repeating an 800px inline graph.
+														const planData = part.data as PlanBlockData;
+														const priorPlanBlockExists = messages
+															.slice(0, mi)
+															.some((prev) => prev.parts.some((pp) => pp.type === "data-plan-block"));
+														const turnAlsoTeaches = m.parts.some(
+															(pp) =>
+																Boolean(pp.pluginQuestion) ||
+																pp.type === "tool-show_pdf" ||
+																pp.type === "tool-show_image" ||
+																pp.type === "tool-quiz" ||
+																pp.type === "tool-explain",
 														);
+														if (!priorPlanBlockExists && !turnAlsoTeaches) {
+															return (
+																<PlanBlock
+																	key={pi}
+																	data={planData}
+																	onOpen={() => setPlanOpen(true)}
+																/>
+															);
+														}
+														return (
+															<div key={pi} className="my-1.5 flex items-center">
+																<button
+																	type="button"
+																	data-testid="plan-block-compact"
+																	onClick={() => setPlanOpen(true)}
+																	className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-border/70 bg-card/60 px-3 py-1 font-ui text-xs text-muted-foreground transition-colors hover:border-border hover:bg-accent/50 hover:text-foreground"
+																>
+																	<span className="font-medium text-foreground">
+																		{priorPlanBlockExists ? "Roadmap updated" : "Roadmap"}
+																	</span>
+																	<span>· {planData.nodes.length} steps</span>
+																	<span className="text-primary">View plan ↗</span>
+																</button>
+															</div>
+														);
+													}
 													case "tool-quiz":
 													case "tool-probe":
 													case "tool-ask_user_question":

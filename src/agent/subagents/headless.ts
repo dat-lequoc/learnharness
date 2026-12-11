@@ -57,6 +57,8 @@ export interface RenderPdfOptions {
 	/** Rasterize only this part of the page (fractions of the page as
 	 *  displayed, after rotation, from the top-left corner). */
 	crop?: PdfCrop;
+	/** Optional opaque redaction bands (in 0..1 full-page coordinates) painted over spoiler code/answers. */
+	masks?: readonly PdfMaskRange[];
 	/** Scale so the rendered region's longer side is about this many pixels,
 	 *  never above dpi. */
 	fitLongSide?: number;
@@ -67,6 +69,10 @@ export interface PdfCrop {
 	y: number;
 	width: number;
 	height: number;
+}
+
+export interface PdfMaskRange extends PdfCrop {
+	label?: string;
 }
 
 export interface RenderedPdfPage {
@@ -586,7 +592,7 @@ function pdfRenderOptions(opts: RenderPdfOptions) {
 	if (fitLongSide !== undefined && !(Number.isFinite(fitLongSide) && fitLongSide > 0)) {
 		throw new Error("PDF render fitLongSide must be finite and positive");
 	}
-	return { dpi, crop, fitLongSide };
+	return { dpi, crop, masks: opts.masks, fitLongSide };
 }
 
 /** Render an already-open page without reopening its source. The caller owns
@@ -595,7 +601,78 @@ export async function renderOpenPdfPage(page: PDFPageProxy, opts: RenderPdfOptio
 	return paintPdfPage(page, pdfRenderOptions(opts), signal);
 }
 
-async function paintPdfPage(page: PDFPageProxy, { dpi, crop, fitLongSide }: ReturnType<typeof pdfRenderOptions>, signal?: AbortSignal): Promise<Buffer> {
+function paintMaskBands(
+	ctx: {
+		save(): void;
+		restore(): void;
+		beginPath(): void;
+		roundRect(x: number, y: number, w: number, h: number, radii?: number): void;
+		rect(x: number, y: number, w: number, h: number): void;
+		clip(): void;
+		fill(): void;
+		stroke(): void;
+		fillRect(x: number, y: number, w: number, h: number): void;
+		fillText(text: string, x: number, y: number, maxWidth?: number): void;
+		setLineDash(segments: number[]): void;
+		fillStyle: string;
+		strokeStyle: string;
+		lineWidth: number;
+		font: string;
+		textAlign: CanvasTextAlign;
+		textBaseline: CanvasTextBaseline;
+	},
+	masks: readonly PdfMaskRange[],
+	fullW: number,
+	fullH: number,
+	offX: number,
+	offY: number,
+	canvasW: number,
+	canvasH: number,
+): void {
+	for (const mask of masks) {
+		const mx = Math.round(mask.x * fullW - offX);
+		const my = Math.round(mask.y * fullH - offY);
+		const mw = Math.max(8, Math.round(mask.width * fullW));
+		const mh = Math.max(8, Math.round(mask.height * fullH));
+		if (mx + mw <= 0 || my + mh <= 0 || mx >= canvasW || my >= canvasH) continue;
+
+		const radius = Math.max(5, Math.min(12, Math.floor(Math.min(mw, mh) / 3)));
+		const borderW = Math.max(1.5, Math.round(canvasW * 0.0014 * 10) / 10);
+		const stripeW = Math.max(4, Math.round(canvasW * 0.0045));
+
+		ctx.save();
+		ctx.beginPath();
+		ctx.roundRect(mx, my, mw, mh, radius);
+		ctx.fillStyle = "#f1f5f9";
+		ctx.fill();
+		ctx.clip();
+
+		ctx.fillStyle = "#64748b";
+		ctx.fillRect(mx, my, stripeW, mh);
+
+		if (mh >= 20) {
+			const label = (mask.label && mask.label.trim()) || "Interactive exercise — implement in IPython →";
+			const fontSize = Math.min(Math.max(12, Math.round(canvasW * 0.0135)), Math.max(11, Math.floor(mh * 0.46)));
+			ctx.font = `600 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+			ctx.fillStyle = "#334155";
+			ctx.textAlign = "center";
+			ctx.textBaseline = "middle";
+			ctx.fillText(label, mx + stripeW / 2 + mw / 2, my + mh / 2, Math.max(32, mw - stripeW - 24));
+		}
+		ctx.restore();
+
+		ctx.save();
+		ctx.beginPath();
+		ctx.roundRect(mx + borderW / 2, my + borderW / 2, Math.max(2, mw - borderW), Math.max(2, mh - borderW), radius);
+		ctx.strokeStyle = "#94a3b8";
+		ctx.lineWidth = borderW;
+		ctx.setLineDash([Math.max(5, Math.round(borderW * 4)), Math.max(3, Math.round(borderW * 3))]);
+		ctx.stroke();
+		ctx.restore();
+	}
+}
+
+async function paintPdfPage(page: PDFPageProxy, { dpi, crop, masks, fitLongSide }: ReturnType<typeof pdfRenderOptions>, signal?: AbortSignal): Promise<Buffer> {
 	signal?.throwIfAborted();
 	const { createCanvas } = await import("@napi-rs/canvas");
 	signal?.throwIfAborted();
@@ -604,11 +681,15 @@ async function paintPdfPage(page: PDFPageProxy, { dpi, crop, fitLongSide }: Retu
 	const regionHeight = base.height * crop.height;
 	const regionDpi = fitLongSide === undefined ? dpi : Math.min(dpi, (fitLongSide * 72) / Math.max(regionWidth, regionHeight));
 	const geometry = pdfCanvasGeometry(regionWidth, regionHeight, regionDpi);
+	const fullW = base.width * geometry.scale;
+	const fullH = base.height * geometry.scale;
+	const offX = crop.x * fullW;
+	const offY = crop.y * fullH;
 	// Shift the displayed (rotated) page under a crop-sized canvas.
 	const viewport = page.getViewport({
 		scale: geometry.scale,
-		offsetX: -crop.x * base.width * geometry.scale,
-		offsetY: -crop.y * base.height * geometry.scale,
+		offsetX: -offX,
+		offsetY: -offY,
 	});
 	const canvas = createCanvas(geometry.width, geometry.height);
 	const ctx = canvas.getContext("2d");
@@ -623,6 +704,9 @@ async function paintPdfPage(page: PDFPageProxy, { dpi, crop, fitLongSide }: Retu
 	try {
 		await task.promise;
 		signal?.throwIfAborted();
+		if (masks && masks.length > 0) {
+			paintMaskBands(ctx as never, masks, fullW, fullH, offX, offY, geometry.width, geometry.height);
+		}
 		return providerSafePng(canvas.toBuffer("image/png"));
 	} catch (error) {
 		// pdfjs rejects a cancelled render with its own exception type.

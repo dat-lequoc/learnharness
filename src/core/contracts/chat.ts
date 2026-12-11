@@ -357,6 +357,12 @@ export interface PdfHighlightBox extends PdfFractionRect {
 	label?: string;
 }
 
+/** Opaque redaction band painted over a displayed PDF page (normalized 0..1 full-page coordinates)
+ *  to mask spoiler code listings or answers while preserving surrounding book prose, figures, and NOTE boxes. */
+export interface PdfMaskBox extends PdfFractionRect {
+	label?: string;
+}
+
 /** The show_pdf record payload. Its session-owned snapshot is never model-facing. */
 export interface ShowPdfDetails extends ShowImageDetails {
 	/** 1-based page number from the PDF. */
@@ -365,6 +371,8 @@ export interface ShowPdfDetails extends ShowImageDetails {
 	crop?: PdfFractionRect;
 	/** Optional highlight callout boxes in normalized coordinates of the displayed image. */
 	highlights?: PdfHighlightBox[];
+	/** Optional opaque mask bands in normalized 0..1 full-page coordinates. */
+	masks?: PdfMaskBox[];
 }
 
 // ─── Artifact renderer registry (client extension point) ────────────────────
