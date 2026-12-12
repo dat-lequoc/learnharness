@@ -2022,10 +2022,10 @@ export function Chat({
 									setPlanOpen((open) => !open);
 								}}
 								className={cn(
-									"lh-no-drag flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 text-[11px] font-medium uppercase tracking-wide transition-colors",
+									"lh-no-drag flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 text-[11px] font-medium uppercase tracking-wide transition-colors max-sm:px-1.5",
 									planOpen
 										? "border-border bg-accent text-foreground"
-										: "border-border/80 text-muted-foreground hover:border-border hover:text-foreground",
+										: "border-border/80 text-muted-foreground hover:border-border hover:text-foreground max-sm:border-0",
 								)}
 							>
 								<WaypointsIcon className="size-3.5 text-primary" aria-hidden />
@@ -2073,22 +2073,26 @@ export function Chat({
 										void toggleCodeLabMode();
 									}}
 									className={cn(
-										"lh-no-drag flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2 text-[11px] font-medium uppercase tracking-wide transition-colors disabled:cursor-default disabled:opacity-50",
+										"lh-no-drag flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2 text-[11px] font-medium uppercase tracking-wide transition-colors disabled:cursor-default disabled:opacity-50 max-sm:px-1.5",
 										isCodeLab
 											? "border-primary/50 bg-primary/15 text-foreground"
-											: "border-border/80 text-muted-foreground hover:border-border hover:text-foreground",
+											: "border-border/80 text-muted-foreground hover:border-border hover:text-foreground max-sm:border-0",
 									)}
 								>
 									<Code2Icon className={cn("size-3.5", isCodeLab ? "text-primary" : "text-muted-foreground")} aria-hidden />
 									<span className="sr-only sm:not-sr-only">Code Lab</span>
 								</button>
 							</Hint>
-							<PhaseChip phase={phases.at(-1) ?? "probe"} />
+							<span className="max-sm:hidden">
+								<PhaseChip phase={phases.at(-1) ?? "probe"} />
+							</span>
 						</>
 					)}
 					<PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />
 					<ThemeToggle />
-					<TunnelButton chatId={chatId} variant="topbar" />
+					<span className="max-sm:hidden">
+						<TunnelButton chatId={chatId} variant="topbar" />
+					</span>
 					{studyRail.canUseRail && (
 						<Hint label={isRailMode ? "Hide right study panel" : "Open right study panel"} side="bottom">
 							<button
@@ -3192,7 +3196,9 @@ export function DockOverlay({
 	const reserveRef = useRef(0);
 	const offer = useCallback((blockH: number) => {
 		if (isRailRef.current) return;
-		const next = blockH + GRADIENT_H;
+		const liveW = blockRef.current?.clientWidth ?? 0;
+		const gradH = liveW > 0 && liveW < 640 ? 20 : GRADIENT_H;
+		const next = blockH + gradH;
 		if (next <= reserveRef.current + 0.5 && pendingRef.current) return;
 		// Stamp growth at the source, including child-only field resizes, so
 		// stick-to-bottom's catch-up is not mistaken for the learner leaving.
@@ -3670,7 +3676,7 @@ export function DockOverlay({
 					</div>
 				</div>
 			) : (
-				<div className="h-16 sm:h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />
+				<div className="h-5 sm:h-24 bg-gradient-to-t from-background to-transparent sm:via-background/85" />
 			)}
 			{isRail && sideThreadBody && (
 				<div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden p-3", activeRailTab !== "ask" && "hidden")}>
@@ -3682,13 +3688,13 @@ export function DockOverlay({
 				className={
 					isRail
 						? cn("flex min-h-0 flex-1 flex-col", activeRailTab === "ask" && "hidden")
-						: "relative bg-background pb-3 sm:pb-5"
+						: "relative bg-background pb-1.5 sm:pb-5"
 				}
 			>
 				<div
 					ref={dockRef}
 					data-dock-width={!isRail && effectiveBottomW ? effectiveBottomW : undefined}
-					className={isRail ? "flex min-h-0 w-full flex-1 flex-col" : cn(DOCK, "relative")}
+					className={isRail ? "flex min-h-0 w-full flex-1 flex-col" : cn(DOCK, "max-sm:px-2 relative")}
 					style={!isRail && effectiveBottomW ? { maxWidth: effectiveBottomW } : undefined}
 				>
 					{!isRail && (["left", "right"] as const).map((side) => (
@@ -3818,6 +3824,7 @@ export function DockOverlay({
 								onEscape={dictationCancel}
 								onSteer={onSteerReading}
 								steerDisabled={steerDisabled}
+								attachedBelow={!isRail}
 								onOpen={
 									!expanded
 										? () => {
@@ -3844,7 +3851,15 @@ export function DockOverlay({
 										} as React.CSSProperties)
 									: undefined
 						}
-						className={cn("pointer-events-auto relative overflow-hidden rounded-2xl border bg-card", isRail ? "shadow-sm" : "shadow-lg")}
+						className={cn(
+							"pointer-events-auto relative overflow-hidden rounded-2xl border bg-card",
+							isRail ? "shadow-sm" : "shadow-lg",
+							!isRail &&
+								(pending || (pluginQuestion && revealPending)) &&
+								requiresReveal &&
+								!(expanded && !revealPending && !readingThinking.trim()) &&
+								"max-sm:rounded-t-none max-sm:border-t-border/45",
+						)}
 					>
 						{!isRail && expanded && (ownsDock || isCodingBottomDock) && (
 							<div
@@ -3908,7 +3923,7 @@ export function DockOverlay({
 									window.addEventListener("pointerup", onEnd);
 									window.addEventListener("pointercancel", onEnd);
 								}}
-								className="group/dockh flex h-3 w-full cursor-row-resize touch-none select-none items-center justify-center"
+								className="group/dockh max-sm:hidden flex h-3 w-full cursor-row-resize touch-none select-none items-center justify-center"
 							>
 								<div
 									className={cn(

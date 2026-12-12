@@ -22,6 +22,15 @@ export interface DestructiveCheckResult {
 	reason?: string;
 }
 
+export interface PendingBashConfirmation {
+	id: string;
+	chatId: string;
+	command: string;
+	workdir: string;
+	reason: string;
+	createdAt: string;
+}
+
 /**
  * Detect destructive shell commands that require explicit user confirmation
  * before execution (even in Full access mode).

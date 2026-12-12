@@ -306,9 +306,9 @@ export function AntigravityQuotaPill({
 				type="button"
 				data-testid="antigravity-quota-pill"
 				onClick={() => void fetchAntigravityStatus(true)}
-				className="flex items-center gap-1.5 rounded-full border bg-card/85 px-2.5 py-1 text-xs shadow-lg backdrop-blur transition-colors hover:border-border hover:bg-muted"
+				className="flex items-center gap-1.5 rounded-full border bg-card/85 px-2.5 py-1 text-xs shadow-lg backdrop-blur transition-colors hover:border-border hover:bg-muted max-sm:gap-1 max-sm:border-0 max-sm:bg-transparent max-sm:px-1 max-sm:py-0.5 max-sm:shadow-none max-sm:backdrop-blur-none"
 			>
-				<span className="h-1.5 w-8 overflow-hidden rounded-full bg-muted">
+				<span className="h-1.5 w-8 overflow-hidden rounded-full bg-muted max-sm:hidden">
 					<span
 						className={`block h-full ${barColorClass(pct, isClaudeOrGpt ? "claude" : "gemini")}`}
 						style={{ width: `${Math.max(0, Math.min(100, pct))}%` }}

@@ -169,9 +169,9 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 			    Shift+Enter makes a newline — less to decide about. */}
 			<div
 				data-testid="practice-thinking-field"
-				className="m-1.5 rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
+				className="m-1.5 rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50 max-sm:m-0 max-sm:rounded-none max-sm:border-0 max-sm:border-t max-sm:border-border/60 max-sm:bg-transparent max-sm:px-2 max-sm:py-1"
 			>
-				<div className="flex items-center justify-between gap-2 px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+				<div className="flex items-center justify-between gap-2 px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground max-sm:px-1 max-sm:pt-0.5 max-sm:text-[10.5px]">
 					<span>YOUR THINKING</span>
 					{voiceCapture.capturing && (
 						<span
@@ -210,7 +210,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 					}}
 					placeholder="Work here, think out loud."
 					className={cn(
-						"field-sizing-content lh-input max-h-64 min-h-16 w-full resize-none bg-transparent px-2.5 pb-2 outline-none placeholder:text-muted-foreground",
+						"field-sizing-content lh-input max-h-64 min-h-16 w-full resize-none bg-transparent px-2.5 pb-2 outline-none placeholder:text-muted-foreground max-sm:min-h-9 max-sm:px-1 max-sm:py-1",
 					)}
 				/>
 				{voiceCapture.capturing && voiceCapture.liveText && (
@@ -225,8 +225,8 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 				    question dock's — hint left, the SAME Button (h-9, px-3.5),
 				    one p-1 row. Corner radii concentric: shell 16 − m-1.5 (6) =
 				    field 10 − p-1 (4) = button 6. */}
-				<div className="flex items-center justify-between gap-2 p-1">
-					<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
+				<div className="flex items-center justify-between gap-2 p-1 max-sm:px-0.5 max-sm:py-0.5">
+					<span aria-hidden className={cn("pl-1.5 text-xs text-muted-foreground", !compactionRunning && "max-sm:hidden")}>
 						{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
 					</span>
 					<Button
@@ -234,7 +234,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 						data-testid="practice-send"
 						disabled={(customInput ? !customInput.ready : (!thinking.trim() && !hasPendingInput)) || compactionRunning || preparing}
 						onClick={() => submit()}
-						className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"
+						className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium max-sm:h-8 max-sm:px-3 max-sm:text-xs"
 					>
 						{customInput ? "Submit" : "Submit thinking"}
 					</Button>

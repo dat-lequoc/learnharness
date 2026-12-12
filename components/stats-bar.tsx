@@ -9,6 +9,7 @@ import { AccessModeControl } from "@/components/access-mode-control";
 import { usePopoverDismiss } from "@/components/popover-dismiss";
 import { INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
 import { useInteractionLayers } from "@/components/interaction-layers";
+import { cn } from "@/lib/utils";
 
 export function formatContextMeasurement(tokens: number | null, limit: number | null): string {
 	const numerator = tokens === null ? "?" : formatTokens(tokens);
@@ -113,7 +114,7 @@ export function StatsBar({
 			// (so its transparent gradient area never blocks scrolling) — this row
 			// must re-enable events or every control on it is dead (the model-
 			// control wave caught this live: buttons rendered, clicks never landed).
-			className="pointer-events-auto relative flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1.5 px-2 pt-2 text-xs text-muted-foreground sm:gap-3 sm:px-3"
+			className="pointer-events-auto relative flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1.5 px-2 pt-2 text-xs text-muted-foreground sm:gap-3 sm:px-3 max-sm:flex-nowrap max-sm:gap-x-1 max-sm:gap-y-0 max-sm:overflow-x-auto max-sm:px-1 max-sm:pt-1 max-sm:text-[11px] max-sm:[scrollbar-width:none] [&::-webkit-scrollbar]:max-sm:hidden"
 		>
 			{/* The summary button + its popover: the popover anchors to this
 			    wrapper, CENTERED over the button itself (owner, stats round 2)
@@ -135,7 +136,10 @@ export function StatsBar({
 				onClick={() => setOpen((o) => !o)}
 				aria-expanded={open}
 				data-testid="stats-summary"
-				className="flex items-center gap-1.5 tabular-nums transition-colors hover:text-foreground"
+				className={cn(
+					"flex items-center gap-1.5 whitespace-nowrap tabular-nums transition-colors hover:text-foreground",
+					subscription && "max-sm:[&>*:not(:first-child)]:hidden",
+				)}
 			>
 				<span data-testid="stats-context">
 					{contextLabel}
@@ -213,7 +217,7 @@ export function StatsBar({
 			    meter expand into the row's free width; justify-center keeps the
 			    lone idle mic button visually centered. */}
 			{dictationSlot && (
-				<div className="flex min-w-0 flex-1 items-center justify-center">{dictationSlot}</div>
+				<div className="flex min-w-0 flex-1 items-center justify-center max-sm:min-w-fit">{dictationSlot}</div>
 			)}
 			{/* The model + thinking control — one controller for the conversation
 			    agents (prober/teacher); the record's `turns` above still folds

@@ -12,8 +12,8 @@ import {
 	DEFAULT_ACCESS_MODE,
 	isAccessMode,
 	type AccessMode,
-} from "@/src/core/access-mode";
-import type { PendingBashConfirmation } from "@/src/agent/tools/exec-tools";
+	type PendingBashConfirmation,
+} from "@/src/core";
 import { cn } from "@/lib/utils";
 
 export const ACCESS_MODE_OPTIONS: ReadonlyArray<{
@@ -97,18 +97,18 @@ export function AccessModeControl() {
 				data-testid="access-mode-trigger"
 				aria-expanded={open}
 				onClick={() => setOpen((o) => !o)}
-				className="flex items-center gap-1.5 whitespace-nowrap rounded-full border bg-card/85 px-2.5 py-1 text-xs text-muted-foreground shadow-lg backdrop-blur transition-colors hover:border-border hover:bg-muted hover:text-foreground cursor-pointer"
+				className="flex items-center gap-1.5 whitespace-nowrap rounded-full border bg-card/85 px-2.5 py-1 text-xs text-muted-foreground shadow-lg backdrop-blur transition-colors hover:border-border hover:bg-muted hover:text-foreground cursor-pointer max-sm:gap-0.5 max-sm:border-0 max-sm:bg-transparent max-sm:px-1 max-sm:py-0.5 max-sm:shadow-none max-sm:backdrop-blur-none"
 			>
 				<ActiveIcon className="size-3.5 shrink-0" />
-				<span>{active.label}</span>
-				<ChevronUpIcon className={cn("size-3 shrink-0 transition-transform", !open && "rotate-180")} />
+				<span className="max-sm:sr-only">{active.label}</span>
+				<ChevronUpIcon className={cn("size-3 shrink-0 transition-transform max-sm:hidden", !open && "rotate-180")} />
 			</button>
 
 			{open && (
 				<div
 					data-testid="access-mode-menu"
 					role="menu"
-					className="absolute bottom-full left-0 z-50 mb-1.5 min-w-[11.5rem] rounded-xl border border-border bg-card p-1.5 text-xs shadow-xl"
+					className="absolute bottom-full right-0 z-50 mb-1.5 min-w-[11.5rem] rounded-xl border border-border bg-card p-1.5 text-xs shadow-xl sm:right-auto sm:left-0"
 				>
 					{ACCESS_MODE_OPTIONS.map((opt) => {
 						const Icon = opt.Icon;

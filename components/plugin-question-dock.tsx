@@ -161,7 +161,7 @@ export function PluginQuestionDockContent({ viewReader, snapshot, chatId, draft,
 		<div className={expanded ? "dock-variant" : "invisible h-0 overflow-hidden"} data-plugin-question-frame="">
 			<div
 				data-plugin-question-body=""
-				className={onCollapse ? "max-h-[var(--lh-bottom-dock-body-max-h,56dvh)] space-y-3 overflow-y-auto overscroll-y-contain px-4 py-3" : "space-y-3 px-4 py-3"}
+				className={onCollapse ? "max-h-[var(--lh-bottom-dock-body-max-h,56dvh)] max-sm:max-h-[68dvh] space-y-3 max-sm:space-y-2 overflow-y-auto overscroll-y-contain px-4 py-3 max-sm:px-2.5 max-sm:py-2" : "space-y-3 px-4 py-3"}
 			>
 				<div className="flex items-center justify-between gap-2">
 					<div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{snapshot.input.type === "predict" ? "Prediction" : snapshot.label}</div>
@@ -182,11 +182,11 @@ export function PluginQuestionDockContent({ viewReader, snapshot, chatId, draft,
 				<div ref={editor} className={unavailable || failed ? "hidden" : "min-w-0"} />
 			</div>
 			{/* Plugin DOM is intentionally outside the footer's native form. */}
-			<form onSubmit={event => { event.preventDefault(); void submit(); }} className="border-t border-border/60 p-1.5">
+			<form onSubmit={event => { event.preventDefault(); void submit(); }} className="border-t border-border/60 p-1.5 max-sm:px-2 max-sm:py-1">
 				<div data-testid={snapshot.showThinking ? "thinking-field" : undefined}
-					className={snapshot.showThinking ? "rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50" : undefined}>
+					className={snapshot.showThinking ? "rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50 max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent" : undefined}>
 					{snapshot.showThinking && <>
-						<div className="flex items-center justify-between gap-2 px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+						<div className="flex items-center justify-between gap-2 px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground max-sm:px-1 max-sm:pt-0.5 max-sm:text-[10.5px]">
 							<span>Your thinking</span>
 							{voiceCapture.capturing && (
 								<span
@@ -202,7 +202,7 @@ export function PluginQuestionDockContent({ viewReader, snapshot, chatId, draft,
 							if (composingQuestionKey(event) || pluginQuestionKeySuppressed(event)) return;
 							if (!isInteractionScopeEligible(event.currentTarget, controller)) return;
 							if (event.key === "Enter" && !event.altKey && (!event.shiftKey || event.metaKey || event.ctrlKey)) { event.preventDefault(); void submit(); }
-						}} className="field-sizing-content lh-input max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground/70" placeholder={isCodingPlugin ? "Speak while coding or jot notes, questions, or steer the tutor…" : "Your thinking"} />
+						}} className="field-sizing-content lh-input max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground/70 max-sm:min-h-7 max-sm:px-1 max-sm:py-0.5 max-sm:text-[13px] max-sm:not-focus:data-[empty=true]:max-h-6 max-sm:not-focus:data-[empty=true]:overflow-hidden max-sm:not-focus:data-[empty=true]:whitespace-nowrap max-sm:not-focus:data-[empty=true]:before:block max-sm:not-focus:data-[empty=true]:before:truncate" placeholder={isCodingPlugin ? "Speak while coding or jot notes, questions, or steer the tutor…" : "Your thinking"} />
 						{voiceCapture.capturing && voiceCapture.liveText && (
 							<div
 								data-testid="dictation-live-preview"
@@ -212,28 +212,26 @@ export function PluginQuestionDockContent({ viewReader, snapshot, chatId, draft,
 							</div>
 						)}
 					</>}
-					<div className="flex flex-wrap items-center justify-between gap-2 p-1">
-						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">{isCodingPlugin ? "⌘/Ctrl+↵ submits · ⇧↵ runs cell" : "↵ submits · ⇧↵ newline"}</span>
-						<div className="ml-auto flex items-center gap-1.5">
-							{onSteer && hasSteerNote && (
-								<Button
-									type="button"
-									variant="ghost"
-									data-testid="plugin-question-steer"
-									disabled={!canSteer}
-									onClick={() => {
-										const note = draft.thinking.trim();
-										if (!note || !onSteer) return;
-										void finishDictation().then(() => onSteer(note), () => {});
-									}}
-									className="h-9 rounded-[6px] px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
-								>
-									Skip &amp; send
-								</Button>
-							)}
-							{unavailable && <Button type="button" variant="ghost" disabled={!ready || submitting} onClick={() => { if (latch.current) return; latch.current = true; void finishDictation().then(dismiss).catch(() => {}).finally(() => { latch.current = false; }); }}>Dismiss question</Button>}
-							<Button type="submit" disabled={!canSubmit} className="h-9 rounded-[6px] px-3.5 text-sm font-medium">Submit answer</Button>
-						</div>
+					<div className="flex flex-wrap items-center justify-between gap-2 p-1 max-sm:px-0.5 max-sm:py-0.5">
+						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground max-sm:hidden">{isCodingPlugin ? "⌘/Ctrl+↵ submits · ⇧↵ runs cell" : "↵ submits · ⇧↵ newline"}</span>
+						{onSteer && hasSteerNote && (
+							<Button
+								type="button"
+								variant="ghost"
+								data-testid="plugin-question-steer"
+								disabled={!canSteer}
+								onClick={() => {
+									const note = draft.thinking.trim();
+									if (!note || !onSteer) return;
+									void finishDictation().then(() => onSteer(note), () => {});
+								}}
+								className="ml-auto h-9 rounded-[6px] px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground max-sm:h-8 max-sm:px-2"
+							>
+								Skip &amp; send
+							</Button>
+						)}
+						{unavailable && <Button type="button" variant="ghost" disabled={!ready || submitting} onClick={() => { if (latch.current) return; latch.current = true; void finishDictation().then(dismiss).catch(() => {}).finally(() => { latch.current = false; }); }}>Dismiss question</Button>}
+						<Button type="submit" disabled={!canSubmit} style={onSteer && hasSteerNote ? { marginLeft: 0 } : undefined} className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium max-sm:h-8 max-sm:px-3 max-sm:text-xs">Submit answer</Button>
 					</div>
 				</div>
 			</form>

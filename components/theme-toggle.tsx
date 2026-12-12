@@ -94,7 +94,7 @@ export function ThemeToggle({ className }: { className?: string }) {
 				disabled={busy}
 				onClick={handleToggle}
 				className={cn(
-					"lh-no-drag flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border/80 text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground disabled:opacity-60",
+					"lh-no-drag flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border/80 text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground disabled:opacity-60 max-sm:border-0",
 					className,
 				)}
 			>

@@ -11,6 +11,7 @@ import {
 	isAccessMode,
 	isDestructiveCommand,
 	type AccessMode,
+	type PendingBashConfirmation,
 } from "../../core/access-mode.ts";
 import { emit } from "../../core/events.ts";
 import { serverExecute, toToolResult } from "../tool-execute.ts";
@@ -42,14 +43,7 @@ export function writeAccessMode(mode: AccessMode): AccessMode {
 
 // ─── Pending bash confirmation registry (globalThis-shared across Next routes) ─
 
-export interface PendingBashConfirmation {
-	id: string;
-	chatId: string;
-	command: string;
-	workdir: string;
-	reason: string;
-	createdAt: string;
-}
+export type { PendingBashConfirmation };
 
 interface InternalBashConfirm extends PendingBashConfirmation {
 	resolve: (decision: "allow" | "deny") => void;

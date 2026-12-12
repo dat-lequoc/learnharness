@@ -346,7 +346,7 @@ export function QuestionDockBar({
 				type="button"
 				data-testid="teach-check-reveal"
 				onClick={onExpand}
-				className="dock-variant flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/40"
+				className="dock-variant flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/40 max-sm:gap-2.5 max-sm:px-3 max-sm:py-2"
 			>
 				<span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
 					<PlayIcon className="size-3.5" />
@@ -368,7 +368,7 @@ export function QuestionDockBar({
 			type="button"
 			data-testid="question-dock-bar"
 			onClick={onExpand}
-			className="dock-variant flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm transition-colors hover:bg-accent/40"
+			className="dock-variant flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm transition-colors hover:bg-accent/40 max-sm:px-3 max-sm:py-2"
 		>
 			<span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">
 				{label ??
@@ -1066,7 +1066,7 @@ function QuestionDockForm({
 			    is for dumping, soon dictated; the button submits); text mode
 			    keeps "Your answer" with Enter-to-submit. */}
 			<form
-				className="border-t border-border/60 p-1.5"
+				className="border-t border-border/60 p-1.5 max-sm:px-2 max-sm:py-1"
 				onSubmit={(e) => {
 					e.preventDefault();
 					submit();
@@ -1074,9 +1074,9 @@ function QuestionDockForm({
 			>
 				<div
 					data-testid={qd.mode === "text" ? "answer-field" : "thinking-field"}
-					className="rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
+					className="rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50 max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent"
 				>
-					<div className="flex items-center justify-between gap-2 px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+					<div className="flex items-center justify-between gap-2 px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground max-sm:px-1 max-sm:pt-0.5 max-sm:text-[10.5px]">
 						<span>{qd.mode === "text" ? "Your answer" : "YOUR THINKING"}</span>
 						{voiceCapture.capturing && (
 							<span
@@ -1116,7 +1116,7 @@ function QuestionDockForm({
 								}
 							}}
 							placeholder="Type your answer…"
-							className="field-sizing-content lh-input max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
+							className="field-sizing-content lh-input max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground max-sm:min-h-8 max-sm:px-1 max-sm:py-1"
 						/>
 					) : (
 						<PathInput
@@ -1148,7 +1148,7 @@ function QuestionDockForm({
 							}}
 							placeholder="Why this answer? Whatever comes to mind."
 							className={cn(
-								"field-sizing-content lh-input max-h-48 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground/70",
+								"field-sizing-content lh-input max-h-48 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground/70 max-sm:min-h-8 max-sm:px-1 max-sm:py-1 max-sm:text-[13px]",
 								// Phase-scaled prominence: teaching invites depth,
 								// probing stays quick.
 								phase === "teach" ? "min-h-[4.5rem]" : "min-h-10",
@@ -1163,8 +1163,8 @@ function QuestionDockForm({
 							“{voiceCapture.liveText}”
 						</div>
 					)}
-					<div className="flex items-center justify-between gap-2 p-1">
-						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
+					<div className="flex items-center justify-between gap-2 p-1 max-sm:px-0.5 max-sm:py-0.5">
+						<span aria-hidden className={cn("pl-1.5 text-xs text-muted-foreground", !compactionRunning && "max-sm:hidden")}>
 								{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
 						</span>
 						<div className="ml-auto flex items-center gap-1.5">
@@ -1187,7 +1187,7 @@ function QuestionDockForm({
 										}
 										void finishDictation().then(dispatch, () => {});
 									}}
-									className="h-9 rounded-[6px] px-3 text-sm font-medium"
+									className="h-9 rounded-[6px] px-3 text-sm font-medium max-sm:h-8 max-sm:px-2.5 max-sm:text-xs"
 								>
 									Skip &amp; send
 								</Button>
@@ -1195,7 +1195,7 @@ function QuestionDockForm({
 							<Button
 								type="submit"
 								disabled={!canSubmit || compactionRunning || preparing}
-								className="h-9 rounded-[6px] px-3.5 text-sm font-medium"
+								className="h-9 rounded-[6px] px-3.5 text-sm font-medium max-sm:h-8 max-sm:px-3 max-sm:text-xs"
 							>
 								Submit answer
 							</Button>

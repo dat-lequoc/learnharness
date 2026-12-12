@@ -537,7 +537,7 @@ function SourceExcerptBlock({
 		<figure
 			data-testid="md-source-excerpt"
 			data-source-kind={kind}
-			className="group/md relative my-5 rounded-xl border border-border/75 border-l-[3px] border-l-foreground/35 bg-card/65 px-5 py-4 text-foreground not-italic"
+			className="group/md relative my-5 rounded-xl border border-border/75 border-l-[3px] border-l-foreground/35 bg-card/65 px-5 py-4 text-foreground not-italic max-sm:my-3.5 max-sm:px-3.5 max-sm:py-3"
 		>
 			<figcaption className="mb-3 flex items-center justify-between gap-2 border-b border-border/50 pb-2 font-ui text-[11px] text-muted-foreground">
 				<span className="flex min-w-0 items-center gap-1.5">

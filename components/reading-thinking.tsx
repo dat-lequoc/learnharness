@@ -39,6 +39,7 @@ export function ReadingThinkingField({
 	steerDisabled = false,
 	claim,
 	inputRef,
+	attachedBelow = false,
 }: {
 	value: string;
 	revision: number;
@@ -57,6 +58,9 @@ export function ReadingThinkingField({
 	/** Primary dictation claim — true while the check is behind its reveal. */
 	claim: boolean;
 	inputRef?: RefObject<HTMLDivElement | null>;
+	/** Visually merges into the bottom dock shell below on small phones (<640px)
+	 *  so reading mode shows one compact unified card instead of two stacked boxes. */
+	attachedBelow?: boolean;
 }) {
 	const controller = useOptionalInteractionLayers();
 	const ownInputRef = useRef<HTMLDivElement>(null);
@@ -99,9 +103,17 @@ export function ReadingThinkingField({
 	return (
 		<div
 			data-testid="reading-thinking-field"
-			className="pointer-events-auto mb-2 rounded-2xl border bg-card/60 px-3 py-2 transition-colors focus-within:border-primary/50"
+			className={cn(
+				"group/rt pointer-events-auto mb-2 rounded-2xl border bg-card/60 px-3 py-2 transition-colors focus-within:border-primary/50",
+				attachedBelow && "max-sm:mb-0 max-sm:rounded-b-none max-sm:border-b-0 max-sm:bg-card max-sm:px-3 max-sm:py-1.5",
+			)}
 		>
-			<div className="flex items-center justify-between gap-2 pb-1">
+			<div
+				className={cn(
+					"flex items-center justify-between gap-2 pb-1",
+					!canSteer && !voiceCapture.capturing && "max-sm:hidden max-sm:group-focus-within/rt:flex",
+				)}
+			>
 				<div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
 					<span>Thinking while reading</span>
 					{voiceCapture.capturing && (
@@ -187,8 +199,8 @@ export function ReadingThinkingField({
 						e.currentTarget.blur();
 					}
 				}}
-				placeholder={onSteer ? "Whatever comes to mind as you read — or send to skip & steer…" : "Whatever comes to mind as you read."}
-				className="field-sizing-content lh-input max-h-40 w-full resize-none bg-transparent py-0.5 outline-none placeholder:text-muted-foreground/70"
+				placeholder={onSteer ? "Jot notes while reading — or send to skip…" : "Whatever comes to mind as you read."}
+				className="field-sizing-content lh-input max-h-40 w-full resize-none bg-transparent py-0.5 outline-none placeholder:text-muted-foreground/70 max-sm:text-[13px] max-sm:not-focus:data-[empty=true]:max-h-6 max-sm:not-focus:data-[empty=true]:overflow-hidden max-sm:not-focus:data-[empty=true]:whitespace-nowrap max-sm:not-focus:data-[empty=true]:before:block max-sm:not-focus:data-[empty=true]:before:truncate"
 			/>
 			{voiceCapture.capturing && voiceCapture.liveText && (
 				<div

@@ -584,6 +584,18 @@ body {
 	padding: 0.75rem 1rem;
 }
 
+@media (max-width: 639px) {
+	/* Melt inline-code box borders on phones so technical prose with many
+	   identifiers doesn't turn into dozens of tiny bounding boxes per paragraph. */
+	[data-streamdown="inline-code"] {
+		border-color: transparent;
+		padding-inline: 0.25rem;
+	}
+	[data-streamdown="code-block-body"] {
+		padding: 0.5rem 0.625rem;
+	}
+}
+
 /* Tables: hairline row rules + header underline, and a full outer border
    — actual RECTANGLES outlined on all four sides (owner note, chrome-melt
    tweaks 2026-09-19: the melt left the shape missing its left/right/top

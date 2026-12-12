@@ -30,7 +30,7 @@ const fractionRectSchema = Type.Object(
 	},
 	{
 		description:
-			"Optional normalized 0..1 page crop (e.g. top half: {x:0, y:0, width:1, height:0.5}, bottom half: {x:0, y:0.45, width:1, height:0.55}). Omit to show the full page.",
+			"Normalized 0..1 page crop tightly framing the target visual figure, diagram, table, or score (e.g. {x:0.06, y:0.18, width:0.88, height:0.34}, grounded in read's [y=top..bottom] coordinates). Prefer tight visual crops over full-page text dumps so visuals stay crisp on mobile and desktop.",
 	},
 );
 
@@ -92,7 +92,7 @@ const showPdfInput = Type.Object({
 		Type.Array(maskBoxSchema, {
 			maxItems: MAX_MASKS,
 			description:
-				"Optional opaque redaction bands (normalized 0..1 FULL-PAGE coordinates matching read's [y=top..bottom] blocks) painted directly over spoiler code listings or printed outputs so the learner reads 100% of the author's prose, figures, and NOTE boxes on the page while building the masked code themselves.",
+				"Optional surgical opaque redaction bands (normalized 0..1 FULL-PAGE coordinates matching read's [y=top..bottom] blocks) when a cropped figure or table itself contains a spoiler label or answer line that should be hidden.",
 		}),
 	),
 	highlights: Type.Optional(
@@ -191,11 +191,11 @@ export function createShowPdfTool(ctx: {
 		name: "show_pdf",
 		label: "show_pdf",
 		description:
-			"Show one page (or a cropped region) of a learner's PDF inline in the lesson immediately, with a page citation and optional caption, highlight boxes, or opaque code/answer `masks`. " +
-			"Instant and synchronous — appears right in the current turn (even alongside an explanation or right before a quiz/probe/coding_question). " +
-			"In Code Lab or interactive textbook exercises, pass `masks: [{ y, yEnd, label? }]` (using the exact normalized 0..1 `[y=top..bottom]` coordinates returned by `read`) to paint clean opaque redaction bands over EVERY spoiler code block and answer output on the page while keeping 100% of the author's surrounding prose, figures, and `NOTE` boxes readable in place. " +
-			"Use `crop` (normalized 0..1 x/y/width/height) when zooming into a specific page band, and optional `highlights` to frame a referenced region. " +
-			"The result only confirms what was shown — the image is not sent back to you; use `read({ path, offset, limit })` (or the `pdf` vision tool for scanned/diagram-dense pages) first so your page numbers, `masks`, and `crop` coordinates are grounded. " +
+			"Show a cropped visual figure, diagram, chart, table, or score (or a full-page visual plate) from a learner's PDF inline in the lesson immediately, with a page citation and optional caption, highlight boxes, or surgical `masks`. " +
+			"Instant and synchronous — appears right in the current turn alongside your explanation or right before a quiz/probe/coding_question. " +
+			"Pass a tight `crop` (normalized 0..1 x/y/width/height grounded in `read`'s `[y=0.00..1.00]` coordinates) around the specific figure or diagram rather than pasting full-page PDF text/code screenshots (which are tiny on mobile); teach the prose narrative natively in Markdown and crop only the visuals that illuminate it. " +
+			"Use optional `highlights` to call out a region inside the crop, or optional `masks` only if a cropped figure itself includes a small spoiler label. " +
+			"The result only confirms what was shown — the image is not sent back to you; use `read({ path, offset, limit })` (or the `pdf` vision tool for scanned/diagram-dense pages) first so your page numbers and `crop` coordinates are grounded. " +
 			"When a page is crowded and needs pixel-exact figure cropping plus precision arrows/labels, use `visual` with `pdf: { path, page }` instead (in teaching mode). " +
 			"Local PDF paths follow File access settings; use `ls` to discover allowed folders.",
 		parameters: showPdfInput,

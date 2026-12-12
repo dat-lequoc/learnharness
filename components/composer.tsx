@@ -163,7 +163,7 @@ export function Composer({
 			<BashConfirmBanner />
 			<form
 				data-testid="composer"
-				className="flex items-end gap-1.5 p-1.5"
+				className="flex items-end gap-1.5 p-1.5 max-sm:p-1"
 				onSubmit={(e) => {
 					e.preventDefault();
 					act();
@@ -198,7 +198,7 @@ export function Composer({
 				}}
 				placeholder={placeholder}
 				autoFocus={autoFocus}
-				className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
+				className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground max-sm:min-h-9 max-sm:px-2 max-sm:py-1.5"
 			/>
 			<AttachFilesButton editorRef={editorRef} />
 			{/* The button follows the text (owner report 2026-10-03): while
@@ -231,7 +231,7 @@ export function Composer({
 						aria-label={busy && !canSend ? "Stop" : "Send"}
 						disabled={!busy && !canSend}
 						className={cn(
-							"flex size-10 shrink-0 items-center justify-center rounded-[10px] transition-colors",
+							"flex size-10 shrink-0 items-center justify-center rounded-[10px] transition-colors max-sm:size-9",
 							busy && !canSend
 								? "bg-secondary text-foreground hover:bg-accent"
 								: "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40",
