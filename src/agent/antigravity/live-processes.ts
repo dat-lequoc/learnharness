@@ -144,3 +144,7 @@ export function clearSavedAgyConversation(owner: symbol, sessionId: string | und
 	if (!sessionId) return;
 	savedConversations.delete(savedKey(owner, sessionId));
 }
+
+export function clearAllSavedAgyConversations(): void {
+	savedConversations.clear();
+}

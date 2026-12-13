@@ -21,7 +21,9 @@ import {
 	readAgyVersion,
 	readMyAgyProfilesSync,
 	resolveAgyInvocation,
+	resolveEffectiveAntigravityProfile,
 } from "./binary.ts";
+import { clearAllSavedAgyConversations, retireAllLiveAgyProcesses } from "./live-processes.ts";
 
 export const ANTIGRAVITY_CLI_API = "antigravity-cli" as Api;
 
@@ -46,6 +48,8 @@ interface PersistedAgyConfig {
 	version: 1;
 	enabled: boolean;
 	profile: string;
+	/** Effective `my-agy` profile name when `profile === "default"` (e.g. `"clean"`). */
+	resolvedProfile?: string;
 	discoveredModels?: DiscoveredAgyModel[];
 	modelsFetchedAt?: number;
 	quota?: AntigravityQuotaSnapshot | null;
@@ -140,6 +144,10 @@ function readPersistedConfig(): PersistedAgyConfig | null {
 			version: 1,
 			enabled: typeof parsed.enabled === "boolean" ? parsed.enabled : true,
 			profile: typeof parsed.profile === "string" && parsed.profile.trim() ? parsed.profile.trim() : "default",
+			resolvedProfile:
+				typeof parsed.resolvedProfile === "string" && parsed.resolvedProfile.trim()
+					? parsed.resolvedProfile.trim()
+					: undefined,
 			discoveredModels: Array.isArray(parsed.discoveredModels) ? parsed.discoveredModels : undefined,
 			modelsFetchedAt: typeof parsed.modelsFetchedAt === "number" ? parsed.modelsFetchedAt : undefined,
 			quota: parsed.quota ?? null,
@@ -189,10 +197,16 @@ export function antigravityConnected(): boolean {
 
 export function setAntigravityEnabled(enabled: boolean): void {
 	const current = readPersistedConfig();
+	const profile = current?.profile ?? "default";
+	if (!enabled) {
+		retireAllLiveAgyProcesses();
+		clearAllSavedAgyConversations();
+	}
 	writePersistedConfig({
 		version: 1,
 		enabled,
-		profile: current?.profile ?? "default",
+		profile,
+		resolvedProfile: current?.resolvedProfile ?? resolveEffectiveAntigravityProfile(profile),
 		discoveredModels: current?.discoveredModels,
 		modelsFetchedAt: current?.modelsFetchedAt,
 		quota: current?.quota ?? cachedQuota,
@@ -201,27 +215,73 @@ export function setAntigravityEnabled(enabled: boolean): void {
 
 export function selectAntigravityProfile(profile: string): void {
 	const clean = profile.trim() || "default";
+	const resolved = resolveEffectiveAntigravityProfile(clean);
 	const current = readPersistedConfig();
+	const sameEffectiveProfile =
+		!!current &&
+		current.profile === clean &&
+		(current.resolvedProfile === resolved || (!current.resolvedProfile && resolved === "default"));
+
 	cachedQuota = null;
 	cachedQuotaError = null;
 	cachedModelsError = null;
-	writePersistedConfig({
-		version: 1,
-		enabled: true,
-		profile: clean,
-		// Reset cached models/quota when switching profile so fresh discovery runs
-		discoveredModels: undefined,
-		modelsFetchedAt: undefined,
-		quota: null,
-	});
-	// Preserve previous model list only if selecting the same profile
-	if (current && current.profile === clean) {
-		writePersistedConfig({
-			...current,
-			enabled: true,
-			profile: clean,
-		});
+	if (!sameEffectiveProfile) {
+		retireAllLiveAgyProcesses();
+		clearAllSavedAgyConversations();
 	}
+
+	writePersistedConfig(
+		sameEffectiveProfile
+			? {
+					...current,
+					enabled: true,
+					profile: clean,
+					resolvedProfile: resolved,
+				}
+			: {
+					version: 1,
+					enabled: true,
+					profile: clean,
+					resolvedProfile: resolved,
+					// Reset cached models/quota when switching profile so fresh discovery runs
+					discoveredModels: undefined,
+					modelsFetchedAt: undefined,
+					quota: null,
+				},
+	);
+}
+
+function syncResolvedProfileState(profile: string): { resolved: string; profileChanged: boolean } {
+	const resolved = resolveEffectiveAntigravityProfile(profile);
+	const cfg = readPersistedConfig();
+	const persistedMismatch =
+		!!cfg &&
+		((cfg.resolvedProfile !== undefined && cfg.resolvedProfile !== resolved) ||
+			(cfg.resolvedProfile === undefined &&
+				profile === "default" &&
+				resolved !== "default" &&
+				(cfg.quota?.accountId === "default" || cfg.modelsFetchedAt !== undefined)));
+	const memoryQuotaMismatch = !!cachedQuota?.accountId && cachedQuota.accountId !== resolved;
+	const profileChanged = persistedMismatch || memoryQuotaMismatch;
+	if (profileChanged) {
+		cachedQuota = null;
+		cachedQuotaError = null;
+		cachedModelsError = null;
+		retireAllLiveAgyProcesses();
+		clearAllSavedAgyConversations();
+		if (cfg) {
+			writePersistedConfig({
+				version: 1,
+				enabled: cfg.enabled,
+				profile: cfg.profile,
+				resolvedProfile: resolved,
+				discoveredModels: undefined,
+				modelsFetchedAt: undefined,
+				quota: null,
+			});
+		}
+	}
+	return { resolved, profileChanged };
 }
 
 /**
@@ -496,10 +556,13 @@ export function resolveAgyModelFlags(modelId: string, thinkingLevel?: ThinkingLe
 }
 
 export async function refreshAntigravityModels(options: { force?: boolean } = {}): Promise<DiscoveredAgyModel[]> {
+	const profile = getSelectedAntigravityProfile();
+	const { resolved, profileChanged } = syncResolvedProfileState(profile);
 	const cfg = readPersistedConfig();
 	const now = Date.now();
 	if (
 		!options.force &&
+		!profileChanged &&
 		cfg?.discoveredModels &&
 		cfg.discoveredModels.length > 0 &&
 		cfg.modelsFetchedAt &&
@@ -508,7 +571,6 @@ export async function refreshAntigravityModels(options: { force?: boolean } = {}
 		return cfg.discoveredModels;
 	}
 
-	const profile = getSelectedAntigravityProfile();
 	const inv = resolveAgyInvocation(["models"], profile);
 	if (!inv) return [...activeDiscoveredModels()];
 
@@ -520,6 +582,7 @@ export async function refreshAntigravityModels(options: { force?: boolean } = {}
 			updatePersistedConfig((cur) => ({
 				...cur,
 				profile,
+				resolvedProfile: resolved,
 				discoveredModels: parsed,
 				modelsFetchedAt: now,
 			}));
@@ -533,26 +596,28 @@ export async function refreshAntigravityModels(options: { force?: boolean } = {}
 
 export async function fetchAntigravityQuota(options: { force?: boolean } = {}): Promise<AntigravityQuotaSnapshot | null> {
 	if (!antigravityConnected()) return null;
+	const profile = getSelectedAntigravityProfile();
+	const { resolved, profileChanged } = syncResolvedProfileState(profile);
 	const cfg = readPersistedConfig();
 	const current = cachedQuota ?? cfg?.quota ?? null;
 	const now = Date.now();
-	if (!options.force && current && now - current.fetchedAt < QUOTA_TTL_MS) {
+	if (!options.force && !profileChanged && current && now - current.fetchedAt < QUOTA_TTL_MS) {
 		return current;
 	}
 
-	const profile = getSelectedAntigravityProfile();
 	const inv = resolveAgyInvocation(["usage"], profile);
 	if (!inv) return current;
 
 	try {
 		const { stdout } = await execAgyCommand(inv, { timeoutMs: 25_000 });
-		const snapshot = parseAgyUsageOutput(stdout, profile, now);
+		const snapshot = parseAgyUsageOutput(stdout, resolved, now);
 		if (snapshot.groups.length > 0) {
 			cachedQuota = snapshot;
 			cachedQuotaError = null;
 			updatePersistedConfig((cur) => ({
 				...cur,
 				profile,
+				resolvedProfile: resolved,
 				quota: snapshot,
 			}));
 			return snapshot;
@@ -609,22 +674,26 @@ export async function getAntigravityStatus(options: { refreshQuota?: boolean; re
 		];
 	}
 
+	const { profileChanged } = authenticated
+		? syncResolvedProfileState(activeProfile)
+		: { profileChanged: false };
+
 	let quota: AntigravityQuotaSnapshot | null = cachedQuota ?? readPersistedConfig()?.quota ?? null;
 	if (authenticated) {
-		if (options.refreshModels || options.refreshQuota) {
+		if (profileChanged || options.refreshModels || options.refreshQuota) {
 			await Promise.all([
-				refreshAntigravityModels({ force: options.refreshModels || options.refreshQuota }),
-				fetchAntigravityQuota({ force: options.refreshQuota }).then((q) => {
+				refreshAntigravityModels({ force: profileChanged || options.refreshModels || options.refreshQuota }),
+				fetchAntigravityQuota({ force: profileChanged || options.refreshQuota }).then((q) => {
 					quota = q;
 				}),
 			]);
 		} else {
-			// Populate lazily if never fetched yet
+			// Populate lazily if never fetched yet or past TTL
 			const cfg = readPersistedConfig();
 			if (!cfg?.discoveredModels?.length) {
 				await refreshAntigravityModels({ force: false });
 			}
-			if (!quota) {
+			if (!quota || Date.now() - quota.fetchedAt >= QUOTA_TTL_MS) {
 				quota = await fetchAntigravityQuota({ force: false });
 			}
 		}

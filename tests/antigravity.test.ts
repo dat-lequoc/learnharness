@@ -40,8 +40,11 @@ import {
 	parseAgyUsageOutput,
 	parseMyAgyList,
 	READ_ATTACHED_IMAGE_TOOL,
+	readMyAgyDefaultProfile,
 	resolveAgyModelFlags,
+	resolveEffectiveAntigravityProfile,
 	retireAllLiveAgyProcesses,
+	selectAntigravityProfile,
 	toAgyInput,
 	toAgyStreamJsonInput,
 } from "../src/agent/antigravity.ts";
@@ -1295,6 +1298,246 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});
+
+	test("retires parked process and ignores saved conversation when underlying my-agy default profile changes externally", async () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "lh-fake-agy-profile-switch-"));
+		const fakeCliPath = path.join(dir, "fake-agy-switch.mjs");
+		const cfgDir = path.join(dir, "my-agy-cfg");
+		writeFileSync(
+			fakeCliPath,
+			`
+import * as readline from "node:readline";
+const args = process.argv.slice(2);
+const convIdx = args.indexOf("--conversation");
+const resumedId = convIdx >= 0 ? args[convIdx + 1] : "";
+const profileTag = process.env.FAKE_ACTIVE_PROFILE || "unknown";
+function emit(obj) { process.stdout.write(JSON.stringify(obj) + "\\n"); }
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+	if (!line.trim()) return;
+	const parsed = JSON.parse(line);
+	if (parsed.event !== "user") return;
+	const reply = "profile=" + profileTag + " resumed=" + (resumedId || "none");
+	emit({ event: "init", conversation_id: "conv-" + profileTag, init: { model: "gemini-4-neon-xhigh" } });
+	emit({ event: "step_update", step_update: { step_index: 1, state: "DONE", step_type: "agent_response", text_delta: reply } });
+	emit({ event: "result", result: { conversation_id: "conv-" + profileTag, status: "SUCCESS", response: reply } });
+});
+`,
+		);
+
+		let activeDefault = "008";
+		let spawnCount = 0;
+		const spawnedArgs: string[][] = [];
+		const streamFn = createAntigravityStreamFunction(
+			(args, options) => {
+				spawnCount++;
+				spawnedArgs.push(args);
+				return spawn(process.execPath, [fakeCliPath, ...args], {
+					cwd: options.cwd,
+					env: { ...options.env, FAKE_ACTIVE_PROFILE: activeDefault },
+					stdio: "pipe",
+				});
+			},
+			() => "default",
+			(p) => (p === "default" ? activeDefault : p),
+		);
+		const model = {
+			id: "gemini-4-neon",
+			name: "Gemini 4 Neon",
+			api: "antigravity-cli" as const,
+			provider: "antigravity",
+			baseUrl: "",
+			reasoning: true,
+			input: ["text", "image"] as ("text" | "image")[],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 1_000_000,
+			maxTokens: 65_536,
+		};
+
+		try {
+			// Verify helper reads MY_AGY_CONFIG/default cleanly
+			const { mkdirSync } = await import("node:fs");
+			mkdirSync(cfgDir, { recursive: true });
+			writeFileSync(path.join(cfgDir, "default"), "008\n", "utf8");
+			assert.equal(readMyAgyDefaultProfile(dir, { MY_AGY_CONFIG: cfgDir }), "008");
+			assert.equal(
+				resolveEffectiveAntigravityProfile("default", {
+					homeDir: dir,
+					env: { MY_AGY_CONFIG: cfgDir },
+					findMyAgy: () => "/usr/local/bin/my-agy",
+				}),
+				"008",
+			);
+			writeFileSync(path.join(cfgDir, "default"), "clean\n", "utf8");
+			assert.equal(
+				resolveEffectiveAntigravityProfile("default", {
+					homeDir: dir,
+					env: { MY_AGY_CONFIG: cfgDir },
+					findMyAgy: () => "/usr/local/bin/my-agy",
+				}),
+				"clean",
+			);
+
+			const sysMsg: Message = { role: "system", content: "Helper", timestamp: Date.now() };
+			const u1: Message = { role: "user", content: "Turn 1", timestamp: Date.now() };
+			const a1 = await streamFn(model, normalizeContext({ messages: [sysMsg, u1] }), {
+				sessionId: "profile-switch-sess",
+				reasoning: "xhigh",
+			}).result();
+			assert.equal(spawnCount, 1);
+			assert.equal(a1.stopReason, "stop");
+			assert.equal(a1.content[0]?.type === "text" ? a1.content[0].text : "", "profile=008 resumed=none");
+
+			// Simulate external `my-agy use clean` while Turn 1's 008 process is parked!
+			activeDefault = "clean";
+			const u2: Message = { role: "user", content: "Turn 2", timestamp: Date.now() };
+			const a2 = await streamFn(model, normalizeContext({ messages: [sysMsg, u1, a1, u2] }), {
+				sessionId: "profile-switch-sess",
+				reasoning: "xhigh",
+			}).result();
+			assert.equal(spawnCount, 2, "must spawn fresh process instead of reusing 008 parked child");
+			assert.equal(
+				spawnedArgs[1]!.includes("--conversation"),
+				false,
+				"must NOT pass old 008 conversation ID to new clean profile",
+			);
+			assert.equal(a2.stopReason, "stop");
+			assert.equal(a2.content[0]?.type === "text" ? a2.content[0].text : "", "profile=clean resumed=none");
+		} finally {
+			retireAllLiveAgyProcesses();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("recovers transparently when a parked agy process fails pre-output with unknown model key MODEL_PLACEHOLDER_M535", async () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "lh-fake-agy-m535-"));
+		const fakeCliPath = path.join(dir, "fake-agy-m535.mjs");
+
+		writeFileSync(
+			fakeCliPath,
+			`
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { spawn } from "node:child_process";
+import * as readline from "node:readline";
+
+const cwd = process.cwd();
+const spawnNum = Number(process.env.FAKE_SPAWN_NUM || "1");
+const mcpCfg = JSON.parse(fs.readFileSync(path.join(cwd, ".agents", "mcp_config.json"), "utf8"));
+const srv = mcpCfg.mcpServers.learnharness;
+const mcpProc = spawn(srv.command, srv.args, { cwd, env: { ...process.env, ...(srv.env || {}) }, stdio: ["pipe", "pipe", "inherit"] });
+
+let rpcSeq = 1;
+let askRpcId = null;
+function sendRpc(method, params) {
+	const id = rpcSeq++;
+	mcpProc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\\n");
+	return id;
+}
+function emit(obj) { process.stdout.write(JSON.stringify(obj) + "\\n"); }
+
+sendRpc("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "fake-agy", version: "1.0" } });
+
+readline.createInterface({ input: mcpProc.stdout }).on("line", (line) => {
+	if (!line.trim()) return;
+	const msg = JSON.parse(line);
+	if (msg.id === askRpcId && msg.result) {
+		// Spawn 1 simulates the stale parked process losing MODEL_PLACEHOLDER_M535 after hours idle
+		emit({
+			event: "result",
+			result: {
+				conversation_id: "conv-stale-008",
+				status: "ERROR",
+				error: "agent executor error: generating and executing: unknown model key MODEL_PLACEHOLDER_M535: model not found",
+			},
+		});
+		setTimeout(() => process.exit(1), 10);
+	}
+});
+
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+	if (!line.trim()) return;
+	const parsed = JSON.parse(line);
+	if (parsed.event !== "user") return;
+	if (spawnNum === 1) {
+		emit({ event: "init", conversation_id: "conv-stale-008", init: { model: "gemini-4-neon-xhigh" } });
+		emit({ event: "step_update", step_update: { step_index: 1, state: "ACTIVE", step_type: "tool", tool_name: "call_mcp_tool", tool_info: { parameters: { ServerName: "learnharness", ToolName: "ask_user_question", Arguments: { question: "Mode?" } } } } });
+		askRpcId = sendRpc("tools/call", { name: "ask_user_question", arguments: { question: "Mode?" } });
+	} else {
+		const text = "Recovered cleanly on fresh process (spawn " + spawnNum + ")";
+		emit({ event: "init", conversation_id: "conv-fresh-clean", init: { model: "gemini-4-neon-xhigh" } });
+		emit({ event: "step_update", step_update: { step_index: 1, state: "DONE", step_type: "agent_response", text_delta: text } });
+		emit({ event: "result", result: { conversation_id: "conv-fresh-clean", status: "SUCCESS", response: text } });
+	}
+});
+`,
+		);
+
+		let spawnCount = 0;
+		const streamFn = createAntigravityStreamFunction(
+			(args, options) => {
+				spawnCount++;
+				return spawn(process.execPath, [fakeCliPath, ...args], {
+					cwd: options.cwd,
+					env: { ...options.env, FAKE_SPAWN_NUM: String(spawnCount) },
+					stdio: "pipe",
+				});
+			},
+			() => "default",
+			() => "clean",
+		);
+		const askTool: Tool = {
+			name: "ask_user_question",
+			description: "Ask user",
+			parameters: Type.Object({ question: Type.String() }),
+		};
+		const model = {
+			id: "gemini-4-neon",
+			name: "Gemini 4 Neon",
+			api: "antigravity-cli" as const,
+			provider: "antigravity",
+			baseUrl: "",
+			reasoning: true,
+			input: ["text", "image"] as ("text" | "image")[],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 1_000_000,
+			maxTokens: 65_536,
+		};
+
+		try {
+			const sysMsg: Message = { role: "system", content: "Tutor", toolsAdded: [askTool], timestamp: Date.now() };
+			const u1: Message = { role: "user", content: "Teach me inference engineering", timestamp: Date.now() };
+			const t1 = await streamFn(model, normalizeContext({ messages: [sysMsg, u1] }), {
+				sessionId: "m535-recover-sess",
+				reasoning: "xhigh",
+			}).result();
+			assert.equal(spawnCount, 1);
+			assert.equal(t1.stopReason, "toolUse");
+			const call = t1.content.find((b) => b.type === "toolCall");
+			assert.ok(call && call.type === "toolCall");
+
+			const tr: Message = {
+				role: "toolResult",
+				toolCallId: call.id,
+				toolName: "ask_user_question",
+				content: [{ type: "text", text: "Read offline then probe" }],
+				isError: false,
+				timestamp: Date.now(),
+			};
+			const t2 = await streamFn(model, normalizeContext({ messages: [sysMsg, u1, t1, tr] }), {
+				sessionId: "m535-recover-sess",
+				reasoning: "xhigh",
+			}).result();
+			assert.equal(spawnCount, 2, "must automatically replay once on a fresh process after M535 stale error");
+			assert.equal(t2.stopReason, "stop");
+			assert.equal(
+				t2.content[0]?.type === "text" ? t2.content[0].text : "",
+				"Recovered cleanly on fresh process (spawn 2)",
+			);
+		} finally {
+			retireAllLiveAgyProcesses();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
 });
 
 describe("Antigravity CLI catalog & settings integration", () => {
@@ -1353,6 +1596,17 @@ describe("Antigravity CLI catalog & settings integration", () => {
 
 			setAntigravityEnabled(false);
 			assert.equal(antigravityConnected(), false);
+
+			// selectAntigravityProfile persists profile + resolvedProfile and clears stale quota/models
+			selectAntigravityProfile("clean");
+			const saved = JSON.parse(readFileSync(path.join(dir, "antigravity-cli.json"), "utf8")) as {
+				profile: string;
+				resolvedProfile?: string;
+				enabled: boolean;
+			};
+			assert.equal(saved.enabled, true);
+			assert.equal(saved.profile, "clean");
+			assert.equal(saved.resolvedProfile, "clean");
 		} finally {
 			agyBinaryOverride.current = prevOverride;
 			if (prevSettings !== null) writeFileSync(SETTINGS_FILE, prevSettings, "utf-8");

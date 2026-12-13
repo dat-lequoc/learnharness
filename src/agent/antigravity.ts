@@ -37,7 +37,9 @@ export {
 	getMyAgyBinary,
 	parseAgyVersion,
 	parseMyAgyList,
+	readMyAgyDefaultProfile,
 	resolveAgyInvocation,
+	resolveEffectiveAntigravityProfile,
 	type AgyInvocation,
 } from "./antigravity/binary.ts";
 
@@ -47,6 +49,7 @@ export {
 	agyMaxParkedProcesses,
 	AGY_LIVE_PROCESS_IDLE_TIMEOUT_MS,
 	AGY_MAX_PARKED_PROCESSES,
+	clearAllSavedAgyConversations,
 	retireAllLiveAgyProcesses,
 } from "./antigravity/live-processes.ts";
 export {

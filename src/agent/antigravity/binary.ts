@@ -75,7 +75,7 @@ export function resolveExecutable(name: string, lookup: BinaryLookup, envOverrid
 	return null;
 }
 
-export function getAgyBinary(env: NodeJS.ProcessEnv = process.env): string | null {
+export function getAgyBinary(env: Record<string, string | undefined> = process.env): string | null {
 	return resolveExecutable(
 		"agy",
 		{ env, platform: process.platform, homeDir: os.homedir(), isExecutable: isExecutableFile },
@@ -83,7 +83,7 @@ export function getAgyBinary(env: NodeJS.ProcessEnv = process.env): string | nul
 	);
 }
 
-export function getMyAgyBinary(env: NodeJS.ProcessEnv = process.env): string | null {
+export function getMyAgyBinary(env: Record<string, string | undefined> = process.env): string | null {
 	if (process.platform === "win32") return null;
 	return resolveExecutable(
 		"my-agy",
@@ -238,18 +238,49 @@ export function parseMyAgyList(raw: string, activeProfile: string): AntigravityP
 	return profiles;
 }
 
+/** Read the current `my-agy` default profile name from `~/.config/my-agy/default`, if present. */
+export function readMyAgyDefaultProfile(
+	homeDir: string = os.homedir(),
+	env: Record<string, string | undefined> = process.env,
+): string | null {
+	const cfgDir = env.MY_AGY_CONFIG?.trim() || path.join(homeDir, ".config", "my-agy");
+	try {
+		const name = fs.readFileSync(path.join(cfgDir, "default"), "utf8").trim();
+		return name || null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Resolve `"default"` to the underlying `my-agy` default profile name (e.g.
+ * `"clean"` or `"008"`) when `my-agy` is present so caches, parked `agy`
+ * processes, and saved `--conversation` IDs never leak across external
+ * `my-agy use <profile>` switches.
+ */
+export function resolveEffectiveAntigravityProfile(
+	profile: string = "default",
+	options: {
+		homeDir?: string;
+		env?: Record<string, string | undefined>;
+		findMyAgy?: () => string | null;
+	} = {},
+): string {
+	const clean = profile.trim() || "default";
+	if (clean !== "default") return clean;
+	const env = options.env ?? process.env;
+	const hasMyAgy = options.findMyAgy ? options.findMyAgy() !== null : getMyAgyBinary(env) !== null;
+	if (!hasMyAgy) return "default";
+	return readMyAgyDefaultProfile(options.homeDir ?? os.homedir(), env) ?? "default";
+}
+
 /** Fast synchronous fallback reading `~/.config/my-agy/profiles/*.env` without spawning a subprocess. */
 export function readMyAgyProfilesSync(activeProfile: string, homeDir: string = os.homedir()): AntigravityProfileSummary[] {
 	const cfgDir = process.env.MY_AGY_CONFIG?.trim() || path.join(homeDir, ".config", "my-agy");
 	const profDir = path.join(cfgDir, "profiles");
 	if (!fs.existsSync(profDir)) return [];
 
-	let defaultName = "";
-	try {
-		defaultName = fs.readFileSync(path.join(cfgDir, "default"), "utf8").trim();
-	} catch {
-		// no default file yet
-	}
+	const defaultName = readMyAgyDefaultProfile(homeDir) ?? "";
 
 	const entries: AntigravityProfileSummary[] = [];
 	try {

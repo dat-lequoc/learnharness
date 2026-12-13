@@ -20,7 +20,7 @@ import {
 import { getCurrentTools } from "@earendil-works/pi-ai/utils/transcript";
 import { configurationForReuse, conversationForReuse } from "../claude-code/reuse-context.ts";
 import { offerWorkerContinuation } from "../worker-request-admission.ts";
-import { buildAgyEnv, cleanCliOutput, resolveAgyInvocation } from "./binary.ts";
+import { buildAgyEnv, cleanCliOutput, resolveAgyInvocation, resolveEffectiveAntigravityProfile } from "./binary.ts";
 import { getSelectedAntigravityProfile, resolveAgyModelFlags } from "./catalog.ts";
 import { parseAgyStreamLine, type AgyStreamEvent, type AgyUsage } from "./cli-events.ts";
 import {
@@ -189,6 +189,16 @@ function isErrorStepState(state: string): boolean {
 function isDoneStepState(state: string): boolean {
 	const upper = state.toUpperCase();
 	return upper === "DONE" || upper === "STATE_DONE";
+}
+
+function isRecoverableStaleSessionError(message: string): boolean {
+	return (
+		/unknown model key|model not found/i.test(message) ||
+		/conversation\b.*\bnot found/i.test(message) ||
+		/trajectory\b.*\bnot found/i.test(message) ||
+		/not eligible|PERMISSION_DENIED|SUBSCRIPTION_REQUIRED|unauthenticated|invalid_grant/i.test(message) ||
+		/stream input cancelled|process exited|exited with code/i.test(message)
+	);
 }
 
 class AgyTurn {
@@ -447,6 +457,8 @@ class AgyProcess implements LiveAgyProcess {
 	private stagedImageCount: number;
 	private turnAutoContinuations = 0;
 	private userCycleAutoContinuations = 0;
+	private handedOff = false;
+	private onRecoverablePreOutputFailure: (() => void) | undefined;
 
 	constructor(
 		private readonly child: ChildProcessWithoutNullStreams,
@@ -464,9 +476,37 @@ class AgyProcess implements LiveAgyProcess {
 			priorPlanExists: false,
 			ranPrepToolThisTurn: false,
 		},
+		onRecoverablePreOutputFailure?: () => void,
 	) {
 		this.stagedImageCount = initialStagedImages;
 		this.agyConversationId = initialConversationId;
+		this.onRecoverablePreOutputFailure = onRecoverablePreOutputFailure;
+	}
+
+	isHandedOff(): boolean {
+		return this.handedOff;
+	}
+
+	private tryRecoverPreOutputFailure(message: string, forceRecoverable = false): boolean {
+		if (
+			this.handedOff ||
+			!this.onRecoverablePreOutputFailure ||
+			this.turn.started ||
+			this.turn.finished ||
+			this.signal?.aborted
+		) {
+			return false;
+		}
+		if (!forceRecoverable && !isRecoverableStaleSessionError(message)) {
+			return false;
+		}
+		const retry = this.onRecoverablePreOutputFailure;
+		this.onRecoverablePreOutputFailure = undefined;
+		this.handedOff = true;
+		clearSavedAgyConversation(this.owner, this.sessionId);
+		this.kill();
+		retry();
+		return true;
 	}
 
 	start(stdinLine: string, signal: AbortSignal | undefined): void {
@@ -480,7 +520,8 @@ class AgyProcess implements LiveAgyProcess {
 
 		this.child.once("error", (error) => {
 			console.error("agy CLI process failed:", error);
-			this.turn.fail(START_FAILED_MESSAGE, "error");
+			if (this.tryRecoverPreOutputFailure(START_FAILED_MESSAGE, true)) return;
+			if (!this.handedOff) this.turn.fail(START_FAILED_MESSAGE, "error");
 			this.handleClose(START_FAILED_MESSAGE);
 		});
 
@@ -507,7 +548,7 @@ class AgyProcess implements LiveAgyProcess {
 	}
 
 	handleBridgeCall(call: PendingAgyToolCall): void {
-		if (this.stopping || this.closed) return;
+		if (this.handedOff || this.stopping || this.closed) return;
 		this.queuedCalls.push(call);
 		if (this.turn.finished) return;
 		if (this.sawToolStepForTurn) {
@@ -585,6 +626,7 @@ class AgyProcess implements LiveAgyProcess {
 		results: ToolResultMessage[],
 		signal: AbortSignal | undefined,
 		trailingUsers: Message[] = [],
+		onRecoverablePreOutputFailure?: () => void,
 	): void {
 		removeLiveAgyProcess(this);
 		const admitted = this.admitted;
@@ -600,6 +642,7 @@ class AgyProcess implements LiveAgyProcess {
 		this.admitTimer = undefined;
 		this.conversation = structuredClone(conversationForReuse(messages));
 		this.turn = turn;
+		this.onRecoverablePreOutputFailure = onRecoverablePreOutputFailure;
 		this.workerOwner = undefined;
 		this.setSignal(signal);
 		if (this.stopping) return;
@@ -657,6 +700,7 @@ class AgyProcess implements LiveAgyProcess {
 		messages: Message[],
 		trailingUserMessages: Message[],
 		signal: AbortSignal | undefined,
+		onRecoverablePreOutputFailure?: () => void,
 	): void {
 		removeLiveAgyProcess(this);
 		this.admitted = [];
@@ -669,6 +713,7 @@ class AgyProcess implements LiveAgyProcess {
 		this.admitTimer = undefined;
 		this.conversation = structuredClone(conversationForReuse(messages));
 		this.turn = turn;
+		this.onRecoverablePreOutputFailure = onRecoverablePreOutputFailure;
 		this.workerOwner = undefined;
 		this.setSignal(signal);
 		if (this.stopping || this.closed) return;
@@ -772,6 +817,8 @@ class AgyProcess implements LiveAgyProcess {
 	}
 
 	private readonly abort = () => {
+		if (this.handedOff) return;
+		this.onRecoverablePreOutputFailure = undefined;
 		this.turn.fail(ABORT_MESSAGE, "aborted");
 		this.kill();
 	};
@@ -784,7 +831,7 @@ class AgyProcess implements LiveAgyProcess {
 	}
 
 	private handleLine(line: string): void {
-		if (this.stopping || !line.trim()) return;
+		if (this.handedOff || this.stopping || !line.trim()) return;
 		const event = parseAgyStreamLine(line);
 		if (!event) return;
 		if (this.turn.finished) {
@@ -804,6 +851,16 @@ class AgyProcess implements LiveAgyProcess {
 
 		if ((event.type === "init" || event.type === "result") && event.conversationId) {
 			this.agyConversationId = event.conversationId;
+		}
+		if (
+			event.type === "result" &&
+			event.status.toUpperCase() !== "SUCCESS" &&
+			event.status.toUpperCase() !== "CANCELED"
+		) {
+			const msg = event.error || `agy CLI finished with status ${event.status}`;
+			if (this.tryRecoverPreOutputFailure(msg)) {
+				return;
+			}
 		}
 		if (
 			event.type === "result" &&
@@ -871,8 +928,9 @@ class AgyProcess implements LiveAgyProcess {
 		clearTimeout(this.killTimer);
 		clearTimeout(this.admitTimer);
 		removeLiveAgyProcess(this);
+		const recovered = !this.stopping && this.tryRecoverPreOutputFailure(message, true);
 		this.setSignal(undefined);
-		if (!this.turn.finished) {
+		if (!recovered && !this.handedOff && !this.turn.finished) {
 			this.turn.fail(message, "error");
 		}
 		this.bridge.close().catch((error: unknown) => {
@@ -914,6 +972,7 @@ function continueLiveProcess(
 	configuration: unknown,
 	messages: Message[],
 	signal: AbortSignal | undefined,
+	onRecoverablePreOutputFailure: () => void,
 ): boolean {
 	const lastNonSystem = messages.findLast((m) => m.role !== "system");
 	if (lastNonSystem?.role === "user") {
@@ -921,7 +980,7 @@ function continueLiveProcess(
 		if (idleProc instanceof AgyProcess) {
 			const trailingUsers = idleProc.canContinueUserTurn(owner, sessionId, configuration, messages);
 			if (trailingUsers) {
-				idleProc.continueUserTurn(turn, messages, trailingUsers, signal);
+				idleProc.continueUserTurn(turn, messages, trailingUsers, signal, onRecoverablePreOutputFailure);
 				return true;
 			}
 			idleProc.kill();
@@ -953,7 +1012,7 @@ function continueLiveProcess(
 		proc.kill();
 		return false;
 	}
-	proc.continueTurn(turn, messages, results, signal, trailingUsers);
+	proc.continueTurn(turn, messages, results, signal, trailingUsers, onRecoverablePreOutputFailure);
 	return true;
 }
 
@@ -989,6 +1048,7 @@ async function startProcess(
 	owner: symbol,
 	configuration: unknown,
 	profile: string,
+	allowSavedResume = true,
 ): Promise<void> {
 	if (options?.signal?.aborted) {
 		turn.fail(ABORT_MESSAGE, "aborted");
@@ -998,7 +1058,9 @@ async function startProcess(
 	// Retire any superseded live process for this session before launching a replacement.
 	retireLiveAgyProcessesForSession(owner, options?.sessionId);
 
-	const resumed = resolveSavedConversationResume(owner, options?.sessionId, configuration, context.messages);
+	const resumed = allowSavedResume
+		? resolveSavedConversationResume(owner, options?.sessionId, configuration, context.messages)
+		: null;
 	const input = resumed
 		? toAgyIncrementalUserInput(context.messages, resumed.trailingUsers)
 		: toAgyInput(context.messages);
@@ -1012,6 +1074,7 @@ async function startProcess(
 		callbacks: {
 			onCall: (call) => agyProcess?.handleBridgeCall(call),
 			onError: (err) => {
+				if (agyProcess?.isHandedOff()) return;
 				turn.fail(err.message, "error");
 				agyProcess?.kill();
 			},
@@ -1044,6 +1107,18 @@ async function startProcess(
 		return;
 	}
 
+	const onResumeFailure = resumed
+		? () => {
+				startProcess(runAgy, turn, model, context, options, owner, configuration, profile, false).catch(
+					(error: unknown) => {
+						const aborted = options?.signal?.aborted === true;
+						const msg = aborted ? ABORT_MESSAGE : error instanceof Error ? error.message : START_FAILED_MESSAGE;
+						turn.fail(msg, aborted ? "aborted" : "error");
+					},
+				);
+			}
+		: undefined;
+
 	agyProcess = new AgyProcess(
 		child,
 		bridge,
@@ -1055,6 +1130,7 @@ async function startProcess(
 		input.attachedImages.size,
 		resumed?.conversationId ?? "",
 		computeTeachingContinuationEligibility(context.messages),
+		onResumeFailure,
 	);
 	agyProcess.start(toAgyStreamJsonInput(bridge.resolvePromptImages(input.promptText)), options?.signal);
 }
@@ -1062,28 +1138,52 @@ async function startProcess(
 export function createAntigravityStreamFunction(
 	runAgy: RunAgy = createAgyLauncher(),
 	getProfile: () => string = getSelectedAntigravityProfile,
+	resolveProfileKey: (profile: string) => string = resolveEffectiveAntigravityProfile,
 ): StreamFunction<Api, SimpleStreamOptions> {
 	const owner = Symbol("antigravity agy-cli stream owner");
 	return (model, context, options) => {
 		const stream = createAssistantMessageEventStream();
 		const turn = new AgyTurn(stream, model);
 		const profile = getProfile();
+		const effectiveProfile = resolveProfileKey(profile);
 		const effort = options?.reasoning ?? "default";
 		const configuration = {
 			request: configurationForReuse(model, context, effort),
-			profile,
+			profile: effectiveProfile,
 		};
 
-		if (continueLiveProcess(turn, owner, options?.sessionId, configuration, context.messages, options?.signal)) {
+		const launchFresh = (allowSavedResume: boolean) => {
+			const freshProfile = getProfile();
+			const freshConfiguration = {
+				request: configuration.request,
+				profile: resolveProfileKey(freshProfile),
+			};
+			startProcess(
+				runAgy,
+				turn,
+				model,
+				context,
+				options,
+				owner,
+				freshConfiguration,
+				freshProfile,
+				allowSavedResume,
+			).catch((error: unknown) => {
+				const aborted = options?.signal?.aborted === true;
+				const msg = aborted ? ABORT_MESSAGE : error instanceof Error ? error.message : START_FAILED_MESSAGE;
+				turn.fail(msg, aborted ? "aborted" : "error");
+			});
+		};
+
+		if (
+			continueLiveProcess(turn, owner, options?.sessionId, configuration, context.messages, options?.signal, () => {
+				launchFresh(false);
+			})
+		) {
 			return stream;
 		}
 
-		startProcess(runAgy, turn, model, context, options, owner, configuration, profile).catch((error: unknown) => {
-			const aborted = options?.signal?.aborted === true;
-			const msg = aborted ? ABORT_MESSAGE : error instanceof Error ? error.message : START_FAILED_MESSAGE;
-			turn.fail(msg, aborted ? "aborted" : "error");
-		});
-
+		launchFresh(true);
 		return stream;
 	};
 }
