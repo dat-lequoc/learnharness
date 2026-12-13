@@ -17,3 +17,7 @@ Concretely: first investigate and plan rigorously (asking the user design questi
 # Local Changelog (`CHANGELOG.md`)
 
 When finishing any change request or bug fix, **always append a concise bullet line to `CHANGELOG.md`** summarizing what was requested/fixed and which files were added or modified. This keeps local customizations clearly tracked for future upstream merges.
+
+# Always Retest Live in the Exact Triggering Situation
+
+Whenever you change any prompt, tool contract, model/stream adapter, or agent/UI behavior, **always run a real live retest on the exact scenario or transcript state that exposed the problem** and inspect the actual new output before declaring the task done. Unit tests, typechecks, and offline smoke builds are required but never sufficient on their own — verify the real live behavior end-to-end every single time.
