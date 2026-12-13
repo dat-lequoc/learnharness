@@ -144,3 +144,51 @@ test("the question card stand-in mirrors the pending card: options, I don't know
 	assert.equal(ask.options.firstElementChild!.children.length, 2, "option + the empty Other field");
 	assert.equal(ask.confidence, null);
 });
+
+test("AnsweredCard autoFold keeps the current just-answered question open, auto-folds when superseded, and toggles on click", async () => {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const answer = buildAnswer(quizQD(), { values: ["Zero"], confidence: 70, thinking: "Gravity keeps acting." });
+	try {
+		// 1. Just answered (autoFold = false) -> arrives expanded with options + Why
+		await act(async () =>
+			root.render(
+				<AppearanceProvider initialAppearance={{ adaptiveQuestions: false }} initialTheme={DEFAULT_THEME}>
+					<AnsweredCard answer={answer} input={quizInput} toolCallId="q_current" autoFold={false} />
+				</AppearanceProvider>,
+			),
+		);
+		let card = host.querySelector<HTMLElement>('[data-testid="answered-card"]')!;
+		assert.equal(card.getAttribute("data-folded"), null, "just-answered card starts expanded");
+		assert.ok(host.querySelector('[data-testid="tucked-explanation"]'), "Why toggle visible while expanded");
+		assert.ok(host.querySelector('[data-testid="answered-card-fold"]'), "Fold button available");
+
+		// 2. Next question is answered -> autoFold transitions false -> true -> auto-folds immediately
+		await act(async () =>
+			root.render(
+				<AppearanceProvider initialAppearance={{ adaptiveQuestions: false }} initialTheme={DEFAULT_THEME}>
+					<AnsweredCard answer={answer} input={quizInput} toolCallId="q_current" autoFold={true} />
+				</AppearanceProvider>,
+			),
+		);
+		card = host.querySelector<HTMLElement>('[data-testid="answered-card"]')!;
+		assert.equal(card.getAttribute("data-folded"), "true", "previous question auto-folds once superseded");
+		assert.equal(host.querySelector('[data-testid="tucked-explanation"]'), null, "options and Why collapse away");
+		assert.match(card.textContent ?? "", /correct/i);
+
+		// 3. Clicking the folded bar unfolds it; clicking Fold collapses it back
+		await act(async () => card.click());
+		card = host.querySelector<HTMLElement>('[data-testid="answered-card"]')!;
+		assert.equal(card.getAttribute("data-folded"), null, "clicking folded row unfolds it");
+		assert.ok(host.querySelector('[data-testid="tucked-explanation"]'));
+
+		const foldBtn = host.querySelector<HTMLButtonElement>('[data-testid="answered-card-fold"]')!;
+		await act(async () => foldBtn.click());
+		card = host.querySelector<HTMLElement>('[data-testid="answered-card"]')!;
+		assert.equal(card.getAttribute("data-folded"), "true", "clicking Fold collapses it back");
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+	}
+});

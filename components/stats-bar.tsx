@@ -90,13 +90,13 @@ export function StatsBar({
 		if (!el) return;
 		const measure = (width: number) => {
 			if (width <= 0) return;
-			const effective = width - (hasLeadingSlot ? 150 : 0);
+			const effective = width - (hasLeadingSlot ? 135 : 0);
 			const next: "wide" | "compact" | "ghost" | "tight" =
 				effective < 350
 					? "tight"
 					: effective < 480
 						? "ghost"
-						: effective < 580
+						: effective < 575
 							? "compact"
 							: "wide";
 			setSizeTier((prev) => (prev === next ? prev : next));

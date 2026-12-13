@@ -754,10 +754,11 @@ export function DictationBar({ dictation, disabled = false }: { dictation: Dicta
 					aria-label={error ? `Dictation failed: ${error}` : "Start dictation"}
 					data-testid="dictation-toggle"
 					className={cn(
-						"flex h-6 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border border-border/50 bg-card/55 px-2 text-xs text-muted-foreground transition-colors hover:border-border hover:bg-accent/70 hover:text-foreground",
-						"group-data-[ghost=true]/stats:border-0 group-data-[ghost=true]/stats:bg-transparent group-data-[ghost=true]/stats:px-1 group-data-[ghost=true]/stats:hover:bg-accent/60",
+						"flex h-6 w-full items-center justify-center gap-1 whitespace-nowrap rounded-full border border-border/50 bg-card/55 px-2.5 text-xs text-muted-foreground transition-colors hover:border-border hover:bg-accent/70 hover:text-foreground",
+						"group-data-[compact=true]/stats:px-2",
+						"group-data-[ghost=true]/stats:border-0 group-data-[ghost=true]/stats:bg-accent/35 group-data-[ghost=true]/stats:px-1.5 group-data-[ghost=true]/stats:hover:bg-accent/70",
 						"max-sm:border-0 max-sm:bg-transparent max-sm:px-1 max-sm:text-[11px]",
-						error && "max-w-[11rem] border-destructive/40 text-destructive",
+						error && "border-destructive/40 text-destructive",
 					)}
 				>
 					<MicIcon className="size-3 shrink-0" />

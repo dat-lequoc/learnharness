@@ -10,7 +10,7 @@ import { SubmittedImages } from "./submitted-images";
 import { usePageSurfaceBoundary, SurfaceRegion } from "./plugin-surfaces";
 import { findSurfaceBoundary } from "./plugin-surface-targets";
 import { scheduleOpeningSubmission } from "./plugin-submission-opening";
-import { activeProblemOccurrenceOf, buildAnswer, QUESTION_TOOLS, toClientQuestion, type AppearanceSettings, type PluginSubmission, type PluginSubmissionTarget, type QuestionData } from "@/src/core";
+import { activeProblemOccurrenceOf, buildAnswer, QUESTION_TOOLS, readPluginQuestionAnswer, toClientQuestion, type AppearanceSettings, type PluginSubmission, type PluginSubmissionTarget, type QuestionData } from "@/src/core";
 import { validatePluginBuiltinSubmissionAnswer } from "@/src/core";
 import { visibleQueuedSteers } from "@/components/session-core";
 import { SetupDialog } from "@/components/setup-dialog";
@@ -549,6 +549,34 @@ export function Chat({
 	const sourceTextParts = useMemo(() => firstSourceTextParts(messages), [messages]);
 	const newestTurnFrom = newestLearnerTurnFrom(messages);
 	const sideEntries = useMemo(() => sideEntryPoints(nativeMessages, messages), [nativeMessages, messages]);
+	const latestAnsweredQuestionKey = useMemo(() => {
+		let latest: string | null = null;
+		for (let mi = 0; mi < messages.length; mi++) {
+			const m = messages[mi]!;
+			if (m.role !== "assistant") continue;
+			for (let pi = 0; pi < m.parts.length; pi++) {
+				const part = m.parts[pi]!;
+				if (part.pluginQuestion?.status === "posed") {
+					const ans = readPluginQuestionAnswer(part.result?.details ?? part.output, part.pluginQuestion.snapshot);
+					if (ans) {
+						latest = `plugin:${part.pluginQuestion.snapshot.questionId || part.toolCallId || `${mi}:${pi}`}`;
+					}
+					continue;
+				}
+				if (
+					(part.type === "tool-quiz" ||
+						part.type === "tool-probe" ||
+						part.type === "tool-ask_user_question" ||
+						part.type === "tool-explain" ||
+						part.type === "tool-recall") &&
+					part.state === "output-available"
+				) {
+					latest = part.toolCallId || `${mi}:${pi}`;
+				}
+			}
+		}
+		return latest;
+	}, [messages]);
 
 	// The reattach settled terminal → the sync-and-continue seam (below).
 	setReattachSettled(() => reattachSettledRef.current());
@@ -2365,9 +2393,18 @@ export function Chat({
 															}} />;
 														// Pending/streaming questions live in the dock, not the
 														// transcript; answered ones render as graded records.
+														// Earlier answered questions auto-fold to save space, while
+														// the most recently answered question stays expanded.
 														if (part.state === "output-available") {
+															const answerKey = part.toolCallId || `${mi}:${pi}`;
 															return (
-																<AnsweredCard key={pi} answer={part.output as QuestionAnswerData} input={part.input} toolCallId={part.toolCallId} />
+																<AnsweredCard
+																	key={pi}
+																	answer={part.output as QuestionAnswerData}
+																	input={part.input}
+																	toolCallId={part.toolCallId}
+																	autoFold={latestAnsweredQuestionKey !== null && answerKey !== latestAnsweredQuestionKey}
+																/>
 															);
 														}
 														return null;

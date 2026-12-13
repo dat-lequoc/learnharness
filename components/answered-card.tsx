@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { ConfidenceReadout } from "@/components/confidence-rail";
 import { AnsweredOptionRow, ANSWERED_OPTION_LIST } from "@/components/question-option-presentation";
+import { QuestionPreview } from "@/components/question-preview";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { SubmittedImages } from "./submitted-images";
 import { ThinkingBlock } from "@/components/thinking-block";
@@ -40,10 +42,31 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
  * client — the card reveals his answer, the committed correct answer, and
  * the explanation, with NO verdict chips (owner ruling 2026-09-27).
  */
-export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answer: QuestionAnswerData; input?: unknown; toolCallId?: string }) {
+export function AnsweredCard({
+	answer: savedAnswer,
+	input,
+	toolCallId,
+	autoFold,
+}: {
+	answer: QuestionAnswerData;
+	input?: unknown;
+	toolCallId?: string;
+	/** True for earlier answered questions so they auto-fold to save vertical
+	 *  space while the most recently answered question (`autoFold={false}`)
+	 *  stays expanded. Omit in standalone renders for always-expanded output. */
+	autoFold?: boolean;
+}) {
 	const answer = answerForPresentation(savedAnswer, input);
 	const optionLetters = answeredOptionLetters(savedAnswer, input);
 	const [whyOpen, setWhyOpen] = useDisclosure("why"); // the tucked explanation (predictions, owner 2026-10-03)
+	const [folded, setFolded] = useState(() => Boolean(autoFold));
+	const prevAutoFoldRef = useRef(autoFold);
+	useEffect(() => {
+		if (prevAutoFoldRef.current !== autoFold) {
+			prevAutoFoldRef.current = autoFold;
+			setFolded(Boolean(autoFold));
+		}
+	}, [autoFold]);
 
 	// ADAPT QUESTION LAYOUT on the record (owner, session-appearance-layout):
 	// an answered question gets two columns exactly when its question card
@@ -65,16 +88,16 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 	const [rem, setRem] = useState(16);
 	useEffect(() => {
 		const card = cardRef.current;
-		if (!adaptable || near || !card) return;
+		if (!adaptable || folded || near || !card) return;
 		const io = new IntersectionObserver((entries) => {
 			if (entries.some((e) => e.isIntersecting)) setNear(true);
 		}, { root: scrollParent(card), rootMargin: "100% 0px" });
 		io.observe(card);
 		return () => io.disconnect();
-	}, [adaptable, near]);
+	}, [adaptable, folded, near]);
 	useEffect(() => {
 		const card = cardRef.current;
-		if (!adaptable || !near || !card) return;
+		if (!adaptable || folded || !near || !card) return;
 		// The card's inner width (its padding included, borders not) is the
 		// question card's budget in the dock: the same transcript width.
 		const measure = () => {
@@ -85,10 +108,10 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 		const ro = new ResizeObserver(measure);
 		ro.observe(card);
 		return () => ro.disconnect();
-	}, [adaptable, near]);
+	}, [adaptable, folded, near]);
 	const fontKey = layoutFontKey(appearance);
 	const geometry = questionCardGeometry(rem);
-	const request: QuestionLayoutRequest | null = adaptable && near && cardInner > 0
+	const request: QuestionLayoutRequest | null = adaptable && !folded && near && cardInner > 0
 		? { available: cardInner, base: geometry.base, floor: geometry.floor, key: fontKey }
 		: null;
 	const multiSelect = (answer.kind === "quiz" ? parseQuizInput(input)?.multiSelect : parseAskInput(input)?.multiSelect) ?? false;
@@ -123,6 +146,41 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 		? { gridTemplateColumns: `minmax(0, 1fr) calc(${columns.answer}px - ${ANSWER_COLUMN_INSET_CSS})`, columnGap: COLUMN_GAP_CSS }
 		: undefined;
 
+	const isQuiz = answer.kind === "quiz";
+	const isExplain = answer.kind === "explain";
+
+	if (folded) {
+		return (
+			<button
+				type="button"
+				onClick={() => setFolded(false)}
+				aria-expanded={false}
+				data-testid="answered-card"
+				data-folded="true"
+				className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl border border-border/70 bg-card/65 px-3.5 py-2.5 text-left text-sm text-card-foreground transition-colors hover:border-border hover:bg-accent/40 max-sm:px-3 max-sm:py-2"
+			>
+				<span className="flex shrink-0 items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+					<span>{label}</span>
+					{answer.dismissed ? (
+						<StatusBadge text="skipped" />
+					) : isQuiz ? (
+						answer.dontKnow ? (
+							<StatusBadge text="didn't know" />
+						) : answer.correct ? (
+							<StatusBadge text="correct" color="var(--lh-success)" />
+						) : (
+							<StatusBadge text="incorrect" color="var(--lh-error)" />
+						)
+					) : null}
+				</span>
+				<span className="min-w-0 flex-1 text-muted-foreground">
+					<QuestionPreview>{answer.questionText}</QuestionPreview>
+				</span>
+				<ChevronDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+			</button>
+		);
+	}
+
 	if (answer.dismissed) {
 		return (
 			<div className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
@@ -131,8 +189,6 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 		);
 	}
 
-	const isQuiz = answer.kind === "quiz";
-	const isExplain = answer.kind === "explain";
 	const selectedIdx = new Set(answer.answers.map((a) => a.index));
 	const correctIdx = new Set(answer.correctIndices ?? []);
 	// The question's own context rides the ORIGINAL CALL, not the answer
@@ -171,19 +227,32 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 			    card is exactly the stacked one. */}
 			<div className={columns ? "grid" : "contents"} style={columnStyle}>
 			<div ref={questionColRef} className={columns ? "min-w-0 [&>*:last-child]:mb-0" : "contents"}>
-			<div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-				{/* The tool's OWN name first (owner 2026-10-09): probe-phase
-			    cards label Probe/Recall — the phase boundary visible in the
-			    transcript. No `tool` on old records: kind labels as before. */}
-				{label}
-				{isQuiz &&
-					(answer.dontKnow ? (
-						<StatusBadge text="didn't know" />
-					) : answer.correct ? (
-						<StatusBadge text="correct" color="var(--lh-success)" />
-					) : (
-						<StatusBadge text="incorrect" color="var(--lh-error)" />
-					))}
+			<div className="mb-1 flex items-center justify-between gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+				<span className="flex items-center gap-2">
+					{/* The tool's OWN name first (owner 2026-10-09): probe-phase
+				    cards label Probe/Recall — the phase boundary visible in the
+				    transcript. No `tool` on old records: kind labels as before. */}
+					{label}
+					{isQuiz &&
+						(answer.dontKnow ? (
+							<StatusBadge text="didn't know" />
+						) : answer.correct ? (
+							<StatusBadge text="correct" color="var(--lh-success)" />
+						) : (
+							<StatusBadge text="incorrect" color="var(--lh-error)" />
+						))}
+				</span>
+				{autoFold !== undefined && (
+					<button
+						type="button"
+						data-testid="answered-card-fold"
+						aria-label="Fold question"
+						onClick={() => setFolded(true)}
+						className="-my-0.5 inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium normal-case tracking-normal text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+					>
+						Fold <ChevronUpIcon aria-hidden className="size-3" />
+					</button>
+				)}
 			</div>
 			<div ref={questionTextRef} className="mb-3 font-medium">
 				<ToolContentResponse>{answer.questionText}</ToolContentResponse>

@@ -101,7 +101,7 @@ export function AccessModeControl() {
 					className={cn(
 						"flex h-6 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border border-border/50 bg-card/55 px-2 text-xs text-muted-foreground transition-colors hover:border-border hover:bg-accent/70 hover:text-foreground cursor-pointer",
 						"group-data-[compact=true]/stats:w-6 group-data-[compact=true]/stats:px-0",
-						"group-data-[ghost=true]/stats:w-5 group-data-[ghost=true]/stats:border-0 group-data-[ghost=true]/stats:bg-transparent group-data-[ghost=true]/stats:hover:bg-accent/60",
+						"group-data-[ghost=true]/stats:w-5 group-data-[ghost=true]/stats:border-0 group-data-[ghost=true]/stats:bg-transparent group-data-[ghost=true]/stats:px-0 group-data-[ghost=true]/stats:hover:bg-accent/60",
 						"max-sm:w-5 max-sm:border-0 max-sm:bg-transparent max-sm:px-0",
 					)}
 				>

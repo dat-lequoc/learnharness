@@ -284,7 +284,7 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 			>
 				<ModelPickerPill
 					data-testid="stats-model"
-					className="min-w-0 max-w-[12rem] group-data-[compact=true]/stats:max-w-[9.5rem] group-data-[tight=true]/stats:max-w-[8rem]"
+					className="min-w-[4.5rem] max-w-[14rem] shrink"
 					onClick={() => openMenu("model")}
 					aria-expanded={open === "model"}
 				>{effectiveId ? prettyModel(effectiveId) : "—"}</ModelPickerPill>
