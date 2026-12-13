@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { Loader2Icon, MicIcon } from "lucide-react";
 import { useSettingsDialog } from "@/components/settings/settings-dialog";
 import { Hint } from "@/components/ui/hint";
+import { cn } from "@/lib/utils";
 import { DICTATION_SAMPLE_RATE } from "@/src/core";
 import { useDictationLanguage } from "@/components/dictation-preference";
 import { setDictationActive } from "@/components/dictation-state";
@@ -752,16 +753,21 @@ export function DictationBar({ dictation, disabled = false }: { dictation: Dicta
 					disabled={disabled || blocked}
 					aria-label={error ? `Dictation failed: ${error}` : "Start dictation"}
 					data-testid="dictation-toggle"
-					className="flex h-7 w-full min-w-[5.75rem] items-center justify-center gap-1.5 rounded-md border border-border/50 bg-card/50 px-2.5 text-xs text-muted-foreground/80 shadow-lg backdrop-blur transition-colors hover:border-border hover:text-foreground max-sm:h-6 max-sm:w-auto max-sm:min-w-fit max-sm:shrink-0 max-sm:gap-1 max-sm:border-0 max-sm:bg-transparent max-sm:px-1 max-sm:text-[11px] max-sm:shadow-none max-sm:backdrop-blur-none"
+					className={cn(
+						"flex h-6 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border border-border/50 bg-card/55 px-2 text-xs text-muted-foreground transition-colors hover:border-border hover:bg-accent/70 hover:text-foreground",
+						"group-data-[ghost=true]/stats:border-0 group-data-[ghost=true]/stats:bg-transparent group-data-[ghost=true]/stats:px-1 group-data-[ghost=true]/stats:hover:bg-accent/60",
+						"max-sm:border-0 max-sm:bg-transparent max-sm:px-1 max-sm:text-[11px]",
+						error && "max-w-[11rem] border-destructive/40 text-destructive",
+					)}
 				>
-					<MicIcon className="size-3.5 shrink-0" />
-					<span className="max-w-full truncate">{error ?? "Dictate"}</span>
+					<MicIcon className="size-3 shrink-0" />
+					<span className={cn("truncate", !error && "group-data-[tight=true]/stats:sr-only")}>{error ?? "Dictate"}</span>
 				</button>
 			</Hint>
 		);
 	}
 	return (
-		<div className="flex w-full min-w-0 items-center gap-2" data-testid="dictation-bar">
+		<div className="flex w-full min-w-0 items-center gap-1.5" data-testid="dictation-bar">
 			<Hint label="Stop dictation (Esc)" side="top">
 				<button
 					type="button"
@@ -770,9 +776,9 @@ export function DictationBar({ dictation, disabled = false }: { dictation: Dicta
 					disabled={phase === "stopping"}
 					aria-label="Stop dictation"
 					data-testid="dictation-toggle"
-					className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-destructive/10 px-2 text-xs font-medium text-destructive transition-colors hover:bg-destructive/20"
+					className="flex h-6 shrink-0 items-center gap-1 rounded-full bg-destructive/10 px-2 text-xs font-medium text-destructive transition-colors hover:bg-destructive/20"
 				>
-					{phase === "stopping" ? <Loader2Icon className="size-3.5 animate-spin" /> : <MicIcon className="size-3.5" />}
+					{phase === "stopping" ? <Loader2Icon className="size-3 animate-spin" /> : <MicIcon className="size-3" />}
 					Stop
 				</button>
 			</Hint>

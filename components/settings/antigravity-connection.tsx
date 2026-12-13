@@ -301,20 +301,18 @@ export function AntigravityQuotaPill({
 	const hintLabel = `Google (agy CLI) quota: ${pct}% remaining${resetLabel ? ` (resets in ${resetLabel})` : ""} — click to refresh`;
 
 	return (
-		<Hint label={hintLabel} side="bottom">
+		<Hint label={hintLabel} side="top">
 			<button
 				type="button"
 				data-testid="antigravity-quota-pill"
 				onClick={() => void fetchAntigravityStatus(true)}
-				className="flex items-center gap-1.5 rounded-full border bg-card/85 px-2.5 py-1 text-xs shadow-lg backdrop-blur transition-colors hover:border-border hover:bg-muted max-sm:gap-1 max-sm:border-0 max-sm:bg-transparent max-sm:px-1 max-sm:py-0.5 max-sm:shadow-none max-sm:backdrop-blur-none"
+				className="flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border/50 bg-card/55 px-2 text-xs transition-colors hover:border-border hover:bg-accent/70 group-data-[ghost=true]/stats:border-0 group-data-[ghost=true]/stats:bg-transparent group-data-[ghost=true]/stats:px-1 group-data-[ghost=true]/stats:hover:bg-accent/60 max-sm:border-0 max-sm:bg-transparent max-sm:px-1"
 			>
-				<span className="h-1.5 w-8 overflow-hidden rounded-full bg-muted max-sm:hidden">
-					<span
-						className={`block h-full ${barColorClass(pct, isClaudeOrGpt ? "claude" : "gemini")}`}
-						style={{ width: `${Math.max(0, Math.min(100, pct))}%` }}
-					/>
-				</span>
-				<span className="font-mono text-[11px] text-card-foreground">{rounded}%</span>
+				<span
+					aria-hidden
+					className={`size-1.5 shrink-0 rounded-full ${barColorClass(pct, isClaudeOrGpt ? "claude" : "gemini")}`}
+				/>
+				<span className="font-mono text-[11px] tabular-nums text-card-foreground">{rounded}%</span>
 			</button>
 		</Hint>
 	);

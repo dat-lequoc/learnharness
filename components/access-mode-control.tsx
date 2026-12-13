@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	CheckIcon,
-	ChevronUpIcon,
 	FilePenIcon,
 	ShieldAlertIcon,
 	ShieldCheckIcon,
@@ -14,6 +13,7 @@ import {
 	type AccessMode,
 	type PendingBashConfirmation,
 } from "@/src/core";
+import { Hint } from "@/components/ui/hint";
 import { cn } from "@/lib/utils";
 
 export const ACCESS_MODE_OPTIONS: ReadonlyArray<{
@@ -92,23 +92,30 @@ export function AccessModeControl() {
 
 	return (
 		<div ref={containerRef} className="relative shrink-0" data-testid="access-mode-control">
-			<button
-				type="button"
-				data-testid="access-mode-trigger"
-				aria-expanded={open}
-				onClick={() => setOpen((o) => !o)}
-				className="flex items-center gap-1.5 whitespace-nowrap rounded-full border bg-card/85 px-2.5 py-1 text-xs text-muted-foreground shadow-lg backdrop-blur transition-colors hover:border-border hover:bg-muted hover:text-foreground cursor-pointer max-sm:gap-0.5 max-sm:border-0 max-sm:bg-transparent max-sm:px-1 max-sm:py-0.5 max-sm:shadow-none max-sm:backdrop-blur-none"
-			>
-				<ActiveIcon className="size-3.5 shrink-0" />
-				<span className="max-sm:sr-only">{active.label}</span>
-				<ChevronUpIcon className={cn("size-3 shrink-0 transition-transform max-sm:hidden", !open && "rotate-180")} />
-			</button>
+			<Hint label={`Permissions: ${active.label}`} side="top">
+				<button
+					type="button"
+					data-testid="access-mode-trigger"
+					aria-expanded={open}
+					onClick={() => setOpen((o) => !o)}
+					className={cn(
+						"flex h-6 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border border-border/50 bg-card/55 px-2 text-xs text-muted-foreground transition-colors hover:border-border hover:bg-accent/70 hover:text-foreground cursor-pointer",
+						"group-data-[compact=true]/stats:w-6 group-data-[compact=true]/stats:px-0",
+						"group-data-[ghost=true]/stats:w-5 group-data-[ghost=true]/stats:border-0 group-data-[ghost=true]/stats:bg-transparent group-data-[ghost=true]/stats:hover:bg-accent/60",
+						"max-sm:w-5 max-sm:border-0 max-sm:bg-transparent max-sm:px-0",
+					)}
+				>
+					<ActiveIcon className="size-3.5 shrink-0" />
+					<span className="max-sm:sr-only group-data-[compact=true]/stats:sr-only">{active.label}</span>
+					<span aria-hidden className="text-xs text-muted-foreground max-sm:hidden group-data-[compact=true]/stats:hidden">▾</span>
+				</button>
+			</Hint>
 
 			{open && (
 				<div
 					data-testid="access-mode-menu"
 					role="menu"
-					className="absolute bottom-full right-0 z-50 mb-1.5 min-w-[11.5rem] rounded-xl border border-border bg-card p-1.5 text-xs shadow-xl sm:right-auto sm:left-0"
+					className="absolute bottom-full right-0 z-50 mb-1.5 min-w-[11.5rem] rounded-xl border border-border bg-card p-1.5 text-xs shadow-xl"
 				>
 					{ACCESS_MODE_OPTIONS.map((opt) => {
 						const Icon = opt.Icon;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { CLAUDE_CODE_PROVIDER, sessionCacheHitRate, subscriptionLabels, subscriptionLabel, type cliContextWindowOf, type SessionPricing, type TurnUsage } from "@/src/core";
 import { formatTokens, formatUsd, planCostLabel, prettyModel } from "@/components/usage-format";
@@ -10,6 +10,8 @@ import { usePopoverDismiss } from "@/components/popover-dismiss";
 import { INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
 import { useInteractionLayers } from "@/components/interaction-layers";
 import { cn } from "@/lib/utils";
+
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 export function formatContextMeasurement(tokens: number | null, limit: number | null): string {
 	const numerator = tokens === null ? "?" : formatTokens(tokens);
@@ -80,6 +82,37 @@ export function StatsBar({
 }) {
 	const [open, setOpen] = useState(false);
 	const [selectedModel, setSelectedModel] = useState<string | undefined>();
+	const [sizeTier, setSizeTier] = useState<"wide" | "compact" | "ghost" | "tight">("wide");
+	const hasLeadingSlot = Boolean(leadingSlot);
+	const rowRef = useRef<HTMLDivElement>(null);
+	useIsoLayoutEffect(() => {
+		const el = rowRef.current;
+		if (!el) return;
+		const measure = (width: number) => {
+			if (width <= 0) return;
+			const effective = width - (hasLeadingSlot ? 150 : 0);
+			const next: "wide" | "compact" | "ghost" | "tight" =
+				effective < 350
+					? "tight"
+					: effective < 480
+						? "ghost"
+						: effective < 580
+							? "compact"
+							: "wide";
+			setSizeTier((prev) => (prev === next ? prev : next));
+		};
+		measure(el.getBoundingClientRect().width);
+		if (typeof ResizeObserver === "undefined") return;
+		const ro = new ResizeObserver((entries) => {
+			const w = entries[0]?.borderBoxSize?.[0]?.inlineSize ?? el.getBoundingClientRect().width;
+			measure(w);
+		});
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, [hasLeadingSlot]);
+	const compact = sizeTier !== "wide";
+	const ghost = sizeTier === "ghost" || sizeTier === "tight";
+	const tight = sizeTier === "tight";
 	const modelChanged = useCallback((model: string | undefined) => {
 		setSelectedModel(model);
 		onModelChange?.(model);
@@ -109,12 +142,16 @@ export function StatsBar({
 
 	return (
 		<div
+			ref={rowRef}
 			data-testid="stats-bar"
+			data-compact={compact ? "true" : undefined}
+			data-ghost={ghost ? "true" : undefined}
+			data-tight={tight ? "true" : undefined}
 			// pointer-events-auto: the sticky composer wrapper is pointer-events-none
 			// (so its transparent gradient area never blocks scrolling) — this row
 			// must re-enable events or every control on it is dead (the model-
 			// control wave caught this live: buttons rendered, clicks never landed).
-			className="pointer-events-auto relative flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1.5 px-2 pt-2 text-xs text-muted-foreground sm:gap-3 sm:px-3 max-sm:flex-nowrap max-sm:gap-x-1 max-sm:gap-y-0 max-sm:overflow-x-auto max-sm:px-1 max-sm:pt-1 max-sm:text-[11px] max-sm:[scrollbar-width:none] [&::-webkit-scrollbar]:max-sm:hidden"
+			className="pointer-events-auto group/stats relative flex flex-nowrap items-center justify-between gap-1.5 px-2 pt-1.5 text-xs text-muted-foreground data-[compact=true]:gap-1 data-[compact=true]:px-1.5 data-[ghost=true]:gap-0.5 data-[ghost=true]:px-1 max-sm:gap-0.5 max-sm:overflow-x-auto max-sm:px-1 max-sm:pt-1 max-sm:text-[11px] max-sm:[scrollbar-width:none] [&::-webkit-scrollbar]:max-sm:hidden"
 		>
 			{/* The summary button + its popover: the popover anchors to this
 			    wrapper, CENTERED over the button itself (owner, stats round 2)
@@ -124,11 +161,11 @@ export function StatsBar({
 			    counted as outside — the asymmetry the owner observed. */}
 			{/* The leading slot (2026-10-04): the leftmost control surface —
 			    the home composer's mode switch. */}
-			{leadingSlot}
+			{leadingSlot && <div className="shrink-0">{leadingSlot}</div>}
 			{/* The left side: the session-data summary — only once a session
 			    exists (turns). Pre-chat renders nothing (see the header). */}
 			{(chatId || turns.length > 0) && (
-			<div ref={barRef} style={{ anchorName }}>
+			<div ref={barRef} style={{ anchorName }} className="shrink-0">
 				{/* No tooltip — the numbers describe themselves and the popover
 			    speaks on click (owner, subtlety round 2026-09-25). */}
 			<button
@@ -137,8 +174,8 @@ export function StatsBar({
 				aria-expanded={open}
 				data-testid="stats-summary"
 				className={cn(
-					"flex items-center gap-1.5 whitespace-nowrap tabular-nums transition-colors hover:text-foreground",
-					subscription && "max-sm:[&>*:not(:first-child)]:hidden",
+					"flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full px-1.5 tabular-nums transition-colors hover:bg-accent/60 hover:text-foreground group-data-[compact=true]/stats:px-1 group-data-[ghost=true]/stats:px-0.5",
+					subscription && "max-sm:[&>*:not(:first-child)]:hidden group-data-[compact=true]/stats:[&>*:not(:first-child)]:hidden",
 				)}
 			>
 				<span data-testid="stats-context">
@@ -214,17 +251,17 @@ export function StatsBar({
 			</div>
 			)}
 			{/* The middle slot: dictation (owner, 2026-09-17). flex-1 lets the
-			    meter expand into the row's free width; min-w-[6.25rem] prevents
-			    narrow desktop containers (Right Study Rail / 540px bottom dock)
-			    from crushing Dictate to 0px before flex-wrap wraps the row. */}
+			    recording meter expand into the row's free width while idle
+			    Dictate stays a natural-width control centered in the space. */}
 			{dictationSlot && (
-				<div className="flex min-w-[6.25rem] flex-1 items-center justify-center max-sm:min-w-fit">{dictationSlot}</div>
+				<div className="flex min-w-fit flex-1 items-center justify-center has-[[data-testid='dictation-bar']]:min-w-[6.5rem]">{dictationSlot}</div>
 			)}
-			{/* The model + thinking control — one controller for the conversation
-			    agents (prober/teacher); the record's `turns` above still folds
-			    the ACTUAL models billed, regardless of what the picker says. */}
-			<AccessModeControl />
-			<ModelControl chatId={chatId} onModelChange={modelChanged} />
+			{/* The right cluster: permissions + quota + model + thinking —
+			    grouped tightly on one single line. */}
+			<div className="flex min-w-0 items-center gap-1 group-data-[ghost=true]/stats:gap-0.5">
+				<AccessModeControl />
+				<ModelControl chatId={chatId} onModelChange={modelChanged} />
+			</div>
 		</div>
 	);
 }

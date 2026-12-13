@@ -275,7 +275,7 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 	};
 
 	return (
-		<div ref={containerRef} className="relative flex items-center gap-1.5" data-testid="model-control">
+		<div ref={containerRef} className="relative flex min-w-0 items-center gap-1 group-data-[ghost=true]/stats:gap-0.5" data-testid="model-control">
 			<AntigravityQuotaPill provider={effectiveProvider} modelId={effectiveId} />
 			<Hint
 				label={effectiveId ? `${effectiveProvider ? `${effectiveProvider}:` : ""}${effectiveId}` : "Model selector"}
@@ -284,6 +284,7 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 			>
 				<ModelPickerPill
 					data-testid="stats-model"
+					className="min-w-0 max-w-[12rem] group-data-[compact=true]/stats:max-w-[9.5rem] group-data-[tight=true]/stats:max-w-[8rem]"
 					onClick={() => openMenu("model")}
 					aria-expanded={open === "model"}
 				>{effectiveId ? prettyModel(effectiveId) : "—"}</ModelPickerPill>
@@ -298,6 +299,7 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 			>
 				<ModelPickerPill
 					data-testid="stats-thinking"
+					className="shrink-0"
 					onClick={() => {
 						if (entry === undefined) return;
 						openMenu("thinking");

@@ -4041,7 +4041,7 @@ export function DockOverlay({
 					</div>
 					{/* The stats row: pinned at the bottom of the right rail in rail
 					    mode, or beneath the composer/question shell in bottom mode. */}
-					<div className={isRail ? "shrink-0 border-t border-border/60 bg-card/25 px-1 pb-2 pt-0.5" : undefined}>
+					<div className={isRail ? "shrink-0 border-t border-border/60 bg-card/25 px-0.5 pb-1.5 pt-0.5" : undefined}>
 						<StatsBar
 							portalHostRef={statsPortalHostRef}
 							turns={turns}
