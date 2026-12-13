@@ -1536,6 +1536,7 @@ describe("prompt composition", () => {
 		] as const) {
 			assert.ok(prompt.includes("asymmetry"), `${name} carries the option craft (moved out of tool descriptions)`);
 			assert.ok(prompt.includes('Test the knowledge itself, never "what the chapter says."'), `${name} bans textbook-recall meta-framing`);
+			assert.ok(prompt.includes("Earned complexity, never decorative clutter."), `${name} distinguishes earned depth from decorative clutter`);
 			assert.ok(prompt.includes("TRANSCRIBED SPEECH"), `${name} reads dictated thinking leniently`);
 			assert.ok(prompt.includes("thinkingWhileReading"), `${name} knows the reading channel`);
 		}
