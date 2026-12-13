@@ -214,10 +214,11 @@ export function StatsBar({
 			</div>
 			)}
 			{/* The middle slot: dictation (owner, 2026-09-17). flex-1 lets the
-			    meter expand into the row's free width; justify-center keeps the
-			    lone idle mic button visually centered. */}
+			    meter expand into the row's free width; min-w-[6.25rem] prevents
+			    narrow desktop containers (Right Study Rail / 540px bottom dock)
+			    from crushing Dictate to 0px before flex-wrap wraps the row. */}
 			{dictationSlot && (
-				<div className="flex min-w-0 flex-1 items-center justify-center max-sm:min-w-fit">{dictationSlot}</div>
+				<div className="flex min-w-[6.25rem] flex-1 items-center justify-center max-sm:min-w-fit">{dictationSlot}</div>
 			)}
 			{/* The model + thinking control — one controller for the conversation
 			    agents (prober/teacher); the record's `turns` above still folds

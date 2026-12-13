@@ -592,7 +592,7 @@ readline.createInterface({ input: process.stdin }).once("line", async (raw) => {
 		emit({ event: "step_update", step_update: { step_index: 2, state: "DONE", step_type: "tool", tool_name: "call_mcp_tool", tool_info: { name: "call_mcp_tool", error: { message: "MCP tool call to server \\"learnharness\\" timed out after 3m0s: context deadline exceeded" } } } });
 		emit({ event: "step_update", step_update: { step_index: 3, state: "DONE", step_type: "agent_response", text_delta: "The quiz prompt timed out while waiting for a response." } });
 		emit({ event: "result", result: { conversation_id: "conv-timeout", status: "SUCCESS", response: "The quiz prompt timed out while waiting for a response." } });
-	}, 60);
+	}, 320);
 });
 `,
 		);
@@ -1652,6 +1652,140 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 			assert.equal(
 				t2.content[0]?.type === "text" ? t2.content[0].text : "",
 				"Recovered cleanly on fresh process (spawn 2)",
+			);
+		} finally {
+			retireAllLiveAgyProcesses();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("coalesces multiple parallel probe tool calls in one AssistantMessage and resumes warm process when all answers arrive together", async () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "lh-fake-agy-multiprobe-"));
+		const fakeCliPath = path.join(dir, "fake-agy-multiprobe.mjs");
+
+		writeFileSync(
+			fakeCliPath,
+			`
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { spawn } from "node:child_process";
+import * as readline from "node:readline";
+
+const cwd = process.cwd();
+const mcpCfg = JSON.parse(fs.readFileSync(path.join(cwd, ".agents", "mcp_config.json"), "utf8"));
+const srv = mcpCfg.mcpServers.learnharness;
+const mcpProc = spawn(srv.command, srv.args, { cwd, env: { ...process.env, ...(srv.env || {}) }, stdio: ["pipe", "pipe", "inherit"] });
+
+const rpcWaiters = new Map();
+let rpcSeq = 1;
+readline.createInterface({ input: mcpProc.stdout }).on("line", (line) => {
+	if (!line.trim()) return;
+	const msg = JSON.parse(line);
+	if (msg.id !== undefined && rpcWaiters.has(msg.id)) {
+		const resolve = rpcWaiters.get(msg.id);
+		rpcWaiters.delete(msg.id);
+		resolve(msg.result);
+	}
+});
+function rpc(method, params) {
+	const id = rpcSeq++;
+	return new Promise((resolve) => {
+		rpcWaiters.set(id, resolve);
+		mcpProc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\\n");
+	});
+}
+function emit(obj) { process.stdout.write(JSON.stringify(obj) + "\\n"); }
+
+readline.createInterface({ input: process.stdin }).once("line", async () => {
+	emit({ event: "init", conversation_id: "conv-multiprobe", init: { model: "gemini-4-neon-high" } });
+	await rpc("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "fake-agy", version: "1.0" } });
+	emit({ event: "step_update", step_update: { step_index: 1, state: "DONE", step_type: "agent_response", text_delta: "Two quick baseline checks:" } });
+	emit({ event: "step_update", step_update: { step_index: 2, state: "ACTIVE", step_type: "tool", tool_name: "call_mcp_tool", tool_info: { parameters: { ServerName: "learnharness", ToolName: "probe", Arguments: { question: "Q1?" } } } } });
+	emit({ event: "step_update", step_update: { step_index: 3, state: "ACTIVE", step_type: "tool", tool_name: "call_mcp_tool", tool_info: { parameters: { ServerName: "learnharness", ToolName: "probe", Arguments: { question: "Q2?" } } } } });
+
+	// Fire both MCP calls concurrently, exactly like Gemini parallel function calling
+	const [r1, r2] = await Promise.all([
+		rpc("tools/call", { name: "probe", arguments: { question: "Q1?" } }),
+		rpc("tools/call", { name: "probe", arguments: { question: "Q2?" } }),
+	]);
+	const t1 = (r1.content || []).map((c) => c.text || "").join("");
+	const t2 = (r2.content || []).map((c) => c.text || "").join("");
+	const summary = "Batch answers: " + t1 + " | " + t2;
+	emit({ event: "step_update", step_update: { step_index: 4, state: "DONE", step_type: "agent_response", text_delta: summary } });
+	emit({ event: "result", result: { conversation_id: "conv-multiprobe", status: "SUCCESS", response: summary } });
+	mcpProc.stdin.end();
+	process.exit(0);
+});
+`,
+		);
+
+		let spawnCount = 0;
+		const streamFn = createAntigravityStreamFunction(
+			(args, options) => {
+				spawnCount++;
+				return spawn(process.execPath, [fakeCliPath, ...args], { cwd: options.cwd, env: options.env, stdio: "pipe" });
+			},
+			() => "default",
+		);
+		const probeTool: Tool = {
+			name: "probe",
+			description: "Diagnostic probe",
+			parameters: Type.Object({ question: Type.String() }),
+		};
+		const model = {
+			id: "gemini-4-neon",
+			name: "Gemini 4 Neon",
+			api: "antigravity-cli" as const,
+			provider: "antigravity",
+			baseUrl: "",
+			reasoning: true,
+			input: ["text", "image"] as ("text" | "image")[],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 1_000_000,
+			maxTokens: 65_536,
+		};
+
+		try {
+			const sysMsg: Message = { role: "system", content: "Prober", toolsAdded: [probeTool], timestamp: 1 };
+			const u1: Message = { role: "user", content: "Teach me roofline", timestamp: 2 };
+			const msg1 = await streamFn(model, normalizeContext({ messages: [sysMsg, u1] }), {
+				sessionId: "multiprobe-sess",
+				reasoning: "high",
+			}).result();
+			assert.equal(spawnCount, 1);
+			assert.equal(msg1.stopReason, "toolUse");
+			const calls = msg1.content.filter((b): b is Extract<typeof b, { type: "toolCall" }> => b.type === "toolCall");
+			assert.equal(calls.length, 2, "both parallel probe calls must coalesce into one AssistantMessage");
+			assert.deepEqual(
+				calls.map((c) => c.arguments),
+				[{ question: "Q1?" }, { question: "Q2?" }],
+			);
+
+			const tr1: Message = {
+				role: "toolResult",
+				toolCallId: calls[0]!.id,
+				toolName: "probe",
+				content: [{ type: "text", text: "ans1=correct" }],
+				isError: false,
+				timestamp: 3,
+			};
+			const tr2: Message = {
+				role: "toolResult",
+				toolCallId: calls[1]!.id,
+				toolName: "probe",
+				content: [{ type: "text", text: "ans2=idk" }],
+				isError: false,
+				timestamp: 4,
+			};
+			const msg2 = await streamFn(model, normalizeContext({ messages: [sysMsg, u1, msg1, tr1, tr2] }), {
+				sessionId: "multiprobe-sess",
+				reasoning: "high",
+			}).result();
+			assert.equal(spawnCount, 1, "must reuse warm agy process across multi-question batch");
+			assert.equal(msg2.stopReason, "stop");
+			assert.equal(
+				msg2.content[0]?.type === "text" ? msg2.content[0].text : "",
+				"Batch answers: ans1=correct | ans2=idk",
 			);
 		} finally {
 			retireAllLiveAgyProcesses();

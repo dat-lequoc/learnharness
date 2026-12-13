@@ -24,6 +24,7 @@ import { findTool } from "./find.ts";
 import { grepTool } from "./grep.ts";
 import { createShowImageTool } from "./show-image.ts";
 import { createShowPdfTool } from "./show-pdf.ts";
+import { viewPdfImagesTool } from "./view-pdf-images.ts";
 import type { ChatStore } from "../../core/ports.ts";
 import { createExecTools } from "./exec-tools.ts";
 import type { AccessMode } from "../../core/access-mode.ts";
@@ -221,7 +222,13 @@ export function practiceTools(ctx: PracticeToolContext, gate: PracticeGate = cre
 		ls: lsTool,
 		find: findTool,
 		grep: grepTool,
-		...(imageCtx ? { show_image: createShowImageTool({ ...imageCtx, canAnnotate: false }), show_pdf: createShowPdfTool(imageCtx) } : {}),
+		...(imageCtx
+			? {
+					show_image: createShowImageTool({ ...imageCtx, canAnnotate: false }),
+					show_pdf: createShowPdfTool(imageCtx),
+					view_pdf_images: viewPdfImagesTool,
+				}
+			: {}),
 		...createExecTools({ chatId: ctx.chatId, accessMode: ctx.accessMode }),
 		...(jobs?.research ? { research: jobs.research } : {}),
 		...(jobs ? { pdf: jobs.pdf! } : {}),

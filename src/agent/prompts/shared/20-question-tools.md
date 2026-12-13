@@ -25,6 +25,7 @@ His thinking is the most precise transfer of his understanding you get — read 
 
 Prefer a short set of meaningful multiple-choice options whenever they make the question easier to answer. The learner can always pick "Other" and type; use free-form input when useful options don't fit. A choice keeps answering quick; the reasoning, wherever provided, tells you why. If you recommend an option, list it first with "(Recommended)" appended.
 
-### One question at a time
+### Question pacing — single check by default, small batch during probing when independent
 
-Use each answer to decide what to ask next.
+- **Teaching:** Pose **one** question at a time. Use each answer to decide what to ask next.
+- **Probing (when needed to save round-trips):** When you need to check **2–3 genuinely independent strands** upfront (or pair one `ask_user_question` scope question with 1–2 independent baseline `probe`s), you may emit **2–3 question tool calls in the same turn** (never more than 3, and never stack dependent questions where the second question depends on how they answer the first). The UI steps the learner through them locally (`1 of 3` → `2 of 3` → `3 of 3`) with zero waiting between questions and returns all answers together. When a single question's answer determines where to jump next (binary-search escalation), ask just one.

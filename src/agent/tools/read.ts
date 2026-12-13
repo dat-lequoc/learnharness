@@ -35,7 +35,9 @@ import { openPdfBytes } from "../subagents/pdf-ops.ts";
 
 const MAX_LINES = 2000;
 const MAX_BYTES = 50 * 1024;
-const DEFAULT_PDF_PAGES = 6;
+/** Keep PDF text slices below agy CLI's ~10 KB inline MCP tool-result truncation ceiling so middle pages are never clipped. */
+const MAX_PDF_BYTES_PER_SLICE = 9_000;
+const DEFAULT_PDF_PAGES = 5;
 const MAX_PDF_PAGES = 12;
 const MAX_PDF_OUTLINE_ITEMS = 80;
 
@@ -254,7 +256,7 @@ async function extractAnnotatedPdfPage(page: PDFPageProxy, pageNumber: number, s
 	}
 
 	if (lines.length === 0) {
-		return `=== PDF Page ${pageNumber} ===\n(No extractable text on this page — likely a cover, diagram, or scanned page. Use show_pdf({ path, page: ${pageNumber} }) to display it to the learner, or dispatch the \`pdf\` vision tool to inspect it visually.)`;
+		return `=== PDF Page ${pageNumber} ===\n(No extractable text on this page — likely a music score, diagram, cover, or scanned page. Call view_pdf_images({ path, pages: "..." }) to view whole pages visually, and show_pdf({ path, page: ${pageNumber} }) to display it to the learner.)`;
 	}
 
 	// Group nearby lines into logical blocks annotated with normalized [y=0.xx..0.yy]
@@ -330,17 +332,17 @@ async function readPdfSlice(
 			const page = await opened.doc.getPage(p);
 			const section = await extractAnnotatedPdfPage(page, p, signal);
 			const candidate = [...sections, section].join("\n\n");
-			if (lastIncludedPage >= startPage && Buffer.byteLength(candidate, "utf-8") > MAX_BYTES) {
+			if (lastIncludedPage >= startPage && Buffer.byteLength(candidate, "utf-8") > MAX_PDF_BYTES_PER_SLICE) {
 				hitByteCap = true;
 				break;
 			}
-			sections.push(truncateUtf8Bytes(section, MAX_BYTES));
+			sections.push(truncateUtf8Bytes(section, MAX_PDF_BYTES_PER_SLICE));
 			lastIncludedPage = p;
 		}
 
 		const remaining = totalPages - lastIncludedPage;
 		const reason = hitByteCap
-			? ` (${formatSize(MAX_BYTES)} limit)`
+			? ` (${formatSize(MAX_PDF_BYTES_PER_SLICE)} per-call slice limit)`
 			: limit !== undefined && limit > MAX_PDF_PAGES && remaining > 0
 				? ` (${MAX_PDF_PAGES}-page per-call limit)`
 				: "";

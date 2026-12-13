@@ -27,6 +27,7 @@ import { createExecTools } from "./tools/exec-tools.ts";
 import type { AccessMode } from "../core/access-mode.ts";
 import { createShowImageTool } from "./tools/show-image.ts";
 import { createShowPdfTool } from "./tools/show-pdf.ts";
+import { viewPdfImagesTool } from "./tools/view-pdf-images.ts";
 import { healToolRecord } from "./tools/heal.ts";
 import type { GraphStore } from "../core/ports.ts";
 
@@ -327,6 +328,7 @@ export function createProberTools(
 				// sources v1): the prober inspects and LOCATES learner-referenced
 				// files while assessing the edge. Read-only by construction.
 				read: readTool,
+				view_pdf_images: viewPdfImagesTool,
 				ls: lsTool,
 				find: findTool,
 				grep: grepTool,
@@ -463,6 +465,7 @@ export function createTeacherTools(
 			// files on its own terms — nothing auto-injects. Read-only by
 			// construction (fs-shared.ts).
 			read: readTool,
+			view_pdf_images: viewPdfImagesTool,
 			ls: lsTool,
 			find: findTool,
 			grep: grepTool,

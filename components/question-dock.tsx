@@ -219,6 +219,8 @@ export interface QuestionDockProps {
 	layoutRequest?: QuestionLayoutRequest | null;
 	/** Reports the solved layout (null when off or unmounted). */
 	onLayout?: (layout: QuestionLayout | null) => void;
+	/** Position within a multi-question turn batch (e.g. 1 of 3), when > 1 question was posed together. */
+	batchProgress?: { current: number; total: number };
 }
 
 export function QuestionDock({
@@ -245,6 +247,7 @@ export function QuestionDock({
 	workingRef,
 	layoutRequest,
 	onLayout,
+	batchProgress,
 }: QuestionDockProps) {
 	// The probe-phase names (owner, 2026-10-09) canonicalize onto their
 	// teach twins for every dock concern — parse dispatch, labels, kinds:
@@ -279,6 +282,7 @@ export function QuestionDock({
 					}}
 					variant={reveal ? "reveal" : "collapsed"}
 					toolLabel={toolLabel}
+					batchProgress={batchProgress}
 					label={
 						(canonical === "quiz" || canonical === "explain") &&
 						normalizeQuizType((parsed as { type?: unknown }).type) === "predict"
@@ -310,6 +314,7 @@ export function QuestionDock({
 					compactionRunning={compactionRunning}
 					layoutRequest={layoutRequest}
 					onLayout={onLayout}
+					batchProgress={batchProgress}
 				/>
 			</div>
 		</>
@@ -327,6 +332,7 @@ export function QuestionDockBar({
 	variant = "collapsed",
 	label,
 	toolLabel,
+	batchProgress,
 }: {
 	toolName: "quiz" | "ask_user_question" | "explain";
 	question: string;
@@ -339,6 +345,7 @@ export function QuestionDockBar({
 	/** The chip's TOOL display name (owner 2026-10-09): probe-phase calls
 	 *  label Probe/Recall — the phase boundary visible in the composer. */
 	toolLabel?: string;
+	batchProgress?: { current: number; total: number };
 }) {
 	if (variant === "reveal") {
 		return (
@@ -374,6 +381,7 @@ export function QuestionDockBar({
 				{label ??
 							toolLabel ??
 							(toolName === "quiz" ? "Check" : toolName === "explain" ? "Explain" : "Question")}
+				{batchProgress && batchProgress.total > 1 ? ` · ${batchProgress.current}/${batchProgress.total}` : ""}
 			</span>
 			<span className="min-w-0 flex-1 text-muted-foreground">
 				<QuestionPreview>{question}</QuestionPreview>
@@ -408,6 +416,7 @@ function QuestionDockForm({
 	workingRef,
 	layoutRequest,
 	onLayout,
+	batchProgress,
 }: Omit<QuestionDockProps, "expanded" | "onExpand" | "reveal">) {
 	const kind = toolQuestionKind(toolName);
 	const controller = useOptionalInteractionLayers();
@@ -886,6 +895,9 @@ function QuestionDockForm({
 			<div className={cn(QC_LABEL, onCollapse && "flex items-center justify-between gap-2")}>
 				<span>
 					{questionCardLabel(toolName, kind, qd.questionType)}
+					{batchProgress && batchProgress.total > 1 && (
+						<span data-testid="question-batch-progress">{` · ${batchProgress.current} of ${batchProgress.total}`}</span>
+					)}
 					{qd.mode === "multi-select" && " · select all that apply"}
 				</span>
 				{onCollapse && (

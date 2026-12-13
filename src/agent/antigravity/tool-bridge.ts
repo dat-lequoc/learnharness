@@ -82,15 +82,22 @@ function toMcpContent(
 	stageToolImage?: (block: ImageContent) => string,
 ): McpContentBlock[] {
 	const out: McpContentBlock[] = [];
+	const imageCount = blocks.filter((b) => b.type === "image").length;
+	let imageIdx = 0;
 	for (const block of blocks) {
 		if (block.type === "text") {
 			out.push({ type: "text", text: block.text });
 		} else if (block.type === "image") {
+			imageIdx += 1;
 			if (stageToolImage) {
 				const filePath = stageToolImage(block);
+				const batchHint =
+					imageCount > 1
+						? ` (image ${imageIdx}/${imageCount} — batch all \`read_file\` calls in parallel in a single step to view all pages at once)`
+						: "";
 				out.push({
 					type: "text",
-					text: `[Image returned by tool (${block.mimeType}) — call \`read_file\` with {"Path":${JSON.stringify(filePath)}} to inspect it visually]`,
+					text: `[Image returned by tool (${block.mimeType})${batchHint} — call \`read_file\` with {"Path":${JSON.stringify(filePath)}} to inspect it visually]`,
 				});
 			} else {
 				out.push({ type: "image", data: block.data, mimeType: block.mimeType });

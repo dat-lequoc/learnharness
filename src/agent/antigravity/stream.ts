@@ -59,7 +59,17 @@ const CLI_NOT_FOUND_MESSAGE = "agy CLI not found. Install Antigravity CLI (or my
 const START_FAILED_MESSAGE = "agy CLI failed to start";
 
 const BACKGROUND_JOB_TOOLS = new Set(["research", "pdf", "demo", "visual"]);
-const TEACHING_PREP_TOOLS = new Set(["plan_init", "read", "bash", "grep", "ls", "find", "show_image", "show_pdf"]);
+const TEACHING_PREP_TOOLS = new Set([
+	"plan_init",
+	"read",
+	"view_pdf_images",
+	"bash",
+	"grep",
+	"ls",
+	"find",
+	"show_image",
+	"show_pdf",
+]);
 const LEARNER_BOUNDARY_TOOLS = new Set(["quiz", "probe", "explain", "recall", "ask_user_question", "coding_question"]);
 
 const AUTO_CONTINUE_TEACHING_PROMPT =
@@ -409,21 +419,27 @@ class AgyTurn {
 	}
 
 	admitToolCall(call: PendingAgyToolCall): void {
-		if (this.finished) return;
+		this.admitToolCalls([call]);
+	}
+
+	admitToolCalls(calls: readonly PendingAgyToolCall[]): void {
+		if (this.finished || calls.length === 0) return;
 		this.closeTextBlock();
 		this.pruneEmptyTextBlocks();
 		this.ensureStarted();
 
-		const toolCall: ToolCall = {
-			type: "toolCall",
-			id: call.id,
-			name: call.name,
-			arguments: call.arguments,
-		};
-		const contentIndex = this.output.content.length;
-		this.output.content.push(toolCall);
-		this.stream.push({ type: "toolcall_start", contentIndex, partial: this.output });
-		this.stream.push({ type: "toolcall_end", contentIndex, toolCall, partial: this.output });
+		for (const call of calls) {
+			const toolCall: ToolCall = {
+				type: "toolCall",
+				id: call.id,
+				name: call.name,
+				arguments: call.arguments,
+			};
+			const contentIndex = this.output.content.length;
+			this.output.content.push(toolCall);
+			this.stream.push({ type: "toolcall_start", contentIndex, partial: this.output });
+			this.stream.push({ type: "toolcall_end", contentIndex, toolCall, partial: this.output });
+		}
 
 		this.output.stopReason = "toolUse";
 		this.finished = true;
@@ -553,14 +569,16 @@ class AgyProcess implements LiveAgyProcess {
 		if (this.handedOff || this.stopping || this.closed) return;
 		this.queuedCalls.push(call);
 		if (this.turn.finished) return;
-		if (this.sawToolStepForTurn) {
-			this.flushQueuedCall();
-			return;
-		}
-		// Wait briefly for stdout's preceding `agent_response` DONE + `tool` ACTIVE
-		// lines so final text_delta and per-step usage are always attached first.
+		this.scheduleFlushQueuedCalls();
+	}
+
+	private scheduleFlushQueuedCalls(): void {
+		// Coalesce simultaneous parallel MCP tool calls (while keeping turn-handoff
+		// latency ~35ms so sequential pre-generated tool batches inside `agy.bin`
+		// transition instantaneously in ~0.04s between questions with zero LLM call).
 		clearTimeout(this.admitTimer);
-		this.admitTimer = setTimeout(() => this.flushQueuedCall(), 150);
+		const delayMs = this.sawToolStepForTurn ? 35 : 120;
+		this.admitTimer = setTimeout(() => this.flushQueuedCall(), delayMs);
 		this.admitTimer.unref();
 	}
 
@@ -568,11 +586,11 @@ class AgyProcess implements LiveAgyProcess {
 		clearTimeout(this.admitTimer);
 		this.admitTimer = undefined;
 		if (this.stopping || this.turn.finished || this.queuedCalls.length === 0) return;
-		const call = this.queuedCalls.shift()!;
+		const calls = this.queuedCalls.splice(0, this.queuedCalls.length);
 		this.sawToolStepForTurn = false;
-		this.admitted = [call];
-		this.toolCallIds = [call.id];
-		this.turn.admitToolCall(call);
+		this.admitted = calls;
+		this.toolCallIds = calls.map((c) => c.id);
+		this.turn.admitToolCalls(calls);
 		this.conversation.push(...structuredClone(conversationForReuse([this.turn.getMessage()])));
 
 		if (this.sessionId) {
@@ -891,7 +909,7 @@ class AgyProcess implements LiveAgyProcess {
 		if (event.type === "toolStep" && event.state === "ACTIVE" && event.mcpServer === "learnharness") {
 			this.sawToolStepForTurn = true;
 			if (this.queuedCalls.length > 0) {
-				this.flushQueuedCall();
+				this.scheduleFlushQueuedCalls();
 				return;
 			}
 		}

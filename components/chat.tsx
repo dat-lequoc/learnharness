@@ -10,7 +10,7 @@ import { SubmittedImages } from "./submitted-images";
 import { usePageSurfaceBoundary, SurfaceRegion } from "./plugin-surfaces";
 import { findSurfaceBoundary } from "./plugin-surface-targets";
 import { scheduleOpeningSubmission } from "./plugin-submission-opening";
-import { activeProblemOccurrenceOf, buildAnswer, toClientQuestion, type AppearanceSettings, type PluginSubmission, type PluginSubmissionTarget, type QuestionData } from "@/src/core";
+import { activeProblemOccurrenceOf, buildAnswer, QUESTION_TOOLS, toClientQuestion, type AppearanceSettings, type PluginSubmission, type PluginSubmissionTarget, type QuestionData } from "@/src/core";
 import { validatePluginBuiltinSubmissionAnswer } from "@/src/core";
 import { visibleQueuedSteers } from "@/components/session-core";
 import { SetupDialog } from "@/components/setup-dialog";
@@ -527,7 +527,9 @@ export function Chat({
 			const prepared = await attempt.prepare(input, submissionLive.current.nativeMessages);
 			if (!prepared) return false;
 			attempt.check();
-			return await deliver(prepared, attempt);
+			const delivered = await deliver(prepared, attempt);
+			if (delivered) scrollMainChatToBottom();
+			return delivered;
 		} catch (error) {
 			attempt.cancel(); attempt.refused();
 			if (!(error instanceof DOMException && error.name === "AbortError")) setPreparationError(attempt.preparationFailure(error).message);
@@ -536,6 +538,14 @@ export function Chat({
 	};
 	const textTarget = (): Extract<PluginSubmissionTarget, { type: "text" }> | undefined => surfaceTarget ? { type: "text", sessionId: chatId, sessionKind: kind === "practice" ? "practice" : "teaching", surfaceTarget, channels: ["content"] } : undefined;
 	const scrollContextRef = useRef<StickToBottomContext | null>(null);
+	const scrollMainChatToBottom = useCallback(() => {
+		void scrollContextRef.current?.scrollToBottom();
+		if (typeof window !== "undefined") {
+			window.requestAnimationFrame(() => {
+				void scrollContextRef.current?.scrollToBottom();
+			});
+		}
+	}, []);
 	const sourceTextParts = useMemo(() => firstSourceTextParts(messages), [messages]);
 	const newestTurnFrom = newestLearnerTurnFrom(messages);
 	const sideEntries = useMemo(() => sideEntryPoints(nativeMessages, messages), [nativeMessages, messages]);
@@ -755,7 +765,20 @@ export function Chat({
 	useServerEvent("plugins-changed", () => {
 		if ((pluginOwnsDock || pluginProblemIdentity) && status !== "submitted" && status !== "streaming") void reconcile();
 	});
-	const pending = findPendingToolCall(messages, pendingQuestionOf(nativeMessages));
+	const pendingNative = pendingQuestionOf(nativeMessages);
+	const pending = findPendingToolCall(messages, pendingNative);
+	const questionBatchProgress = useMemo(() => {
+		if (!pendingNative) return undefined;
+		const owner = nativeMessages.find((m) => m.id === pendingNative.messageId && m.role === "assistant");
+		if (!owner || owner.role !== "assistant") return undefined;
+		const siblings = owner.content.filter(
+			(b): b is Extract<(typeof owner.content)[number], { type: "toolCall" }> =>
+				b.type === "toolCall" && (QUESTION_TOOLS as readonly string[]).includes(b.name),
+		);
+		if (siblings.length <= 1) return undefined;
+		const idx = siblings.findIndex((b) => b.id === pendingNative.toolCallId);
+		return idx >= 0 ? { current: idx + 1, total: siblings.length } : undefined;
+	}, [nativeMessages, pendingNative]);
 	const malformedQuestions = malformedQuestionsOf(nativeMessages);
 	// The abort handler reads the pending question from a ref (the window
 	// listener is mount-scoped; the value it needs is render-scoped).
@@ -807,9 +830,11 @@ export function Chat({
 		(text: string) => {
 			const problem = activeProblemRef.current;
 			if (!problem) return;
-			void send({ type: "thinking", problemCallId: problem.toolCallId, text });
+			void send({ type: "thinking", problemCallId: problem.toolCallId, text }).then((accepted) => {
+				if (accepted) scrollMainChatToBottom();
+			});
 		},
-		[send],
+		[send, scrollMainChatToBottom],
 	);
 
 	// Teach-phase check (W5, vision §2): a pending QUIZ that lands once a
@@ -1016,11 +1041,18 @@ export function Chat({
 				if (capturePluginQuestionDismissal(submissionLive.current.nativeMessages) !== null) return;
 				if (pendingPlugin) pluginQuestionDraft(pendingPlugin).readingThinking = "";
 			} else {
-				const p = pendingRef.current;
-				if (p) {
+				// Dismiss ALL remaining questions in the current turn batch so "Skip & send"
+				// immediately clears multi-question batches and sends the steer message in one click.
+				let attachReading = true;
+				for (let guard = 0; guard < 16; guard++) {
+					const p = guard === 0 ? pendingRef.current : pendingQuestionOf(submissionLive.current.nativeMessages);
+					if (!p) break;
 					const question = (p.input as { question?: string } | null)?.question ?? "";
 					const separateReading =
-						source === "thinking" && readingThinkingRef.current.trim() && readingThinkingRef.current.trim() !== trimmed
+						attachReading &&
+						source === "thinking" &&
+						readingThinkingRef.current.trim() &&
+						readingThinkingRef.current.trim() !== trimmed
 							? readingThinkingRef.current.trim()
 							: undefined;
 					const base = dismissedAnswer(toolQuestionKind(p.tool), question);
@@ -1031,13 +1063,16 @@ export function Chat({
 					);
 					if (!dismissed) return;
 					saveQuestionDraft(p.key, { readingThinking: "", form: undefined });
+					attachReading = false;
 				}
 			}
 			clearReadingThinking();
 			void closeSideThreadRef.current();
 			draftRef.current = trimmed;
 			const accepted = await send({ type: "text", text: trimmed });
-			if (!accepted && !textRef.current.trim()) {
+			if (accepted) {
+				scrollMainChatToBottom();
+			} else if (!textRef.current.trim()) {
 				applyText(trimmed);
 			}
 		} finally {
@@ -2463,6 +2498,7 @@ export function Chat({
 					compactionRunning={compacting}
 					onSubmitThinking={submitThinking}
 					chatId={chatId}
+					questionBatchProgress={questionBatchProgress}
 					onModelChange={recordSelectedModel}
 					plan={hasPlan ? <PlanMarginalia messages={messages} /> : undefined}
 					onOpenPlan={() => setPlanOpen(true)}
@@ -2543,6 +2579,7 @@ export function Chat({
 						// Never wait for the helper. The server atomically appends new
 						// raw side updates with this main answer.
 						send();
+						scrollMainChatToBottom();
 					}}
 				/>
 				</Conversation>
@@ -2760,6 +2797,7 @@ function TranscriptElementReporter({ onElement }: { onElement: (element: HTMLEle
 export function DockOverlay({
 	viewReader, viewTargets, unavailableOccurrence, statsPortalHostRef,
 	pending,
+	questionBatchProgress,
 	onPrepareBuiltin, onBuiltinPendingInput, onPrepareThinking, pendingThinkingInput, onPreparePluginQuestion, preparing, preparationStatus,
 	pluginQuestion, pluginDraft, pluginAvailable, pluginReady, onPluginMicAvailable, onPluginSend, onPluginDismiss, unreadablePlugin, reconciliation, onRetrySync,
 	initialQuestionDraft,
@@ -2821,6 +2859,7 @@ export function DockOverlay({
 	/** The local session body, outside the transcript's clipping container. */
 	statsPortalHostRef?: React.RefObject<HTMLElement | null>;
 	pending: ReturnType<typeof pendingQuestionOf>;
+	questionBatchProgress?: { current: number; total: number };
 	onPrepareBuiltin: PrepareBuiltinSubmission;
 	onBuiltinPendingInput: (question: QuestionData) => boolean;
 	onPrepareThinking: PrepareThinkingSubmission;
@@ -3966,6 +4005,7 @@ export function DockOverlay({
 									compactionRunning={compactionRunning}
 									layoutRequest={layoutRequest}
 									onLayout={setQuestionLayout}
+									batchProgress={questionBatchProgress}
 								/>
 							) : pluginPractice ? (
 								<PluginProblemDock {...pluginPractice} viewReader={customViewReader} expanded={expanded} onExpand={() => { scrollCollapsedRef.current = false; setExpanded(true); if (!isRailRef.current) void suppressFoldDuringReveal(); }} />
