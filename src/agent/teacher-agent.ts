@@ -14,6 +14,8 @@ import { CUSTOM_PROVIDER } from "../core/auth-keys.ts";
 import { PATHS } from "../../config.ts";
 import { APP_IDENTITY, piEngineFor, type PiEngine } from "./models.ts";
 import { effectivePromptSegments } from "./prompt-segments.ts";
+import { CODELAB_PROBER_ADDENDUM, CODELAB_TEACHER_ADDENDUM } from "./codelab-prompt.ts";
+import type { ChatPreset } from "../core/contracts/chat.ts";
 import {
 	askUserQuestionTool,
 	createProberTools,
@@ -92,13 +94,21 @@ export const CONVERSATION_TOOL_NAMES = Object.freeze([
  *  tests/prompt-overrides.test.ts). Overrides are a static-file read
  *  through config paths, not request state — the store import carries no
  *  chat/job machinery. */
-export function composeInstructions(kind: AgentKind, switches?: Record<string, boolean>): string {
+export function composeInstructions(
+	kind: AgentKind,
+	switches?: Record<string, boolean>,
+	options?: { preset?: ChatPreset },
+): string {
 	const segments = effectivePromptSegments(kind, switches ?? {});
-	return segments
+	const parts = segments
 		.map((s) => (s.enabled ? s.overrideText! : s.sourceText))
 		.map((t) => t.trim())
-		.filter(Boolean)
-		.join("\n\n---\n\n");
+		.filter(Boolean);
+	if (options?.preset === "codelab") {
+		if (kind === "prober") parts.push(CODELAB_PROBER_ADDENDUM);
+		else if (kind === "teacher") parts.push(CODELAB_TEACHER_ADDENDUM);
+	}
+	return parts.join("\n\n---\n\n");
 }
 
 // The switch-free source composition, cached per kind (module-load once).
@@ -163,6 +173,8 @@ export interface AgentBuildOptions {
 	 *  <chatId>.jsonl via providerEventObserver — the GLM-truncation /
 	 *  DeepSeek-id incident layer. Absent or env-off → no observer. */
 	chatId?: string;
+	/** Birth-time teaching preset (e.g. `"codelab"`), composed once into `systemPrompt`. */
+	preset?: ChatPreset;
 }
 
 /**
@@ -326,9 +338,10 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	const stopper = makeQuestionStopper(kind);
 	const narrationGuard = narrationGuardApplies(kind, engine.model, opts.tools !== undefined);
 	const narrationHooks = narrationGuard ? makeNarrationGuard() : undefined;
-	const composedPrompt = opts.promptSwitches
-		? composeInstructions(kind, opts.promptSwitches)
-		: composedInstructions[kind]!;
+	const composedPrompt =
+		opts.promptSwitches || opts.preset
+			? composeInstructions(kind, opts.promptSwitches, { preset: opts.preset })
+			: composedInstructions[kind]!;
 	const builtinPrompt = narrationGuard ? `${composedPrompt}\n\n---\n\n${SEND_TO_USER_DELIVERY_RULE}` : composedPrompt;
 	// Bind native read and preserve the kind/model-aware Claude output gate
 	// before resolving additive plugins. Explicit registries remain caller-owned.

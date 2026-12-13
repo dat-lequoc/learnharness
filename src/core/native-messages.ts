@@ -352,32 +352,7 @@ export function newGraphContextMessage(picks: readonly GraphContextPick[], chain
 	};
 }
 
-export const CODELAB_CONTEXT_TEXT = [
-	"[Session mode: Code Lab — Full-Detail Cookbook Narrative + Tightly Cropped Figures + Multi-Step IPython Recipes]",
-	"The learner selected Code Lab mode to learn the full course/chapter in complete detail — legible on both desktop and mobile without squinting at full-page PDF screenshots or redacted multi-mask pages — while actively probing concepts and building the Python exercises themselves in a stateful IPython kernel.",
-	"Follow these Code Lab rules strictly:",
-	"1. Fast-start & single-call PDF `read` (no tool or `plan_init` churn): Do NOT force cold diagnostic quizzes on unread chapters; call `probe_done` immediately. In teaching, read 4–6 pages in ONE `read({ path, offset, limit: 6 })` call (never re-read single pages you just read, and never spawn `bash` Python scripts when `python_kernel` is available). Call `plan_init` ONCE on Turn 1 silently (do NOT write prose explaining the plan map, and do NOT re-call `plan_init` on later turns when advancing or skipping sections — simply advance `nodeId` on your next question!).",
-	"2. Self-prep the environment once with `python_kernel`: On Turn 1, call `python_kernel({ action: \"prep\", packages: [...] })` and optional `action: \"exec\"` to stage chapter data files so `uv` handles dependencies invisibly.",
-	"3. Crop ONLY genuine visuals (`show_pdf` with tight `crop`) — NEVER paste full PDF text/code pages or multi-mask pages: Full-page PDF bitmaps are tiny on mobile, and multi-mask code pages leave awkward print-book glue sentences. Call `show_pdf({ path, page, crop: { x, y, width, height }, caption })` ONLY to crop actual visual figures, architecture diagrams, or tables tightly around their `[y=top..bottom]` band from `read`.",
-	"4. Teach the FULL course as a thorough Cookbook Narrative (zero skipped substance, zero upfront code spoilers): Never compress a book section into a shallow TL;DR summary. Write a rich, structured, mobile-friendly Markdown & KaTeX narrative covering EVERY important concept, intuitive motivation, author `NOTE` box trade-off (e.g. why capitalization is preserved, why whitespace matters for Python code vs. prose, why `<|unk|>` loses identity motivating BPE), and concrete step-by-step input -> desired output trace from the pages you read. Use short `> [!SOURCE]` quotes only when verbatim author phrasing adds punch. On pure conceptual sections (e.g. `§2.1`), actively verify understanding with a sharp `quiz` / `explain` (`type: \"check\"`). On coding sections, strictly withhold target Python implementation code and syntax tricks in prose before the attempt (never pre-explain regex capturing groups, alternation tricks, list comprehensions, or tensor indexing lines ahead of `coding_question` — put progressive nudges in `hints` and save code-idiom deep-dives for AFTER submission!).",
-	"5. Self-contained Multi-Step Cookbook Recipes (`coding_question`) & on-policy coaching: Structure `coding_question.question` as a clear, self-contained Cookbook Recipe: (a) Goal & live IPython globals/files already available, (b) 2–4 ordered Recipe Milestones with exact canonical variable/function/class signatures matching the book so Recipe N+1 builds on live objects from Recipe N, and (c) Concrete Toy Input -> Expected Output vector + full-data target count/shape & edge-case invariants. Supply minimal `starterCode` (trivial file/import boilerplate only), 2–3 progressive `hints`, `tests: { program: \"ipython\", args: [\"-\"], code: \"assert ...\" }`, `bestPracticeNotes`, and an idiomatic ```` ```python ```` `modelSolution`. After submission, inspect `grading.result.ipython` (`runCount`, `errorTimeline`, `inspectedExpressions`), give specific 2–4 sentence coaching on their rollout & idioms, and flow directly into the next section.",
-].join("\n");
-
-export const CODELAB_DISABLED_TEXT =
-	"[Session mode update] — Code Lab mode was turned off; return to standard Teach guidance (using coding_question only when code writing genuinely fits the step).";
-
-export function newCodeLabContextMessage(enabled = true): LhMarkerMessage {
-	return {
-		id: newMessageId(),
-		role: "custom",
-		customType: "codelab-context",
-		content: enabled ? CODELAB_CONTEXT_TEXT : CODELAB_DISABLED_TEXT,
-		display: false,
-		details: { enabled },
-		timestamp: Date.now(),
-	};
-}
-
+/** Legacy fallback: inspect legacy `codelab-context` markers on pre-preset saved records. */
 export function isCodeLabSession(messages: readonly LhMessage[]): boolean {
 	for (let i = messages.length - 1; i >= 0; i--) {
 		const m = messages[i];
@@ -387,6 +362,18 @@ export function isCodeLabSession(messages: readonly LhMessage[]): boolean {
 		}
 	}
 	return false;
+}
+
+/** Whether a session record was created in Code Lab mode (`record.preset === "codelab"`, with fallback for legacy marker records). */
+export function isCodeLabRecord(record: {
+	kind?: string;
+	preset?: string;
+	messages?: readonly LhMessage[];
+}): boolean {
+	if (record.kind === "practice") return false;
+	if (record.preset === "codelab") return true;
+	if (record.preset !== undefined) return false;
+	return !!record.messages && isCodeLabSession(record.messages);
 }
 
 /** The learner's thinking submission (ONE send lane, owner round
@@ -733,10 +720,16 @@ export function toLlmMessages(messages: readonly AgentMessage[]): Message[] {
 		const role = (m as { role?: string }).role;
 		if (role === "custom") {
 			const marker = m as LhMarkerMessage;
-			// UI-only markers: plan blocks, and problem dismissals (the
-			// synthesized conclude pair carries the model's face).
-			// Empty side markers carry no model-facing exchange.
-			if (marker.customType === "plan-block" || marker.customType === "problem-dismissed") continue;
+			// UI-only / legacy record markers: plan blocks, problem dismissals, and
+			// legacy codelab-context markers (Code Lab instructions now compose
+			// once in the system prompt via ChatRecord.preset).
+			if (
+				marker.customType === "plan-block" ||
+				marker.customType === "problem-dismissed" ||
+				marker.customType === "codelab-context"
+			) {
+				continue;
+			}
 			if (marker.customType === "side-question" && !marker.content) continue;
 			// The head supersedes every compaction marker, not only its own
 			// stored position. Without a resolved head, preserve the existing
@@ -744,13 +737,9 @@ export function toLlmMessages(messages: readonly AgentMessage[]): Message[] {
 			if (marker.customType === "compaction" && head !== null) continue;
 			const problemSubmission = marker.customType === "plugin-problem-submission" ? readPluginProblemSubmission(marker.details) : null;
 			const markerText =
-				marker.customType === "codelab-context"
-					? (marker.details as { enabled?: unknown } | null)?.enabled === false
-						? CODELAB_DISABLED_TEXT
-						: CODELAB_CONTEXT_TEXT
-					: marker.customType === "practice-thinking" || marker.customType === "side-question"
-						? expandCitationsForModel(marker.content)
-						: marker.content;
+				marker.customType === "practice-thinking" || marker.customType === "side-question"
+					? expandCitationsForModel(marker.content)
+					: marker.content;
 			out.push({
 				role: "user",
 				content: problemSubmission ? nativeAnswerContent(marker.content, { answer: problemSubmission.images?.submission, thinking: problemSubmission.images?.thinking })

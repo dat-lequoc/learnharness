@@ -1,4 +1,4 @@
-import { chainsForSelection, formatChainLine, newCodeLabContextMessage, newGraphContextMessage, type GraphContextPick, type LhMessage } from "@/src/core";
+import { chainsForSelection, formatChainLine, newGraphContextMessage, type GraphContextPick, type LhMessage } from "@/src/core";
 import { compactionInFlight, createChat, getPluginHost, isTurnRunning, listChats, readSettingsRecord, stores, titleFromPrompt } from "@/src/server";
 import type { ChatListItem } from "@/src/core";
 
@@ -34,7 +34,11 @@ export async function POST(req: Request) {
 			// Best-effort auto-activation of core coding-questions plugin.
 		}
 	}
-	const chat = createChat(titleFromPrompt(title || "Untitled session"), kind);
+	const chat = createChat(
+		titleFromPrompt(title || "Untitled session"),
+		kind,
+		isCodeLab ? "codelab" : undefined,
+	);
 	// PER-SESSION MODELS (owner, 2026-09-28): a session owns its model +
 	// thinking level from birth — stamped verbatim from the STRONG slot,
 	// the new-session default. From here the strong slot never reaches
@@ -69,9 +73,6 @@ export async function POST(req: Request) {
 					.slice(0, 64)
 			: [];
 	const initialMessages: LhMessage[] = [];
-	if (isCodeLab) {
-		initialMessages.push(newCodeLabContextMessage(true));
-	}
 	if (picks.length > 0) {
 		const byId = new Map(stores.graphStore.readNodes().map((n) => [n.id, n]));
 		const pickedNodes = picks.map((p) => byId.get(p.id)).filter((n) => n !== undefined);

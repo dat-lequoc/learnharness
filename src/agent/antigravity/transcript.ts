@@ -13,7 +13,8 @@ export const READ_ATTACHED_IMAGE_TOOL = "read_attached_image" as const;
  */
 export const AGY_MAX_INLINE_PROMPT_BYTES = 170_000;
 
-const HISTORICAL_TOOL_OFFLOAD_THRESHOLD_BYTES = 4_000;
+const HISTORICAL_TOOL_OFFLOAD_THRESHOLD_BYTES = 18_000;
+const CURRENT_TURN_TOOL_OFFLOAD_THRESHOLD_BYTES = 32_000;
 const TRAILING_TOOL_OFFLOAD_THRESHOLD_BYTES = 60_000;
 const TOOL_PREVIEW_HEAD_CHARS = 1_200;
 const TOOL_PREVIEW_TAIL_CHARS = 600;
@@ -163,6 +164,7 @@ export function toAgyInput(messages: Message[]): AgyTurnInput {
 		}
 	}
 	const firstUserMsgIdx = conversation.findIndex((m) => m.role === "user");
+	const lastUserMsgIdx = conversation.findLastIndex((m) => m.role === "user");
 
 	const fullTranscriptParts: string[] = [];
 	const blocks: RenderedBlock[] = [];
@@ -215,9 +217,12 @@ export function toAgyInput(messages: Message[]): AgyTurnInput {
 				const full = body ? `${label}\n${body}` : label;
 				fullTranscriptParts.push(full);
 
+				const isCurrentUserTurnTool = lastUserMsgIdx >= 0 && msgIdx > lastUserMsgIdx;
 				const threshold = isTrailingTool
 					? TRAILING_TOOL_OFFLOAD_THRESHOLD_BYTES
-					: HISTORICAL_TOOL_OFFLOAD_THRESHOLD_BYTES;
+					: isCurrentUserTurnTool
+						? CURRENT_TURN_TOOL_OFFLOAD_THRESHOLD_BYTES
+						: HISTORICAL_TOOL_OFFLOAD_THRESHOLD_BYTES;
 				if (!NEVER_OFFLOAD_TOOLS.has(message.toolName) && byteLen(body) > threshold) {
 					const safeTool = message.toolName.replace(/[^a-zA-Z0-9_-]/g, "_") || "tool";
 					const stagedId = `tool-${stagedContextFiles.size + 1}-${safeTool}`;

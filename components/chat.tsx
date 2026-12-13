@@ -447,6 +447,7 @@ export function Chat({
 	initiallyCompacting = false,
 	initialConfigured = false,
 	kind = "teach",
+	preset,
 }: {
 	chatId: string;
 	title: string;
@@ -457,6 +458,8 @@ export function Chat({
 	 *  renders no phase chip (no probe→teach arc applies) and a Practice
 	 *  tag rides the header instead. */
 	kind?: "teach" | "practice";
+	/** Birth-time teaching preset chosen once when creating the session. */
+	preset?: "codelab";
 	initialPrompt?: string;
 	/** A teacher turn is running server-side but attached to no client
 	 * (navigated away mid-turn, returned while in flight). */
@@ -1839,33 +1842,8 @@ export function Chat({
 	};
 
 	usePluginShortcutPage(`/chat/${encodeURIComponent(chatId)}`, captureActionContext);
-	const codeLabDerived = useMemo(() => isCodeLabSession(nativeMessages), [nativeMessages]);
-	const [codeLabOverride, setCodeLabOverride] = useState<boolean | null>(null);
-	useEffect(() => { setCodeLabOverride(null); }, [codeLabDerived, chatId]);
-	const isCodeLab = codeLabOverride ?? codeLabDerived;
-	const [togglingCodeLab, setTogglingCodeLab] = useState(false);
-	const toggleCodeLabMode = useCallback(async () => {
-		if (togglingCodeLab || busy || kind === "practice") return;
-		const targetNext = !isCodeLab;
-		setTogglingCodeLab(true);
-		setCodeLabOverride(targetNext);
-		try {
-			const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}/codelab`, {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ enabled: targetNext }),
-			});
-			if (res.ok) {
-				await syncFromServer();
-			} else {
-				setCodeLabOverride(null);
-			}
-		} catch {
-			setCodeLabOverride(null);
-		} finally {
-			setTogglingCodeLab(false);
-		}
-	}, [togglingCodeLab, busy, kind, isCodeLab, chatId, syncFromServer]);
+	const legacyCodeLab = useMemo(() => preset === undefined && isCodeLabSession(nativeMessages), [preset, nativeMessages]);
+	const isCodeLab = kind !== "practice" && (preset === "codelab" || legacyCodeLab);
 
 	const preferWideStudyRail = Boolean(
 		isCodeLab ||
@@ -2055,34 +2033,16 @@ export function Chat({
 						</span>
 					) : (
 						<>
-							<Hint
-								label={
-									isCodeLab
-										? "Code Lab active (IPython puzzles + cropped PDF specs) — click to disable"
-										: "Enable Code Lab mode (interactive Python/IPython puzzles)"
-								}
-								side="bottom"
-							>
-								<button
-									type="button"
-									data-testid="topbar-codelab-toggle"
-									aria-pressed={isCodeLab}
-									disabled={busy || togglingCodeLab}
-									onClick={(e) => {
-										blurAfterPointerClick(e);
-										void toggleCodeLabMode();
-									}}
-									className={cn(
-										"lh-no-drag flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2 text-[11px] font-medium uppercase tracking-wide transition-colors disabled:cursor-default disabled:opacity-50 max-sm:px-1.5",
-										isCodeLab
-											? "border-primary/50 bg-primary/15 text-foreground"
-											: "border-border/80 text-muted-foreground hover:border-border hover:text-foreground max-sm:border-0",
-									)}
+							{isCodeLab && (
+								<span
+									data-testid="topbar-codelab-badge"
+									aria-hidden="true"
+									className="pointer-events-none flex shrink-0 select-none items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-foreground max-sm:px-1.5"
 								>
-									<Code2Icon className={cn("size-3.5", isCodeLab ? "text-primary" : "text-muted-foreground")} aria-hidden />
+									<Code2Icon className="size-3 text-primary" aria-hidden />
 									<span className="sr-only sm:not-sr-only">Code Lab</span>
-								</button>
-							</Hint>
+								</span>
+							)}
 							<span className="max-sm:hidden">
 								<PhaseChip phase={phases.at(-1) ?? "probe"} />
 							</span>

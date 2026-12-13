@@ -239,6 +239,126 @@ describe("agy CLI parsers", () => {
 		assert.equal(line.event, "user");
 		assert.equal(typeof line.message.content, "string");
 	});
+
+	test("toAgyInput preserves 14 KB multi-page PDF read results inline across turns without middle truncation while offloading 64 KB dumps", () => {
+		const multiPagePdfExtract = Array.from({ length: 10 }, (_, idx) => {
+			const pageNum = idx + 31;
+			return `--- Page ${pageNum} ---\n` + `Section 1.${idx} mechanism details and latency definitions. `.repeat(24);
+		}).join("\n\n");
+		assert.ok(Buffer.byteLength(multiPagePdfExtract, "utf8") > 12_000);
+		assert.ok(Buffer.byteLength(multiPagePdfExtract, "utf8") < 18_000);
+
+		const hugeDump = "HUGE_TOOL_LINE_PAYLOAD_0123456789ABCDEF\n".repeat(1_800);
+		assert.ok(Buffer.byteLength(hugeDump, "utf8") > 64_000);
+
+		const messages: Message[] = [
+			{ role: "user", content: "Probe chap 012", timestamp: 1 },
+			{
+				role: "assistant",
+				content: [{ type: "toolCall", id: "read-1", name: "read", arguments: { path: "/tmp/book.pdf", offset: 31, limit: 10 } }],
+				api: "antigravity-cli",
+				provider: "antigravity",
+				model: "gemini-4-neon",
+				usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+				stopReason: "toolUse",
+				timestamp: 2,
+			},
+			{
+				role: "toolResult",
+				toolCallId: "read-1",
+				toolName: "read",
+				content: [{ type: "text", text: multiPagePdfExtract }],
+				isError: false,
+				timestamp: 3,
+			},
+			{
+				role: "assistant",
+				content: [{ type: "toolCall", id: "bash-1", name: "bash", arguments: { command: "cat huge.log" } }],
+				api: "antigravity-cli",
+				provider: "antigravity",
+				model: "gemini-4-neon",
+				usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+				stopReason: "toolUse",
+				timestamp: 4,
+			},
+			{
+				role: "toolResult",
+				toolCallId: "bash-1",
+				toolName: "bash",
+				content: [{ type: "text", text: hugeDump }],
+				isError: false,
+				timestamp: 5,
+			},
+			{ role: "user", content: "Next question", timestamp: 6 },
+		];
+
+		const input = toAgyInput(messages);
+		// Middle page (Page 36) of the 14 KB PDF read MUST survive verbatim inline!
+		assert.ok(input.promptText.includes("--- Page 36 ---"), "middle pages of 14 KB PDF read must not be offloaded/chopped");
+		// 64 KB bash dump MUST be offloaded to stagedContextFiles
+		assert.equal(input.stagedContextFiles.size, 1);
+	});
+
+	test("computeTeachingContinuationEligibility anchors turn boundary on quiz toolResult and detects post-show_pdf empty stops", () => {
+		const planTool: Tool = {
+			name: "plan_init",
+			description: "Initialize plan",
+			parameters: Type.Object({ mermaid: Type.String() }),
+		};
+		const quizTool: Tool = {
+			name: "quiz",
+			description: "Pose check",
+			parameters: Type.Object({ question: Type.String() }),
+		};
+		const showPdfTool: Tool = {
+			name: "show_pdf",
+			description: "Show PDF crop",
+			parameters: Type.Object({ page: Type.Number() }),
+		};
+		const stubAssistant = (content: AssistantMessage["content"], ts: number): AssistantMessage => ({
+			role: "assistant",
+			content,
+			api: "antigravity-cli",
+			provider: "antigravity",
+			model: "gemini-4-neon",
+			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+			stopReason: "toolUse",
+			timestamp: ts,
+		});
+
+		const ctx = normalizeContext({
+			messages: [
+				{ role: "system", content: "Teacher", toolsAdded: [planTool, quizTool, showPdfTool], timestamp: 1 },
+				{ role: "user", content: "Teach me inference", timestamp: 2 },
+				stubAssistant([{ type: "toolCall", id: "p1", name: "plan_init", arguments: { mermaid: "graph TD; A-->B" } }], 3),
+				{ role: "toolResult", toolCallId: "p1", toolName: "plan_init", content: [{ type: "text", text: "ok" }], isError: false, timestamp: 4 },
+				{ role: "user", content: "Probe chap 012", timestamp: 5 },
+				stubAssistant([{ type: "toolCall", id: "q1", name: "quiz", arguments: { question: "Q1?" } }], 6),
+				{ role: "toolResult", toolCallId: "q1", toolName: "quiz", content: [{ type: "text", text: "{\"answers\":[]}" }], isError: false, timestamp: 7 },
+				// No new role="user" message! Next turn is driven by quiz toolResult, then runs show_pdf:
+				stubAssistant(
+					[
+						{ type: "text", text: "Repair explanation before figure." },
+						{ type: "toolCall", id: "sp1", name: "show_pdf", arguments: { page: 38 } },
+					],
+					8,
+				),
+				{ role: "toolResult", toolCallId: "sp1", toolName: "show_pdf", content: [{ type: "text", text: "Shown p. 38" }], isError: false, timestamp: 9 },
+			],
+		});
+
+		const elig = computeTeachingContinuationEligibility(ctx.messages);
+		assert.equal(elig.isTeacherWithQuestions, true);
+		assert.equal(elig.priorPlanExists, true);
+		assert.equal(elig.ranPrepToolThisTurn, true);
+		assert.equal(elig.calledBackgroundJob, false);
+		assert.equal(isIncompleteTeachingStop("", elig), true, "empty stop right after show_pdf must trigger continuation into quiz");
+		assert.equal(
+			isIncompleteTeachingStop("", { ...elig, ranPrepToolThisTurn: false }),
+			false,
+			"empty stop with no prep tool must not auto-continue",
+		);
+	});
 });
 
 describe("agy CLI streaming + Unix-socket MCP bridge (synthetic fake CLI)", () => {

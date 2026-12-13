@@ -5,11 +5,13 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 import { PythonKernelManager } from "../plugins/coding-questions/src/kernel-manager.ts";
 import {
+  isCodeLabRecord,
   isCodeLabSession,
-  newCodeLabContextMessage,
   newUserMessage,
   reconstructRequestCause,
+  type LhMarkerMessage,
 } from "../src/core/native-messages.ts";
+import { composeInstructions } from "../src/agent/teacher-agent.ts";
 import { defaultStudyRailWidth } from "../components/use-study-rail-layout.ts";
 
 describe("Code Lab stateful IPython kernel, Spine replay, version swap & on-policy telemetry", () => {
@@ -216,21 +218,50 @@ describe("Code Lab stateful IPython kernel, Spine replay, version swap & on-poli
     assert.equal(afterCrash.replayedCells, 2);
   });
 
-  it("registers codelab-context cleanly in core message projections and widens Study Rail default for Code Lab", async () => {
-    const { CODELAB_CONTEXT_TEXT, toLlmMessages } = await import("../src/core/native-messages.ts");
-    const msgs = [newCodeLabContextMessage(true), newUserMessage("Teach me Ch 2")];
-    assert.equal(isCodeLabSession(msgs), true);
-    assert.equal(reconstructRequestCause(msgs), "foreground");
-    const toggledOff = [...msgs, newCodeLabContextMessage(false)];
-    assert.equal(isCodeLabSession(toggledOff), false);
+  it("composes Code Lab once into systemPrompt via birth-time ChatRecord.preset (never as a fake user message)", async () => {
+    const { toLlmMessages } = await import("../src/core/native-messages.ts");
 
-    // Existing persisted sessions with an older codelab-context string dynamically project the latest CODELAB_CONTEXT_TEXT
-    const legacyMarker = { ...newCodeLabContextMessage(true), content: "[legacy codelab text]" };
-    const projected = toLlmMessages([legacyMarker, newUserMessage("Continue")]);
-    const projectedText = Array.isArray(projected[0]?.content) && projected[0]?.content[0]?.type === "text"
-      ? projected[0].content[0].text
-      : "";
-    assert.equal(projectedText, CODELAB_CONTEXT_TEXT);
+    // Regular Teach session carries zero Code Lab instructions
+    const plainTeacher = composeInstructions("teacher");
+    const plainProber = composeInstructions("prober");
+    assert.ok(!plainTeacher.includes("Code Lab — Cookbook Narrative"), "regular Teach omits Code Lab prompt");
+    assert.ok(!plainProber.includes("Code Lab Session Mode"), "regular Prober omits Code Lab prompt");
+
+    // Birth-time Code Lab preset composes Code Lab instructions once into systemPrompt
+    const codeLabTeacher = composeInstructions("teacher", undefined, { preset: "codelab" });
+    const codeLabProber = composeInstructions("prober", undefined, { preset: "codelab" });
+    assert.ok(codeLabTeacher.includes("Code Lab — Cookbook Narrative"), "Code Lab Teacher includes Code Lab addendum");
+    assert.ok(codeLabProber.includes("Code Lab Session Mode"), "Code Lab Prober includes Code Lab addendum");
+
+    assert.equal(isCodeLabRecord({ preset: "codelab" }), true);
+    assert.equal(isCodeLabRecord({ kind: "practice", preset: "codelab" }), false);
+    assert.equal(isCodeLabRecord({}), false);
+
+    // Legacy on-disk codelab-context markers never leak as fake [user] messages into toLlmMessages
+    const legacyMarker: LhMarkerMessage = {
+      id: "msg_legacy_codelab",
+      role: "custom",
+      customType: "codelab-context",
+      content: "[legacy codelab text]",
+      display: false,
+      details: { enabled: true },
+      timestamp: Date.now(),
+    };
+    const msgs = [legacyMarker, newUserMessage("Teach me Ch 2")];
+    assert.equal(isCodeLabSession(msgs), true);
+    assert.equal(isCodeLabRecord({ messages: msgs }), true);
+    assert.equal(reconstructRequestCause(msgs), "foreground");
+
+    const projected = toLlmMessages(msgs);
+    assert.equal(projected.length, 1, "legacy codelab-context marker must not project as a fake user message");
+    const c0 = projected[0]?.content;
+    const projectedText =
+      typeof c0 === "string"
+        ? c0
+        : Array.isArray(c0) && c0[0]?.type === "text"
+          ? c0[0].text
+          : "";
+    assert.equal(projectedText, "Teach me Ch 2");
 
     assert.equal(defaultStudyRailWidth(1400, false), 420);
     assert.equal(defaultStudyRailWidth(1400, true), 600);

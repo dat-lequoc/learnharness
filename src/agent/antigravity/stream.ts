@@ -60,6 +60,7 @@ const START_FAILED_MESSAGE = "agy CLI failed to start";
 
 const BACKGROUND_JOB_TOOLS = new Set(["research", "pdf", "demo", "visual"]);
 const TEACHING_PREP_TOOLS = new Set(["plan_init", "read", "bash", "grep", "ls", "find", "show_image", "show_pdf"]);
+const LEARNER_BOUNDARY_TOOLS = new Set(["quiz", "probe", "explain", "recall", "ask_user_question", "coding_question"]);
 
 const AUTO_CONTINUE_TEACHING_PROMPT =
 	"[Runtime continuation: Your previous response stopped before completing the teaching step (no question tool call was emitted). " +
@@ -89,7 +90,9 @@ export function computeTeachingContinuationEligibility(messages: Message[]): Tea
 		};
 	}
 
-	const lastUserIdx = messages.findLastIndex((m) => m.role === "user");
+	const lastBoundaryIdx = messages.findLastIndex(
+		(m) => m.role === "user" || (m.role === "toolResult" && LEARNER_BOUNDARY_TOOLS.has(m.toolName)),
+	);
 	let priorPlanExists = false;
 	let calledBackgroundJob = false;
 	let ranPrepToolThisTurn = false;
@@ -99,10 +102,10 @@ export function computeTeachingContinuationEligibility(messages: Message[]): Tea
 		if (!msg || msg.role !== "assistant") continue;
 		for (const block of msg.content) {
 			if (block.type !== "toolCall") continue;
-			if (i < lastUserIdx && block.name === "plan_init") {
+			if (i < lastBoundaryIdx && block.name === "plan_init") {
 				priorPlanExists = true;
 			}
-			if (i > lastUserIdx) {
+			if (i > lastBoundaryIdx) {
 				if (BACKGROUND_JOB_TOOLS.has(block.name)) calledBackgroundJob = true;
 				if (TEACHING_PREP_TOOLS.has(block.name)) ranPrepToolThisTurn = true;
 			}
@@ -123,8 +126,7 @@ export function isIncompleteTeachingStop(
 ): boolean {
 	if (!eligibility.isTeacherWithQuestions || eligibility.calledBackgroundJob) return false;
 	const trimmed = streamedText.trim();
-	if (!trimmed) return false;
-	if (/^>\s*\[!(?:SOURCE|EXCERPT|QUOTE)\]/im.test(trimmed)) return true;
+	if (trimmed && /^>\s*\[!(?:SOURCE|EXCERPT|QUOTE)\]/im.test(trimmed)) return true;
 	if (eligibility.priorPlanExists && eligibility.ranPrepToolThisTurn) return true;
 	return false;
 }
@@ -634,7 +636,7 @@ class AgyProcess implements LiveAgyProcess {
 		this.toolCallIds = [];
 		this.sawToolStepForTurn = false;
 		this.turnAutoContinuations = 0;
-		if (trailingUsers.length > 0) {
+		if (trailingUsers.length > 0 || results.some((r) => LEARNER_BOUNDARY_TOOLS.has(r.toolName))) {
 			this.userCycleAutoContinuations = 0;
 		}
 		this.eligibility = computeTeachingContinuationEligibility(messages);
