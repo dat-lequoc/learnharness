@@ -494,7 +494,7 @@ export interface AnswerRequest {
 	text?: string; // ask text-mode
 	thinking?: string; // the reasoning-on-the-question channel (was `note`)
 	readingThinking?: string; // the thinking-while-reading channel (check answers)
-	confidence?: number; // quiz only: 0-100 raw probability — 50 is a real coin flip, always sent (owner, 2026-10-01)
+	confidence?: number; // quiz only: 0-100 raw probability when moved off neutral 50 (50 = untouched/neutral, omitted)
 }
 
 /** The confidence slider's snap stops (owner, 2026-10-01): raw probability
@@ -775,10 +775,14 @@ export function buildAnswer(qd: QuestionData, req: AnswerRequest, tool?: string)
 		base.explanation = qd.explanation;
 		base.correct = base.dontKnow ? false : isCorrect(base.answers.map((a) => a.index), qd.correctIndices ?? []);
 		// The confidence slider rides on real quiz answers only — never on
-		// "I don't know" (no answer, no probability). Clamped defensively;
-		// the dock snaps to the grid, the record accepts any integer.
+		// "I don't know" (no answer, no probability), and never when left at
+		// the resting neutral default of 50 (untouched = omit so models don't
+		// misread neutral answers as 50% coin-flip hesitation).
 		if (!base.dontKnow && req.confidence !== undefined) {
-			base.confidence = Math.max(0, Math.min(100, Math.round(req.confidence)));
+			const clamped = Math.max(0, Math.min(100, Math.round(req.confidence)));
+			if (clamped !== 50) {
+				base.confidence = clamped;
+			}
 		}
 	}
 	if (qd.kind === "explain") {
@@ -833,7 +837,7 @@ export function compactAnswerForModel(ad: QuestionAnswerData): Record<string, un
 	// information the model needs for its next move. (dontKnow implies
 	// incorrect and carries no confidence: both stay implicit.)
 	if (ad.correct !== undefined && !ad.dontKnow) out.correct = ad.correct;
-	if (ad.confidence !== undefined) out.confidence = ad.confidence;
+	if (ad.confidence !== undefined && ad.confidence !== 50) out.confidence = ad.confidence;
 	// Two DISTINCT thinking channels, clearly keyed so the model never
 	// conflates them (owner 2026-10-03): reasoning on the question vs
 	// thinking while reading the teaching. `note` is the pre-rename key —

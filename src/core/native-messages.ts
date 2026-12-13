@@ -658,6 +658,28 @@ function expandUserCitations(message: UserMessage): UserMessage {
 	return { ...message, content: message.content.map((block) => (block.type === "text" ? { ...block, text: expandCitationsForModel(block.text) } : block)) };
 }
 
+function stripNeutralQuizConfidence(message: ToolResultMessage): ToolResultMessage {
+	if (!(QUESTION_TOOLS as readonly string[]).includes(message.toolName) || message.isError || !Array.isArray(message.content)) {
+		return message;
+	}
+	let changed = false;
+	const content = message.content.map((block) => {
+		if (block.type !== "text" || !block.text.includes("confidence")) return block;
+		try {
+			const parsed = JSON.parse(block.text) as Record<string, unknown>;
+			if (parsed && typeof parsed === "object" && parsed.kind === "quiz" && parsed.confidence === 50) {
+				delete parsed.confidence;
+				changed = true;
+				return { ...block, text: JSON.stringify(parsed) };
+			}
+		} catch {
+			// leave non-JSON text untouched
+		}
+		return block;
+	});
+	return changed ? { ...message, content } : message;
+}
+
 /**
  * AgentMessage[] → the provider wire (the agent's convertToLlm — required
  * by pi-agent-core's loop config, the ONE place model-facing decisions
@@ -752,8 +774,16 @@ export function toLlmMessages(messages: readonly AgentMessage[]): Message[] {
 		// Strip app-only id/CLI context metadata: the wire carries the native shape only.
 		const { id: _id, cliContextWindow: _cliContextWindow, lhQuestions: _lhQuestions, lhQuestionOccurrence: _lhQuestionOccurrence, ...native } = m as LhMessage;
 		// Learner citations are links in the record; the wire carries them
-		// expanded (core/citations.ts) — the one model-facing rewrite.
-		out.push(role === "user" ? expandUserCitations(native as UserMessage) : (native as Message));
+		// expanded (core/citations.ts). Historical quiz/probe toolResults that
+		// persisted default neutral `"confidence":50` also strip that field so
+		// models don't misread untouched confidence sliders as 50% hesitation.
+		out.push(
+			role === "user"
+				? expandUserCitations(native as UserMessage)
+				: role === "toolResult"
+					? stripNeutralQuizConfidence(native as ToolResultMessage)
+					: (native as Message),
+		);
 		// Repair unanswered calls from completed generations, not calls in
 		// failed generations. Pi filters error/aborted assistants itself;
 		// adding results for their unexecuted calls would leave orphans.

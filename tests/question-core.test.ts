@@ -477,11 +477,15 @@ describe("buildAnswer", () => {
 	// Confidence (owner, 2026-10-01): the slider's raw probability rides on
 	// real quiz answers only — never on "I don't know" (no answer, no
 	// probability), never on ask/explain. Clamped defensively.
-	it("carries confidence on quiz answers and clamps out-of-range values", () => {
+	it("carries non-neutral confidence on quiz answers, clamps out-of-range values, and omits resting neutral 50", () => {
 		assert.equal(buildAnswer(quizData(), { values: ["mercury"], confidence: 90 }).confidence, 90);
+		assert.equal(buildAnswer(quizData(), { values: ["mercury"], confidence: 30 }).confidence, 30);
+		assert.equal(buildAnswer(quizData(), { values: ["mercury"], confidence: 50 }).confidence, undefined);
 		assert.equal(buildAnswer(quizData(), { values: ["mercury"], confidence: 150 }).confidence, 100);
 		assert.equal(buildAnswer(quizData(), { values: ["mercury"], confidence: -5 }).confidence, 0);
 		assert.equal(buildAnswer(quizData(), { values: ["mercury"] }).confidence, undefined);
+		const legacyNeutral = { ...buildAnswer(quizData(), { values: ["mercury"] }), confidence: 50 };
+		assert.equal("confidence" in compactAnswerForModel(legacyNeutral), false);
 	});
 
 	it("drops confidence on dontKnow and on non-quiz kinds", () => {
