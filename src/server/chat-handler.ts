@@ -567,7 +567,10 @@ export async function handleChatInput(
 	// the sibling question permanently pre-fix). Nothing else can generate
 	// while a question dangles (job wakes wait, continuation folds refuse,
 	// the composer gates), so adjacency holds by construction.
-	if ((input.type === "answer" || input.type === "plugin-question-answer") && hasUnresolvedQuestion([...record.messages, ...appends])) {
+	const isRetryableCodingAttempt =
+		appends.length > 0 &&
+		appends.every((m) => m.role === "custom" && m.customType === "coding-attempt");
+	if (!isRetryableCodingAttempt && (input.type === "answer" || input.type === "plugin-question-answer") && hasUnresolvedQuestion([...record.messages, ...appends])) {
 		const merged = [...record.messages, ...appends];
 		try { stores.chatStore.saveMessages(chatId, merged); inputSaved = true; }
 		catch (err) {
@@ -695,7 +698,10 @@ export async function handleChatInput(
 	});
 	let pendingSideBudgetError: Error | undefined;
 	const agentOpts: AgentBuildOptions = {
-		pluginContributions,
+		pluginContributions:
+			isRetryableCodingAttempt && pluginContributions
+				? (ctx, reserved) => ({ ...pluginContributions(ctx, reserved), questionTypes: [] })
+				: pluginContributions,
 		engine,
 		callPurpose,
 		requestCycle,
@@ -814,6 +820,10 @@ export async function handleChatInput(
 					},
 					agentOpts,
 				);
+	if (isRetryableCodingAttempt && constructed.state?.tools) {
+		const blockedOnRetryFeedback = new Set<string>([...QUESTION_TOOLS, "plan_init"]);
+		constructed.state.tools = constructed.state.tools.filter((tool) => !blockedOnRetryFeedback.has(tool.name));
+	}
 
 	// A test-injected agent gets no usage collector (tests assert the
 	// transcript, not the money channel); when it's ours, usage flows through

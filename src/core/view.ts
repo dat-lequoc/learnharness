@@ -469,6 +469,10 @@ function projectMarker(marker: LhMarkerMessage, out: LhViewMessage[]): void {
 			out.push({ id: marker.id, role: "user", parts: [{ type: "data-plugin-problem-submission", id: `ps_${marker.id}`, data: marker.details }] });
 			return;
 		}
+		case "coding-attempt": {
+			out.push({ id: marker.id, role: "user", parts: [{ type: "data-coding-attempt", id: `ca_${marker.id}`, data: marker.details }] });
+			return;
+		}
 		case "practice-thinking": {
 			// The learner's working trace / committed answer (practice
 			// sessions): a user-side card keyed on the structured details

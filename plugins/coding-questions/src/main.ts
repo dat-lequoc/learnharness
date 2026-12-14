@@ -42,6 +42,7 @@ export function activate(ctx: PluginFrontendContext): () => void {
           chatId: props.chatId,
           targetId: props.questionId,
           payload: props.input.payload,
+          modelSolution: props.input.payload.modelSolution,
           answer: props.answer,
           active: props.active,
           signal: props.signal,

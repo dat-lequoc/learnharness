@@ -73,6 +73,7 @@ export function useEnterSubmits(submit: () => void, scopeRef?: RefObject<HTMLEle
 			if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
 			if (isTypingSurface(e)) return;
 			const target = e.target as HTMLElement | null;
+			if (target?.closest?.("[data-ipython-workbench]")) return;
 			if (target?.tagName === "BUTTON" && buttonKeepsNativeEnter(target)) return;
 			e.preventDefault();
 			submitRef.current();

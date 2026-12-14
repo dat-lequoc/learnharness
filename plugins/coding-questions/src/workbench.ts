@@ -14,7 +14,11 @@ import {
   type CodingPayload,
   type CodingQuestionPayload,
 } from "./contract.ts";
-import { createCodeView } from "./editor.ts";
+import {
+  acceptEditorCompletion,
+  closeEditorCompletion,
+  createCodeView,
+} from "./editor.ts";
 
 interface TensorMetaUI {
   kind: "tensor" | "ndarray" | "scalar";
@@ -71,7 +75,102 @@ export function canUseIpythonWorkbench(ctx: PluginFrontendContext, language: str
 export function extractReferenceCodeFromMarkdown(markdown?: string): string {
   if (!markdown || typeof markdown !== "string") return "";
   const match = markdown.match(/```(?:python|py)?\s*\n([\s\S]*?)```/i);
-  return match && match[1] ? normalizeLineEndings(match[1]).trim() : "";
+  if (match && match[1]) return normalizeLineEndings(match[1]).trim();
+  const anyFence = markdown.match(/```[^\n]*\n([\s\S]*?)```/);
+  if (anyFence && anyFence[1]) return normalizeLineEndings(anyFence[1]).trim();
+  return normalizeLineEndings(markdown).trim();
+}
+
+export function extractPendingTestLabels(testCode?: string): string[] {
+  if (!testCode || typeof testCode !== "string") return [];
+  const lines = normalizeLineEndings(testCode).split("\n");
+  const labels: string[] = [];
+  for (const raw of lines) {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    if (/^assert\b/.test(trimmed)) {
+      const body =
+        trimmed
+          .replace(/^assert\s+/, "")
+          .split(/\s*,\s*(?:[fFrRbBuU]{0,2}["']|\()/)[0]
+          ?.trim() ?? trimmed;
+      labels.push(body.length > 88 ? `${body.slice(0, 85)}…` : body);
+    } else if (/^def\s+test_[A-Za-z0-9_]+/.test(trimmed)) {
+      const fn = trimmed.match(/^def\s+(test_[A-Za-z0-9_]+)/)?.[1] ?? trimmed;
+      labels.push(fn);
+    }
+  }
+  return labels.length > 0 ? labels : ["Run verification assertions"];
+}
+
+export function computeDiffLineNumbers(
+  leftText: string,
+  rightText: string,
+): { leftChangedLines: number[]; rightChangedLines: number[] } {
+  const leftLines = normalizeLineEndings(leftText).split("\n");
+  const rightLines = normalizeLineEndings(rightText).split("\n");
+  const norm = (s: string) => s.trimEnd();
+  const n = leftLines.length;
+  const m = rightLines.length;
+
+  if (n * m > 360_000) {
+    const leftSet = new Set(leftLines.map(norm).filter(Boolean));
+    const rightSet = new Set(rightLines.map(norm).filter(Boolean));
+    const leftChangedLines: number[] = [];
+    const rightChangedLines: number[] = [];
+    leftLines.forEach((l, idx) => {
+      if (norm(l) && !rightSet.has(norm(l))) leftChangedLines.push(idx + 1);
+    });
+    rightLines.forEach((r, idx) => {
+      if (norm(r) && !leftSet.has(norm(r))) rightChangedLines.push(idx + 1);
+    });
+    return { leftChangedLines, rightChangedLines };
+  }
+
+  const dp = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) {
+    const li = norm(leftLines[i]!);
+    for (let j = m - 1; j >= 0; j--) {
+      if (li === norm(rightLines[j]!)) {
+        dp[i]![j] = dp[i + 1]![j + 1]! + 1;
+      } else {
+        const a = dp[i + 1]![j]!;
+        const b = dp[i]![j + 1]!;
+        dp[i]![j] = a >= b ? a : b;
+      }
+    }
+  }
+
+  const leftMatched = new Uint8Array(n);
+  const rightMatched = new Uint8Array(m);
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (norm(leftLines[i]!) === norm(rightLines[j]!)) {
+      leftMatched[i] = 1;
+      rightMatched[j] = 1;
+      i++;
+      j++;
+    } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) {
+      i++;
+    } else {
+      j++;
+    }
+  }
+
+  const leftChangedLines: number[] = [];
+  const rightChangedLines: number[] = [];
+  for (let li = 0; li < n; li++) {
+    if (!leftMatched[li] && norm(leftLines[li]!).length > 0) {
+      leftChangedLines.push(li + 1);
+    }
+  }
+  for (let rj = 0; rj < m; rj++) {
+    if (!rightMatched[rj] && norm(rightLines[rj]!).length > 0) {
+      rightChangedLines.push(rj + 1);
+    }
+  }
+  return { leftChangedLines, rightChangedLines };
 }
 
 function codeFromAnswerState(answer: PluginQuestionAnswerState): string {
@@ -137,6 +236,7 @@ export function mountIpythonWorkbench(
     chatId: string;
     targetId: string;
     payload: CodingPayload;
+    modelSolution?: string;
     answer: PluginQuestionAnswerState;
     active: boolean;
     signal: AbortSignal;
@@ -154,17 +254,22 @@ export function mountIpythonWorkbench(
   let undoResetCode: string | null = null;
   let undoResetTimer: ReturnType<typeof setTimeout> | null = null;
   let isFullscreen = false;
+  let lastCheckedCode: string | null = null;
+  let lastCheckStatus: "unrun" | "passed" | "failed" | "error" = "unrun";
+  let solutionEditorRef: ReturnType<typeof createCodeView> | null = null;
   const scratchHistory: string[] = [];
   let scratchHistoryIdx = -1;
   const win = doc.defaultView;
 
   const starterCode = normalizeLineEndings(props.payload.starterCode ?? "");
+  const referenceSolutionCode = extractReferenceCodeFromMarkdown(props.modelSolution);
   const initialCode =
     props.answer.status === "empty" ? starterCode : codeFromAnswerState(props.answer);
 
   const root = doc.createElement("div");
   root.className = "lh-ipy-workbench";
   root.dataset.testid = "ipython-workbench";
+  root.dataset.ipythonWorkbench = "true";
 
   // 1. Kernel Top Status & Utility Bar
   const topBar = doc.createElement("div");
@@ -330,9 +435,24 @@ export function mountIpythonWorkbench(
   } catch {
     // ignore
   }
-  editorRef = createCodeView(editorHost, props.payload.language, initialCode, active, (code) => {
-    if (active) publish(code);
-  });
+  editorRef = createCodeView(
+    editorHost,
+    props.payload.language,
+    initialCode,
+    active,
+    (code) => {
+      if (active) publish(code);
+    },
+    undefined,
+    {
+      dynamicCompletions: () =>
+        currentGlobals.map((item) => ({
+          label: item.name,
+          type: item.type === "function" || item.type === "type" ? item.type : "variable",
+          detail: item.shapeOrLen ? `${item.type} · ${item.shapeOrLen}` : item.type,
+        })),
+    },
+  );
 
   function attachVerticalResizer(
     handle: HTMLElement,
@@ -448,27 +568,29 @@ export function mountIpythonWorkbench(
   }
   codePane.append(keyBar);
 
-  // 4. Primary Action Toolbar: [▶ Run (⇧↵)] / [■ Stop], [✓ Check], [💡 Hint]
+  // 4. Primary Action Toolbar: [▶ Run & Test (⇧↵ / ⌘↵)] / [■ Stop], [? Hint]
   const actionBar = doc.createElement("div");
   actionBar.className = "lh-ipy-actions";
 
+  const hasCheckCode =
+    Boolean(props.payload.tests?.code) && /\S/.test(props.payload.tests.code);
+  const runIdleLabel = hasCheckCode ? "▶ Run & Test (⇧↵)" : "▶ Run (⇧↵)";
+
   const runBtn = makeButton(
     doc,
-    "▶ Run (⇧↵)",
+    runIdleLabel,
     "lh-ipy-btn lh-ipy-btn--run",
     () => {
       if (running) void interruptExecution();
-      else void runCell();
+      else void runPrimary();
     },
     "ipython-run-button",
   );
 
-  const hasCheckCode =
-    Boolean(props.payload.tests?.code) && /\S/.test(props.payload.tests.code);
   const checkBtn = makeButton(
     doc,
-    "✓ Check",
-    "lh-ipy-btn lh-ipy-btn--secondary",
+    "↻ Run Tests",
+    "lh-ipy-ghost-btn lh-ipy-tests-zone__rerun",
     () => {
       if (!running && hasCheckCode) void runChecks();
     },
@@ -518,8 +640,127 @@ export function mountIpythonWorkbench(
     "ipython-clear-output",
   );
 
-  actionBar.append(runBtn, checkBtn, hintBtn, clearOutBtn);
+  actionBar.append(runBtn, hintBtn, clearOutBtn);
   codePane.append(actionBar, hintBox);
+
+  // 4b. Dedicated CUDA-Puzzles-style TESTS Zone (always visible when tests exist)
+  const pendingTestLabels = hasCheckCode ? extractPendingTestLabels(props.payload.tests.code) : [];
+  const testsZone = doc.createElement("div");
+  testsZone.className = "lh-ipy-tests-zone is-pending";
+  testsZone.dataset.testid = "ipython-tests-zone";
+  testsZone.dataset.status = "pending";
+  if (!hasCheckCode) testsZone.hidden = true;
+
+  const testsHead = doc.createElement("div");
+  testsHead.className = "lh-ipy-tests-zone__head";
+  const testsTitleWrap = doc.createElement("div");
+  testsTitleWrap.className = "lh-ipy-tests-zone__title-wrap";
+  const testsBadge = doc.createElement("span");
+  testsBadge.className = "lh-ipy-tests-zone__badge";
+  testsBadge.textContent = "TESTS";
+  const testsSummary = doc.createElement("span");
+  testsSummary.className = "lh-ipy-tests-zone__summary";
+  testsSummary.dataset.testid = "ipython-tests-summary";
+  testsSummary.textContent = `0/${pendingTestLabels.length} · Run code to verify`;
+  testsTitleWrap.append(testsBadge, testsSummary);
+  testsHead.append(testsTitleWrap, checkBtn);
+
+  const allPassedBanner = doc.createElement("div");
+  allPassedBanner.className = "lh-ipy-tests-zone__passed-banner";
+  allPassedBanner.dataset.testid = "ipython-all-tests-passed";
+  allPassedBanner.hidden = true;
+
+  const testsList = doc.createElement("div");
+  testsList.className = "lh-ipy-tests-zone__list";
+  testsList.dataset.testid = "ipython-tests-list";
+
+  function renderPendingTestsList() {
+    testsList.replaceChildren();
+    for (const lbl of pendingTestLabels) {
+      const row = doc.createElement("div");
+      row.className = "lh-ipy-test-row is-pending";
+      row.textContent = `○ ${lbl}`;
+      testsList.append(row);
+    }
+  }
+  if (hasCheckCode) renderPendingTestsList();
+  testsZone.append(testsHead, allPassedBanner, testsList);
+
+  // 4c. Inline Reference Solution Panel (revealed if learner presses Submit before tests pass)
+  const inlineSolutionCard = doc.createElement("div");
+  inlineSolutionCard.className = "lh-ipy-inline-solution";
+  inlineSolutionCard.dataset.testid = "ipython-inline-solution";
+  inlineSolutionCard.hidden = true;
+
+  const inlineSolutionHead = doc.createElement("div");
+  inlineSolutionHead.className = "lh-ipy-inline-solution__head";
+  const inlineSolutionTitle = doc.createElement("div");
+  inlineSolutionTitle.className = "lh-ipy-inline-solution__title";
+  inlineSolutionTitle.textContent =
+    "Tests didn't pass yet — study or copy the Reference Solution below, run until ALL TESTS PASSED, then Submit:";
+  const inlineSolutionActions = doc.createElement("div");
+  inlineSolutionActions.className = "lh-ipy-inline-solution__actions";
+
+  const copySolutionBtn = makeButton(
+    doc,
+    "Copy solution",
+    "lh-ipy-btn lh-ipy-btn--secondary lh-ipy-inline-solution__btn",
+    () => {
+      if (!referenceSolutionCode) return;
+      void win?.navigator?.clipboard?.writeText?.(referenceSolutionCode).catch(() => {});
+      copySolutionBtn.textContent = "✓ Copied";
+      setTimeout(() => {
+        if (!disposed) copySolutionBtn.textContent = "Copy solution";
+      }, 1800);
+    },
+    "ipython-copy-solution",
+  );
+
+  const pasteSolutionBtn = makeButton(
+    doc,
+    "Apply to editor",
+    "lh-ipy-btn lh-ipy-btn--secondary lh-ipy-inline-solution__btn",
+    () => {
+      if (!referenceSolutionCode || !active || running) return;
+      editorRef.update(referenceSolutionCode, active);
+      publish(referenceSolutionCode);
+      editorRef.view.focus();
+    },
+    "ipython-apply-solution",
+  );
+
+  const hideSolutionBtn = makeButton(
+    doc,
+    "Hide",
+    "lh-ipy-ghost-btn lh-ipy-inline-solution__anyway",
+    () => {
+      inlineSolutionCard.hidden = true;
+    },
+    "ipython-hide-solution",
+  );
+
+  inlineSolutionActions.append(copySolutionBtn, pasteSolutionBtn, hideSolutionBtn);
+  inlineSolutionHead.append(inlineSolutionTitle, inlineSolutionActions);
+  const inlineSolutionCodeHost = doc.createElement("div");
+  inlineSolutionCodeHost.className = "lh-ipy-inline-solution__code";
+  inlineSolutionCard.append(inlineSolutionHead, inlineSolutionCodeHost);
+
+  function revealInlineSolution() {
+    if (!referenceSolutionCode) return;
+    if (!solutionEditorRef) {
+      solutionEditorRef = createCodeView(
+        inlineSolutionCodeHost,
+        props.payload.language,
+        referenceSolutionCode,
+        false,
+      );
+    }
+    inlineSolutionTitle.textContent =
+      "Tests didn't pass yet — Teacher feedback is streaming in chat, or inspect/copy the Reference Solution below and re-submit:";
+    inlineSolutionCard.classList.remove("is-resolved");
+    inlineSolutionCard.hidden = false;
+    inlineSolutionCard.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }
 
   // 5. Console & Namespace Inspector + Pinned `In [n]:` Scratch REPL
   const consoleCard = doc.createElement("div");
@@ -683,7 +924,7 @@ export function mountIpythonWorkbench(
 
   const outputPane = doc.createElement("div");
   outputPane.className = "lh-ipy-output-pane";
-  outputPane.append(consoleCard, consoleResizer);
+  outputPane.append(testsZone, inlineSolutionCard, consoleCard, consoleResizer);
 
   // Fullscreen 2-column horizontal split bar (Code Cell ↔ IPython Output)
   const fsSplitter = doc.createElement("div");
@@ -896,46 +1137,75 @@ export function mountIpythonWorkbench(
     outputFeed.scrollTop = outputFeed.scrollHeight;
   }
 
-  function renderCheckOutcome(res: CheckResponseUI["checkResult"]) {
-    clearEmptyPlaceholder();
-    const box = doc.createElement("div");
-    box.className = `lh-ipy-checks lh-ipy-checks--${res.status}`;
-    box.dataset.testid = "ipython-check-results";
+  function renderCheckOutcome(
+    res: CheckResponseUI["checkResult"],
+    testedCode: string,
+    execErr?: ExecResponseUI["error"] | null,
+  ) {
+    const cellErrored = Boolean(execErr);
+    const effectiveStatus: "passed" | "failed" | "error" = cellErrored ? "error" : res.status;
+    lastCheckedCode = testedCode;
+    lastCheckStatus = effectiveStatus;
 
-    const passedCount = res.items.filter((i) => i.passed).length;
-    const heading = doc.createElement("div");
-    heading.className = "lh-ipy-checks__head";
-    heading.textContent =
-      res.status === "passed"
-        ? `✓ All checks passed (${passedCount}/${res.items.length || 1}) · Ready to Submit!`
-        : `Checks: ${passedCount}/${res.items.length} passed (${res.durationMs}ms)`;
-    box.append(heading);
+    const totalItems = res.items.length || pendingTestLabels.length || 1;
+    const passedCount = cellErrored ? 0 : res.items.filter((i) => i.passed).length;
 
-    for (const item of res.items) {
-      const row = doc.createElement("div");
-      row.className = `lh-ipy-check-item ${item.passed ? "is-pass" : "is-fail"}`;
-      row.textContent = item.passed
-        ? `✓ ${item.label}`
-        : `✗ ${item.label}${item.diagnostic ? ` — ${item.diagnostic}` : ""}`;
-      box.append(row);
+    // Update dedicated CUDA-Puzzles TESTS Zone
+    testsZone.classList.remove("is-pending", "is-passed", "is-failed");
+    testsZone.classList.add(effectiveStatus === "passed" ? "is-passed" : "is-failed");
+    testsZone.dataset.status = effectiveStatus;
+    testsList.replaceChildren();
+
+    if (effectiveStatus === "passed") {
+      testsSummary.textContent = `${passedCount}/${totalItems} passed (${res.durationMs}ms)`;
+      allPassedBanner.hidden = false;
+      allPassedBanner.textContent = `✓ ALL TESTS PASSED (${passedCount}/${totalItems})`;
+      if (!inlineSolutionCard.hidden) {
+        inlineSolutionCard.classList.add("is-resolved");
+        inlineSolutionTitle.textContent =
+          "✓ ALL TESTS PASSED — click Submit answer below to continue!";
+      }
+    } else {
+      allPassedBanner.hidden = true;
+      testsSummary.textContent = cellErrored
+        ? `Runtime error in cell (${execErr?.errorType ?? "Error"})`
+        : `${passedCount}/${totalItems} passed · Fix failing checks`;
     }
-    if (res.error && res.items.length === 0) {
-      const pre = doc.createElement("pre");
-      pre.className = "lh-ipy-pre lh-ipy-pre--error";
-      pre.textContent = res.error.traceback;
-      box.append(pre);
+
+    if (cellErrored && execErr) {
+      const errRow = doc.createElement("div");
+      errRow.className = "lh-ipy-test-row is-fail";
+      errRow.textContent = `✗ ${execErr.errorType}: ${execErr.message}`;
+      testsList.append(errRow);
+    } else {
+      for (const item of res.items) {
+        const row = doc.createElement("div");
+        row.className = `lh-ipy-test-row ${item.passed ? "is-pass" : "is-fail"}`;
+        row.textContent = item.passed
+          ? `✓ ${item.label}`
+          : `✗ ${item.label}${item.diagnostic ? ` — ${item.diagnostic}` : ""}`;
+        testsList.append(row);
+      }
+      if (res.error && res.items.length === 0) {
+        const pre = doc.createElement("pre");
+        pre.className = "lh-ipy-pre lh-ipy-pre--error";
+        pre.textContent = res.error.traceback;
+        testsList.append(pre);
+      }
     }
-    outputFeed.append(box);
-    switchTab("output");
-    outputFeed.scrollTop = outputFeed.scrollHeight;
   }
 
   function setRunningState(next: boolean) {
     running = next;
-    runBtn.textContent = next ? "■ Stop" : "▶ Run (⇧↵)";
+    runBtn.textContent = next ? "■ Stop" : runIdleLabel;
     runBtn.classList.toggle("is-running", next);
     checkBtn.disabled = next;
     scratchRunBtn.disabled = next;
+  }
+
+  async function runPrimary() {
+    if (hasCheckCode) await runChecks();
+    else await runCell();
   }
 
   async function runCell() {
@@ -1004,7 +1274,7 @@ export function mountIpythonWorkbench(
       })) as CheckResponseUI;
       if (!disposed) {
         if (raw.execResult) renderExecResult(raw.execResult);
-        renderCheckOutcome(raw.checkResult);
+        renderCheckOutcome(raw.checkResult, code, raw.execResult?.error);
       }
     } catch (err) {
       if (!disposed) appendErrorBlock("Check error", err instanceof Error ? err.message : String(err), null);
@@ -1062,6 +1332,26 @@ export function mountIpythonWorkbench(
         })
       : () => {};
 
+  root.addEventListener("lh:ipython-run", () => {
+    if (!disposed && active && !running) void runPrimary();
+  });
+
+  (root as unknown as { __lhBeforeSubmit?: () => Promise<"allow" | "blocked"> }).__lhBeforeSubmit =
+    async () => {
+      if (disposed || !active || !hasCheckCode) return "allow";
+      const currentCode = editorRef.view.state.doc.toString();
+      if (lastCheckedCode !== currentCode || lastCheckStatus === "unrun") {
+        await runChecks();
+      }
+      if (lastCheckStatus !== "passed") {
+        revealInlineSolution();
+      }
+      // Always allow submission through to the server: when tests fail, the server
+      // keeps this coding_question open & intact in the dock, flushes thinking to
+      // the Teacher, and streams instant on-policy feedback in the main chat!
+      return "allow";
+    };
+
   const dispose = () => {
     if (disposed) return;
     disposed = true;
@@ -1072,6 +1362,7 @@ export function mountIpythonWorkbench(
     if (undoResetTimer) clearTimeout(undoResetTimer);
     offStream();
     props.signal.removeEventListener("abort", dispose);
+    solutionEditorRef?.dispose();
     editorRef.dispose();
     root.remove();
   };
@@ -1094,16 +1385,22 @@ export function mountIpythonWorkbench(
     handleKeyDown(key) {
       if (disposed || !active || props.signal.aborted) return "pass";
       if (key === "Tab") {
+        if (acceptEditorCompletion(editorRef.view)) return "handled";
         indentMore(editorRef.view);
         return "handled";
       }
       if (key === "Enter") {
+        if (acceptEditorCompletion(editorRef.view)) return "handled";
         insertNewlineAndIndent(editorRef.view);
         return "handled";
       }
       if (key === "Shift+Enter") {
-        void runCell();
+        void runPrimary();
         return "handled";
+      }
+      if (key === "Escape") {
+        if (closeEditorCompletion(editorRef.view)) return "handled";
+        return "pass";
       }
       return "pass";
     },
@@ -1127,6 +1424,10 @@ export function mountIpythonSubmissionWorkbench(
   });
   return {
     ...handle,
+    handleKeyDown(key) {
+      if (key === "Escape") return "pass";
+      return handle.handleKeyDown ? handle.handleKeyDown(key) : "pass";
+    },
     update(next) {
       handle.update({ answer: next.submission, active: next.active });
     },
@@ -1175,14 +1476,10 @@ export function mountIpythonAnsweredComparison(
   wrapper.className = "lh-ipy-answered";
   wrapper.dataset.testid = "ipython-answered-comparison";
 
-  if (props.payload.bestPracticeNotes && /\S/.test(props.payload.bestPracticeNotes)) {
-    const tip = doc.createElement("div");
-    tip.className = "lh-ipy-best-practice-tip";
-    tip.textContent = `✦ Best Practice: ${props.payload.bestPracticeNotes}`;
-    wrapper.append(tip);
-  }
+  const lineDiff = computeDiffLineNumbers(learnerCode, referenceCode);
+  const totalDiffLines = lineDiff.leftChangedLines.length + lineDiff.rightChangedLines.length;
 
-  // Top Control Bar: View Switcher + Active Kernel Version Selector!
+  // Top Control Bar: View Switcher + Diff Summary + Active Kernel Version Selector!
   const controlBar = doc.createElement("div");
   controlBar.className = "lh-ipy-compare-bar";
 
@@ -1211,6 +1508,14 @@ export function mountIpythonAnsweredComparison(
     "ipython-view-compare",
   );
   viewTabs.append(tabLearner, tabRef, tabCompare);
+  const diffBadge = doc.createElement("span");
+  diffBadge.className = "lh-ipy-diff-badge";
+  diffBadge.dataset.testid = "ipython-diff-badge";
+  diffBadge.textContent =
+    totalDiffLines > 0
+      ? `±${lineDiff.leftChangedLines.length}/${lineDiff.rightChangedLines.length} lines differ`
+      : "Identical lines";
+  viewTabs.append(diffBadge);
 
   // Active Kernel Continuation Selector
   const versionGroup = doc.createElement("div");
@@ -1292,6 +1597,14 @@ export function mountIpythonAnsweredComparison(
     panesGrid.classList.toggle("is-side-by-side", mode === "compare");
     learnerPane.hidden = mode === "reference";
     refPane.hidden = mode === "learner";
+    diffBadge.hidden = mode !== "compare";
+    if (mode === "compare" && hasDistinctReference) {
+      learnerEditor.setDiffLines(lineDiff.leftChangedLines, "learner");
+      refEditor.setDiffLines(lineDiff.rightChangedLines, "reference");
+    } else {
+      learnerEditor.setDiffLines([], "learner");
+      refEditor.setDiffLines([], "reference");
+    }
   }
 
   setViewMode(viewMode);

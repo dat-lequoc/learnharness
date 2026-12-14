@@ -5,20 +5,169 @@ import { cn } from "@/lib/utils";
 import type { LhViewMessage, LhViewPart } from "@/src/core";
 import { ArrowDownIcon, DownloadIcon } from "lucide-react";
 import type { ComponentProps } from "react";
-import { useCallback } from "react";
-import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import {
+  StickToBottom,
+  useStickToBottom,
+  useStickToBottomContext,
+} from "use-stick-to-bottom";
 
-export type ConversationProps = ComponentProps<typeof StickToBottom>;
+export type ConversationProps = ComponentProps<typeof StickToBottom> & {
+  /** When false, streaming text and tool/question completion resizes never
+   *  auto-scroll the transcript; scrolling to bottom happens only on initial
+   *  mount and explicit `scrollToBottom()` calls (learner submit or `↓` click). */
+  stickOnResize?: boolean;
+};
 
-export const Conversation = ({ className, ...props }: ConversationProps) => (
-  <StickToBottom
-    className={cn("relative flex-1 overflow-y-hidden", className)}
-    initial="smooth"
-    resize="smooth"
-    role="log"
-    {...props}
-  />
-);
+type ControlledState = {
+  isAtBottom: boolean;
+  __lhManualStick?: boolean;
+};
+
+const ManualStickConversation = ({
+  className,
+  initial = "smooth",
+  resize = "smooth",
+  mass,
+  damping,
+  stiffness,
+  targetScrollTop,
+  ...props
+}: Omit<ConversationProps, "stickOnResize" | "instance">) => {
+  const raw = useStickToBottom({
+    initial,
+    resize,
+    mass,
+    damping,
+    stiffness,
+    targetScrollTop,
+  });
+  const initialSettledRef = useRef(initial === false);
+  const explicitScrollCountRef = useRef(0);
+
+  const state = raw.state as unknown as ControlledState;
+  if (!state.__lhManualStick) {
+    let internalAtBottom = state.isAtBottom;
+    Object.defineProperty(state, "__lhManualStick", {
+      value: true,
+      enumerable: false,
+    });
+    Object.defineProperty(state, "isAtBottom", {
+      configurable: true,
+      enumerable: true,
+      get() {
+        return !initialSettledRef.current || explicitScrollCountRef.current > 0
+          ? internalAtBottom
+          : false;
+      },
+      set(next: boolean) {
+        internalAtBottom = next;
+      },
+    });
+  }
+
+  const rawStopRef = useRef(raw.stopScroll);
+  rawStopRef.current = raw.stopScroll;
+  const rawScrollRef = useRef(raw.scrollToBottom);
+  rawScrollRef.current = raw.scrollToBottom;
+
+  useEffect(() => {
+    if (initialSettledRef.current) return;
+    const schedule =
+      typeof window !== "undefined" &&
+      typeof window.requestAnimationFrame === "function"
+        ? window.requestAnimationFrame.bind(window)
+        : (cb: FrameRequestCallback) =>
+            setTimeout(() => cb(Date.now()), 16) as unknown as number;
+    let raf2: number | undefined;
+    const raf1 = schedule(() => {
+      raf2 = schedule(() => {
+        initialSettledRef.current = true;
+        if (explicitScrollCountRef.current === 0) {
+          rawStopRef.current();
+        }
+      });
+    });
+    return () => {
+      if (
+        typeof window !== "undefined" &&
+        typeof window.cancelAnimationFrame === "function"
+      ) {
+        window.cancelAnimationFrame(raf1);
+        if (raf2 !== undefined) window.cancelAnimationFrame(raf2);
+      }
+    };
+  }, []);
+
+  const scrollToBottom = useCallback<typeof raw.scrollToBottom>(
+    (scrollOptions) => {
+      explicitScrollCountRef.current += 1;
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        explicitScrollCountRef.current = Math.max(
+          0,
+          explicitScrollCountRef.current - 1
+        );
+        if (explicitScrollCountRef.current === 0) {
+          rawStopRef.current();
+        }
+      };
+      const safetyTimer = setTimeout(release, 1500);
+      try {
+        return Promise.resolve(rawScrollRef.current(scrollOptions)).finally(
+          () => {
+            clearTimeout(safetyTimer);
+            release();
+          }
+        );
+      } catch (err) {
+        clearTimeout(safetyTimer);
+        release();
+        throw err;
+      }
+    },
+    []
+  );
+
+  const instance = useMemo(
+    () => ({
+      ...raw,
+      scrollToBottom,
+      isAtBottom: raw.isNearBottom,
+    }),
+    [raw, scrollToBottom]
+  );
+
+  return (
+    <StickToBottom
+      className={cn("relative flex-1 overflow-y-hidden", className)}
+      initial={initial}
+      instance={instance}
+      resize={resize}
+      role="log"
+      {...props}
+    />
+  );
+};
+
+export const Conversation = ({
+  className,
+  stickOnResize = true,
+  ...props
+}: ConversationProps) =>
+  stickOnResize ? (
+    <StickToBottom
+      className={cn("relative flex-1 overflow-y-hidden", className)}
+      initial="smooth"
+      resize="smooth"
+      role="log"
+      {...props}
+    />
+  ) : (
+    <ManualStickConversation className={className} {...props} />
+  );
 
 export type ConversationContentProps = ComponentProps<
   typeof StickToBottom.Content

@@ -92,6 +92,13 @@ export function PluginQuestionDockContent({ viewReader, snapshot, chatId, draft,
 		if (latch.current || before.reconciliation !== "ready" || !before.ready || !before.expanded || before.reveal || !before.available || !before.registration || leaseRegistration.current !== before.registration || leaseKey.current !== keyOf(before.snapshot) || before.failed || !handle?.ready || !isInteractionScopeEligible(root.current, controller)) return;
 		latch.current = true; setSubmitting(true);
 		try {
+			const wb = editor.current?.querySelector("[data-ipython-workbench]") as
+				| (HTMLElement & { __lhBeforeSubmit?: () => Promise<"allow" | "blocked"> })
+				| null;
+			if (wb?.__lhBeforeSubmit) {
+				const gate = await wb.__lhBeforeSubmit();
+				if (gate === "blocked") return;
+			}
 			const valid = () => {
 				const now = current.current;
 				return lease.current === handle && handle.ready && keyOf(now.snapshot) === keyOf(before.snapshot) && now.snapshot.questionId === before.snapshot.questionId && now.reconciliation === "ready" && now.ready && now.expanded && !now.reveal && now.available && !!now.registration && leaseRegistration.current === now.registration && leaseKey.current === keyOf(now.snapshot) && !now.failed && isInteractionScopeEligible(root.current, controller) && now.draft.answer.status === "ready";
@@ -110,6 +117,13 @@ export function PluginQuestionDockContent({ viewReader, snapshot, chatId, draft,
 		finally { latch.current = false; setSubmitting(false); }
 	}, [controller, send, prepareSubmission]);
 	const latestSubmit = useRef(submit); latestSubmit.current = submit;
+	useEffect(() => {
+		const el = root.current;
+		if (!el) return;
+		const onSubmitAnyway = () => { void latestSubmit.current(); };
+		el.addEventListener("lh:ipython-submit-anyway", onSubmitAnyway);
+		return () => el.removeEventListener("lh:ipython-submit-anyway", onSubmitAnyway);
+	}, []);
 	useEnterSubmits(() => { void latestSubmit.current(); }, root);
 	useEffect(() => ownPluginQuestionKeys({
 		eligible: key => current.current.expanded && !current.current.reveal && current.current.reconciliation === "ready" && current.current.ready && isInteractionScopeEligible(root.current, controller)
@@ -161,7 +175,7 @@ export function PluginQuestionDockContent({ viewReader, snapshot, chatId, draft,
 		<div className={expanded ? "dock-variant" : "invisible h-0 overflow-hidden"} data-plugin-question-frame="">
 			<div
 				data-plugin-question-body=""
-				className={onCollapse ? "max-h-[var(--lh-bottom-dock-body-max-h,56dvh)] max-sm:max-h-[68dvh] space-y-3 max-sm:space-y-2 overflow-y-auto overscroll-y-contain px-4 py-3 max-sm:px-2.5 max-sm:py-2" : "space-y-3 px-4 py-3"}
+				className={onCollapse ? "max-h-[var(--lh-bottom-dock-body-max-h,calc(100dvh-16.5rem))] max-sm:max-h-[74dvh] space-y-3 max-sm:space-y-2 overflow-y-auto overscroll-y-contain px-4 py-3 max-sm:px-2.5 max-sm:py-2" : "space-y-3 px-4 py-3"}
 			>
 				<div className="flex items-center justify-between gap-2">
 					<div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{snapshot.input.type === "predict" ? "Prediction" : snapshot.label}</div>
@@ -213,7 +227,7 @@ export function PluginQuestionDockContent({ viewReader, snapshot, chatId, draft,
 						)}
 					</>}
 					<div className="flex flex-wrap items-center justify-between gap-2 p-1 max-sm:px-0.5 max-sm:py-0.5">
-						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground max-sm:hidden">{isCodingPlugin ? "⌘/Ctrl+↵ submits · ⇧↵ runs cell" : "↵ submits · ⇧↵ newline"}</span>
+						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground max-sm:hidden">{isCodingPlugin ? "⇧↵ or ⌘/Ctrl+↵ runs & tests · Submit when tests pass" : "↵ submits · ⇧↵ newline"}</span>
 						{onSteer && hasSteerNote && (
 							<Button
 								type="button"

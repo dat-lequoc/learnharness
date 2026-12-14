@@ -341,4 +341,342 @@ describe("Code Lab stateful IPython kernel, Spine replay, version swap & on-poli
       }
     }
   });
+
+  it("renders CUDA-Puzzles TESTS zone, runs cell on Ctrl+Enter without submitting, reveals Reference Solution on failed submit, and lights up ALL TESTS PASSED", async () => {
+    const { parseHTML } = await import("linkedom");
+    const { mountIpythonWorkbench } = await import("../plugins/coding-questions/src/workbench.ts");
+    const { capturePluginQuestionKey, ownPluginQuestionKeys } = await import("../components/plugin-question-keys.ts");
+    const dom = parseHTML("<!doctype html><html><body><div id='host'></div></body></html>");
+    const saved = new Map<string, PropertyDescriptor | undefined>();
+    const stubs: Record<string, unknown> = {
+      window: dom.window,
+      document: dom.document,
+      HTMLElement: dom.window.HTMLElement,
+      Element: dom.window.Element,
+      Node: dom.window.Node,
+      CustomEvent: dom.window.CustomEvent,
+      MutationObserver: dom.window.MutationObserver,
+      requestAnimationFrame: () => 0,
+      cancelAnimationFrame: () => {},
+    };
+    (dom.document as unknown as { getSelection?: () => unknown }).getSelection = () => ({
+      rangeCount: 0,
+      addRange() {},
+      removeAllRanges() {},
+      setBaseAndExtent() {},
+    });
+    (dom.document as unknown as { hasFocus?: () => boolean }).hasFocus = () => true;
+    for (const [k, v] of Object.entries(stubs)) {
+      saved.set(k, Object.getOwnPropertyDescriptor(globalThis, k));
+      Object.defineProperty(globalThis, k, { configurable: true, writable: true, value: v });
+    }
+    const ac = new AbortController();
+    let hostSubmits = 0;
+    let checkCalls = 0;
+    try {
+      const host = dom.document.getElementById("host")!;
+      const handle = mountIpythonWorkbench(
+        host,
+        {
+          call: async (method: string, req: Record<string, unknown>) => {
+            if (method === "ipython-state") {
+              return { warm: true, pythonVersion: "3.12", availablePackages: ["torch"], globals: [], spineCellCount: 0 };
+            }
+            if (method === "ipython-check") {
+              checkCalls += 1;
+              const code = String(req.code ?? "");
+              const passed = code.includes("answer = 42");
+              return {
+                execResult: {
+                  status: "ok",
+                  executionCount: checkCalls,
+                  stdout: "",
+                  stderr: "",
+                  outRepr: passed ? "42" : "0",
+                  outMeta: null,
+                  error: null,
+                  figures: [],
+                  globals: [],
+                  durationMs: 4,
+                },
+                checkResult: {
+                  status: passed ? "passed" : "failed",
+                  checkStatus: passed ? "passed" : "failed",
+                  items: [
+                    { id: "1", label: "answer == 42", passed, diagnostic: passed ? undefined : "got 0" },
+                    { id: "2", label: "isinstance(answer, int)", passed: true },
+                  ],
+                  stdout: "",
+                  stderr: "",
+                  error: null,
+                  durationMs: 3,
+                },
+              };
+            }
+            return {};
+          },
+        } as never,
+        {
+          chatId: "chat_puzzle_test",
+          targetId: "q_puzzle",
+          payload: {
+            language: "python",
+            starterCode: "answer = 0\n",
+            tests: {
+              program: "ipython",
+              args: ["-"],
+              code: "assert answer == 42\nassert isinstance(answer, int)\n",
+            },
+          },
+          modelSolution: "```python\nanswer = 42\n```\nSet answer to 42.",
+          answer: { status: "empty" },
+          active: true,
+          signal: ac.signal,
+          onChange() {},
+        },
+      );
+
+      const wb = host.querySelector<HTMLElement>('[data-testid="ipython-workbench"]')! as HTMLElement & {
+        __lhBeforeSubmit?: () => Promise<"allow" | "blocked">;
+      };
+      assert.equal(wb.dataset.ipythonWorkbench, "true");
+
+      // 1. Upfront TESTS zone shows pending assertion targets
+      const testsZone = host.querySelector<HTMLElement>('[data-testid="ipython-tests-zone"]')!;
+      assert.ok(testsZone && !testsZone.hidden, "TESTS zone visible upfront");
+      assert.match(testsZone.textContent ?? "", /answer == 42/);
+      const passedBanner = host.querySelector<HTMLElement>('[data-testid="ipython-all-tests-passed"]')!;
+      assert.equal(passedBanner.hidden, true, "ALL TESTS PASSED banner hidden initially");
+
+      // 2. Ctrl+Enter inside workbench runs code & tests instead of triggering host submit
+      const offKeys = ownPluginQuestionKeys({
+        eligible: () => true,
+        contains: (t) => t instanceof dom.window.Node && host.contains(t),
+        key: (k) => handle.handleKeyDown?.(k) ?? "pass",
+        submit: () => {
+          hostSubmits += 1;
+        },
+        cycle: () => {},
+      });
+      const ctrlEnter = Object.assign(
+        new dom.window.Event("keydown", { bubbles: true, cancelable: true }),
+        { key: "Enter", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false },
+      );
+      Object.defineProperty(ctrlEnter, "target", { value: wb });
+      capturePluginQuestionKey(ctrlEnter as unknown as KeyboardEvent);
+      await new Promise((r) => setTimeout(r, 15));
+      assert.equal(hostSubmits, 0, "Ctrl+Enter inside IPython workbench never triggers host submit");
+      assert.equal(checkCalls, 1, "Ctrl+Enter runs cell & tests");
+      assert.equal(testsZone.dataset.status, "failed");
+      offKeys();
+
+      // 3. Pressing Submit while tests fail reveals Reference Solution inline AND allows sending failed attempt to server for live Teacher feedback
+      const inlineSolution = host.querySelector<HTMLElement>('[data-testid="ipython-inline-solution"]')!;
+      assert.equal(inlineSolution.hidden, true);
+      const firstSubmitGate = await wb.__lhBeforeSubmit!();
+      assert.equal(firstSubmitGate, "allow", "allows submit through so server keeps question open and streams live Teacher feedback");
+      assert.equal(inlineSolution.hidden, false, "reveals inline Reference Solution");
+      assert.match(inlineSolution.textContent ?? "", /answer = 42/);
+
+      // 4. Applying Reference Solution and running tests lights up ALL TESTS PASSED and allows submit
+      host.querySelector<HTMLButtonElement>('[data-testid="ipython-apply-solution"]')!.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="ipython-run-button"]')!.click();
+      await new Promise((r) => setTimeout(r, 15));
+      assert.equal(testsZone.dataset.status, "passed");
+      assert.equal(passedBanner.hidden, false);
+      assert.match(passedBanner.textContent ?? "", /ALL TESTS PASSED \(2\/2\)/);
+
+      const secondSubmitGate = await wb.__lhBeforeSubmit!();
+      assert.equal(secondSubmitGate, "allow", "allows submit once ALL TESTS PASSED");
+
+      handle.dispose();
+    } finally {
+      ac.abort();
+      for (const [k, d] of saved) {
+        if (d) Object.defineProperty(globalThis, k, d);
+        else Reflect.deleteProperty(globalThis, k);
+      }
+    }
+  });
+
+  it("keeps coding_question pending & flushes thinking into a coding-attempt marker on failed tests, then resolves on passing tests", async () => {
+    const { preparePluginQuestionSubmission } = await import("../src/server/plugin-questions.ts");
+    const { pendingPluginQuestionOf, toLlmMessages } = await import("../src/core/native-messages.ts");
+
+    const occurrence = { messageId: "asst_1", contentIndex: 0, toolCallId: "tc_code_1", toolName: "coding_question" };
+    const snapshot = {
+      protocolVersion: 2 as const,
+      questionId: "pq_1",
+      occurrence,
+      pluginId: "coding-questions",
+      typeId: "code",
+      contractVersion: 1,
+      label: "Coding question",
+      variant: "teach" as const,
+      showThinking: true,
+      requiresAnswerRefinement: false,
+      requiresGrading: true as const,
+      questionSchema: { type: "object" },
+      answerSchema: { type: "string", pattern: "\\S" },
+      input: {
+        question: "Set answer = 42",
+        type: "check" as const,
+        nodeId: "n1",
+        payload: { language: "python", tests: { program: "ipython", args: ["-"], code: "assert answer == 42" }, modelSolution: "```python\nanswer = 42\n```" },
+      },
+    };
+    const asstMsg = {
+      id: "asst_1",
+      role: "assistant" as const,
+      content: [{ type: "toolCall" as const, id: "tc_code_1", name: "coding_question", arguments: snapshot.input }],
+      api: "google-generative-ai" as const,
+      provider: "google" as const,
+      model: "gemini-4-neon",
+      usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+      stopReason: "toolUse" as const,
+      timestamp: Date.now(),
+      lhQuestions: { "0": snapshot },
+    };
+
+    const ac = new AbortController();
+    const makeResolver = (status: "passed" | "failed") => () => ({
+      status: "available" as const,
+      signal: ac.signal,
+      requireActive() {},
+      definition: {
+        id: "code",
+        contractVersion: 1,
+        label: "Coding question",
+        showThinking: true,
+        validateAnswer: (_s: unknown, raw: unknown) => ({ ok: true as const, value: raw as string }),
+        gradeAnswer: async () => ({
+          status,
+          exitCode: status === "passed" ? 0 : 1,
+          stdout: "",
+          stderr: status === "passed" ? "" : "AssertionError: answer != 42",
+          stdoutTruncated: false,
+          stderrTruncated: false,
+          ipython: {
+            checks: {
+              status,
+              items: [{ id: "1", label: "answer == 42", passed: status === "passed", ...(status === "passed" ? {} : { diagnostic: "got 0" }) }],
+            },
+          },
+        }),
+      } as never,
+    });
+
+    // 1. Wrong submission -> produces coding-attempt marker, flushes thinking, keeps coding_question PENDING!
+    const sub1 = preparePluginQuestionSubmission(
+      { id: "chat_retry_1", messages: [asstMsg as never] },
+      { type: "plugin-question-answer", questionId: "pq_1", occurrence, answer: "answer = 0", thinking: "I initialized answer to 0 first" },
+      makeResolver("failed"),
+    );
+    const out1 = await sub1.grade!(ac.signal);
+    const appends1 = sub1.finish({ id: "chat_retry_1", messages: [asstMsg as never] }, out1);
+    assert.equal(appends1.length, 1);
+    assert.equal(appends1[0]!.role, "custom");
+    assert.equal((appends1[0] as { customType?: string }).customType, "coding-attempt");
+    assert.match((appends1[0] as { content: string }).content, /I initialized answer to 0 first/);
+
+    const afterFailedMsgs = [asstMsg as never, ...appends1];
+    assert.equal(pendingPluginQuestionOf(afterFailedMsgs)?.questionId, "pq_1", "coding_question stays pending after failed submit + teacher feedback");
+    const wire = toLlmMessages(afterFailedMsgs);
+    assert.equal(wire[1]?.role, "toolResult", "wire synthesizes valid toolResult for open coding exercise");
+    assert.equal(wire[2]?.role, "user", "wire projects flushed coding-attempt + thinking as user turn");
+
+    // 2. Passing retry submission -> produces resolving toolResult and closes coding_question!
+    const sub2 = preparePluginQuestionSubmission(
+      { id: "chat_retry_1", messages: afterFailedMsgs },
+      { type: "plugin-question-answer", questionId: "pq_1", occurrence, answer: "answer = 42", thinking: "Fixed to 42" },
+      makeResolver("passed"),
+    );
+    const out2 = await sub2.grade!(ac.signal);
+    const appends2 = sub2.finish({ id: "chat_retry_1", messages: afterFailedMsgs }, out2);
+    assert.equal(appends2[0]!.role, "toolResult");
+    assert.equal(pendingPluginQuestionOf([...afterFailedMsgs, ...appends2]), undefined, "coding_question closes cleanly once ALL TESTS PASSED");
+  });
+
+  it("highlights differing lines in Compare Both mode and omits predefined Best Practice banners", async () => {
+    const { parseHTML } = await import("linkedom");
+    const { computeDiffLineNumbers, mountIpythonAnsweredComparison } = await import(
+      "../plugins/coding-questions/src/workbench.ts"
+    );
+
+    const diff = computeDiffLineNumbers(
+      "x = 1\nif k in d:\n    y = d[k]\nreturn y\n",
+      "x = 1\ny = d.get(k, 0)\nreturn y\n",
+    );
+    assert.deepEqual(diff.leftChangedLines, [2, 3]);
+    assert.deepEqual(diff.rightChangedLines, [2]);
+
+    const dom = parseHTML("<!doctype html><html><body><div id='host'></div></body></html>");
+    const saved = new Map<string, PropertyDescriptor | undefined>();
+    const stubs: Record<string, unknown> = {
+      window: dom.window,
+      document: dom.document,
+      HTMLElement: dom.window.HTMLElement,
+      Element: dom.window.Element,
+      Node: dom.window.Node,
+      MutationObserver: dom.window.MutationObserver,
+      requestAnimationFrame: () => 0,
+      cancelAnimationFrame: () => {},
+    };
+    (dom.document as unknown as { getSelection?: () => unknown }).getSelection = () => ({
+      rangeCount: 0,
+      addRange() {},
+      removeAllRanges() {},
+      setBaseAndExtent() {},
+    });
+    (dom.document as unknown as { hasFocus?: () => boolean }).hasFocus = () => true;
+    for (const [k, v] of Object.entries(stubs)) {
+      saved.set(k, Object.getOwnPropertyDescriptor(globalThis, k));
+      Object.defineProperty(globalThis, k, { configurable: true, writable: true, value: v });
+    }
+    const ac = new AbortController();
+    try {
+      const host = dom.document.getElementById("host")!;
+      const cleanup = mountIpythonAnsweredComparison(host, {} as never, {
+        chatId: "chat_diff_test",
+        questionId: "q_diff",
+        questionTitle: "Dict lookup",
+        payload: {
+          language: "python",
+          bestPracticeNotes: "Legacy predefined note that should NOT render statically",
+          tests: { program: "ipython", args: ["-"], code: "assert True" },
+          modelSolution: "```python\nx = 1\ny = d.get(k, 0)\nreturn y\n```",
+        },
+        answer: "x = 1\nif k in d:\n    y = d[k]\nreturn y\n",
+        signal: ac.signal,
+      });
+
+      assert.equal(
+        host.querySelector(".lh-ipy-best-practice-tip"),
+        null,
+        "predefined static Best Practice banner is omitted",
+      );
+      const badge = host.querySelector('[data-testid="ipython-diff-badge"]');
+      assert.ok(badge, "diff summary badge rendered");
+      assert.match(badge.textContent ?? "", /2\/1 lines differ/);
+
+      const learnerDiffLines = host.querySelectorAll('.cm-line[data-diff-line="learner"]');
+      const refDiffLines = host.querySelectorAll('.cm-line[data-diff-line="reference"]');
+      assert.equal(learnerDiffLines.length, 2, "highlights 2 differing lines in Your Submitted Code");
+      assert.equal(refDiffLines.length, 1, "highlights 1 differing line in Idiomatic Reference");
+
+      // Switching to single-pane Your Code hides diff highlights, and Compare Both restores them
+      host.querySelector<HTMLButtonElement>('[data-testid="ipython-view-learner"]')!.click();
+      assert.equal(host.querySelectorAll('.cm-line[data-diff-line="learner"]').length, 0);
+      host.querySelector<HTMLButtonElement>('[data-testid="ipython-view-compare"]')!.click();
+      assert.equal(host.querySelectorAll('.cm-line[data-diff-line="learner"]').length, 2);
+
+      cleanup();
+    } finally {
+      ac.abort();
+      for (const [k, d] of saved) {
+        if (d) Object.defineProperty(globalThis, k, d);
+        else Reflect.deleteProperty(globalThis, k);
+      }
+    }
+  });
 });

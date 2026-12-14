@@ -83,7 +83,7 @@ import { PluginQuestionDock } from "./plugin-question-dock";
 import { PluginQuestionPart } from "./plugin-question-part";
 import { pluginQuestionKeySuppressed, composingQuestionKey } from "./plugin-question-keys";
 import { capturePluginQuestionDismissal, confirmPluginQuestionDismissal, type PluginQuestionDismissalTarget } from "./plugin-question-dismissal";
-import { pendingPluginQuestionOf, pluginQuestionCallsOf } from "@/src/core";
+import { pendingPluginQuestionOf, pluginQuestionCallsOf, type CodingAttemptDetails } from "@/src/core";
 import { pluginQuestionOccurrenceKey, type PluginQuestionSnapshot } from "@/src/core";
 import type { PluginQuestionDraft } from "./session-core";
 import { SessionFind } from "@/components/session-find";
@@ -159,8 +159,8 @@ const DOCK = "mx-auto w-full max-w-[46rem] px-4";
 // mounted while the question owns the band so widening fades it back.
 const MARGIN_GAP = 16;
 const MARGIN_MIN_W = 220;
-// The dock overlay's gradient band (h-24) — part of the reserved tail.
-const GRADIENT_H = 96;
+// The dock overlay's gradient band (h-9) — part of the reserved tail.
+const GRADIENT_H = 36;
 // Fold thresholds (owner, scroll round 1, tuned round 3): pixel distance
 // from the bottom — position, not velocity. Leave the bottom → the box
 // folds (visual only); reach it again → it re-opens. 96 (was 64, owner
@@ -1047,9 +1047,19 @@ export function Chat({
 			if (prepared.type !== "plugin-question-answer") return false;
 			const images = submissionImages(prepared, target.channels);
 			attempt.deliver();
-			return send({ type: "plugin-question-answer", questionId: original.questionId, occurrence: original.occurrence, answer: prepared.answer as Extract<ChatInput, { type: "plugin-question-answer" }>["answer"],
+			const accepted = await send({ type: "plugin-question-answer", questionId: original.questionId, occurrence: original.occurrence, answer: prepared.answer as Extract<ChatInput, { type: "plugin-question-answer" }>["answer"],
 				...(original.showThinking ? { thinking: prepared.thinking.text } : {}), ...(requiresReveal ? { readingThinking: prepared.readingThinking.text } : {}), ...(images ? { images } : {}),
 			}, attempt.accepted, undefined, attempt.refused);
+			if (accepted) {
+				// Thinking & reading notes were flushed into the transcript for the Teacher;
+				// keep draft.answer (learner code) intact so retryable coding questions stay ready to edit!
+				pluginQuestionDraft(original).thinking = "";
+				if (requiresReveal) {
+					pluginQuestionDraft(original).readingThinking = "";
+					clearReadingThinking();
+				}
+			}
+			return accepted;
 		});
 	};
 	const [steeringPending, setSteeringPending] = useState(false);
@@ -2145,7 +2155,7 @@ export function Chat({
 
 				<SessionFind scopeRef={sessionFindScopeRef} scrollContextRef={scrollContextRef} />
 				<div ref={sessionFindScopeRef} data-dock-mode={studyRail.dockLayout} className="relative flex min-h-0 flex-1">
-				<Conversation className="flex h-full min-w-0 flex-1" initial="instant" contextRef={scrollContextRef}>
+				<Conversation className="flex h-full min-w-0 flex-1" initial="instant" stickOnResize={false} contextRef={scrollContextRef}>
 					<SessionMessageNavigation />
 					<TranscriptElementReporter onElement={setTranscriptElement} />
 					<ConversationContent scrollClassName="min-w-0 flex-1" className="min-h-full gap-0 p-0">
@@ -2201,6 +2211,58 @@ export function Chat({
 											case "data-plugin-problem-submission": {
 												const submitted = readPluginProblemSubmission(part.data);
 												return <PluginProblemSubmitted key={pi} data={part.data} snapshot={submitted ? pluginProblemById(nativeMessages, submitted.problemId) : null} chatId={chatId} />;
+											}
+											case "data-coding-attempt": {
+												const attempt = (part.data ?? {}) as Partial<CodingAttemptDetails>;
+												return (
+													<div
+														key={pi}
+														data-testid="coding-attempt-card"
+														className="my-2 w-full rounded-xl border border-destructive/35 bg-card/80 px-3.5 py-2.5 font-ui text-xs"
+													>
+														<div className="flex flex-wrap items-center justify-between gap-2">
+															<span className="font-medium uppercase tracking-wide text-muted-foreground">
+																Coding attempt
+															</span>
+															<span className="rounded-full bg-destructive/15 px-2 py-0.5 font-mono text-[11px] font-medium text-destructive">
+																{attempt.summary || "Tests failed"}
+															</span>
+														</div>
+														{attempt.thinking && (
+															<div className="mt-1.5 border-l-2 border-muted-foreground/35 pl-2.5 text-foreground">
+																<span className="text-[10.5px] font-medium uppercase tracking-wide text-muted-foreground">
+																	Your thinking:{" "}
+																</span>
+																<span className="whitespace-pre-wrap">{attempt.thinking}</span>
+															</div>
+														)}
+														{attempt.readingThinking && (
+															<div className="mt-1 border-l-2 border-muted-foreground/25 pl-2.5 text-muted-foreground">
+																<span className="text-[10.5px] font-medium uppercase tracking-wide">
+																	Reading note:{" "}
+																</span>
+																<span className="whitespace-pre-wrap">{attempt.readingThinking}</span>
+															</div>
+														)}
+														{(attempt.answer || attempt.diagnostics) && (
+															<details className="mt-1.5 text-muted-foreground">
+																<summary className="cursor-pointer select-none text-[11px] font-medium hover:text-foreground">
+																	Attempted code &amp; failing checks
+																</summary>
+																{attempt.diagnostics && (
+																	<pre className="mt-1.5 max-h-36 overflow-auto rounded-md bg-destructive/10 p-2 font-mono text-[11px] whitespace-pre-wrap text-destructive">
+																		{attempt.diagnostics}
+																	</pre>
+																)}
+																{attempt.answer && (
+																	<pre className="mt-1.5 max-h-44 overflow-auto rounded-md bg-background/70 p-2 font-mono text-[11px] whitespace-pre-wrap text-foreground">
+																		{attempt.answer}
+																	</pre>
+																)}
+															</details>
+														)}
+													</div>
+												);
 											}
 											case "data-practice-thinking":
 												return <ThinkingCard key={pi} data={part.data as PracticeThinkingData} />;
@@ -3064,8 +3126,14 @@ export function DockOverlay({
 	// starts in its initial state — no scroll, no morph.
 	useEffect(() => {
 		if (!pendingId || pendingId === initialPendingRef.current || isRailRef.current) return;
-		if (!requiresReveal && atBottomRef.current) void suppressFoldDuringReveal();
-		// fire only when a NEW question lands
+		if (!requiresReveal && atBottomRef.current) {
+			expandIntentRef.current = true;
+			clearTimeout(intentTimerRef.current);
+			intentTimerRef.current = setTimeout(() => {
+				expandIntentRef.current = false;
+			}, 600);
+		}
+		// fire only when a NEW question lands — never auto-scroll the reader's viewport
 	}, [pendingId]);
 
 	// ── Fold machine (position, not velocity — owner, scroll round 1) ──
@@ -3424,7 +3492,6 @@ export function DockOverlay({
 				if (requiresRevealRef.current && !revealedRef.current) return;
 				scrollCollapsedRef.current = false;
 				setExpanded(true);
-				void scrollToBottom();
 			}
 		};
 		el.addEventListener("scroll", onScroll, { passive: true });
@@ -3712,7 +3779,7 @@ export function DockOverlay({
 					</div>
 				</div>
 			) : (
-				<div className="h-5 sm:h-24 bg-gradient-to-t from-background to-transparent sm:via-background/85" />
+				<div className="h-5 sm:h-9 bg-gradient-to-t from-background to-transparent sm:via-background/80" />
 			)}
 			{isRail && sideThreadBody && (
 				<div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden p-3", activeRailTab !== "ask" && "hidden")}>
@@ -3724,7 +3791,7 @@ export function DockOverlay({
 				className={
 					isRail
 						? cn("flex min-h-0 flex-1 flex-col", activeRailTab === "ask" && "hidden")
-						: "relative bg-background pb-1.5 sm:pb-5"
+						: "relative bg-background pb-1.5 sm:pb-2.5"
 				}
 			>
 				<div
@@ -3851,7 +3918,7 @@ export function DockOverlay({
 					    and no reading note was typed, collapse visually so the
 					    question prompt + options keep full vertical headroom. */}
 					{(pending || (pluginQuestion && (!isRail || revealPending))) && requiresReveal && (
-						<div className={cn(!isRail && expanded && !revealPending && !readingThinking.trim() && "max-sm:sr-only")}>
+						<div className={cn(!isRail && expanded && !revealPending && !readingThinking.trim() && "sr-only focus-within:not-sr-only")}>
 							<ReadingThinkingField
 								inputRef={readingInputRef}
 								value={readingThinking}
@@ -3882,8 +3949,8 @@ export function DockOverlay({
 								? ({ "--dock-max-h": "none" } as React.CSSProperties)
 								: customBottomDockH !== null && expanded
 									? ({
-											"--lh-bottom-dock-body-max-h": `${Math.max(120, customBottomDockH - 120)}px`,
-											"--dock-max-h": `${Math.max(120, customBottomDockH - 120)}px`,
+											"--lh-bottom-dock-body-max-h": `${Math.max(140, customBottomDockH - 100)}px`,
+											"--dock-max-h": `${Math.max(140, customBottomDockH - 100)}px`,
 										} as React.CSSProperties)
 									: undefined
 						}
@@ -3924,7 +3991,7 @@ export function DockOverlay({
 									}
 									const startY = e.clientY;
 									const startH = shellEl.getBoundingClientRect().height;
-									const maxH = Math.round(window.innerHeight * 0.88);
+									const maxH = Math.round(window.innerHeight * 0.92);
 									let latestH = Math.round(startH);
 									let moved = false;
 									setIsResizingBottomH(true);

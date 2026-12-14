@@ -29,6 +29,20 @@ export function capturePluginQuestionKey(event: KeyboardEvent): void {
 	const current = owner;
 	if (!current?.eligible(event.key)) return;
 	const claim = () => { claimed.add(event); event.preventDefault(); };
+	const targetEl = typeof Element !== "undefined" && event.target instanceof Element ? event.target : null;
+	const ipythonRoot = targetEl?.closest("[data-ipython-workbench]") ?? null;
+	// Inside the IPython Workbench, Cmd/Ctrl+Enter runs the cell & tests (Jupyter/Colab/VS Code convention)
+	// rather than triggering premature host question submission.
+	if (ipythonRoot && event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.altKey) {
+		claim();
+		const EventCtor = ipythonRoot.ownerDocument.defaultView?.CustomEvent ?? CustomEvent;
+		ipythonRoot.dispatchEvent(new EventCtor("lh:ipython-run"));
+		return;
+	}
+	if (targetEl?.matches('[data-testid="ipython-scratch-input"]') && (event.key === "Enter" || event.key === "Escape")) {
+		claimed.add(event);
+		return;
+	}
 	// Reserved host submit works even in an arbitrary plugin editor subtree.
 	if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.altKey) { claim(); current.submit(); return; }
 	if (!current.contains(event.target)) {

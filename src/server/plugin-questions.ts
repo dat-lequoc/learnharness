@@ -1,6 +1,6 @@
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import { ChatInputError } from "../core/input-events.ts";
-import { newMessageId, nativeAnswerContent, pendingPluginQuestionOf, pluginQuestionCallsOf, type LhMessage } from "../core/native-messages.ts";
+import { newMessageId, nativeAnswerContent, pendingPluginQuestionOf, pluginQuestionCallsOf, type CodingAttemptDetails, type LhMarkerMessage, type LhMessage } from "../core/native-messages.ts";
 import { validatePluginSubmissionImages, type PluginSubmissionImages } from "../core/plugin-submissions.ts";
 import {
 	samePluginQuestionOccurrence, validatePluginQuestionAnswer, clonePluginQuestionJson, freezePluginQuestionValue,
@@ -149,6 +149,76 @@ export function preparePluginQuestionSubmission(record: { id: string; messages: 
 				throw new ChatInputError("This question changed. Sync the saved session before trying again.");
 			if (requiresGrading(snapshot) && !gradingSettled) throw new ChatInputError("Question grading has not completed");
 			const outcome = requiresGrading(snapshot) ? gradingOutcome(grading) : undefined;
+			if (snapshot.pluginId === "coding-questions" && outcome) {
+				const rawRes =
+					"result" in outcome && outcome.result && typeof outcome.result === "object" && !Array.isArray(outcome.result)
+						? (outcome.result as Record<string, unknown>)
+						: null;
+				const status = typeof rawRes?.status === "string" ? rawRes.status : "error" in outcome ? "error" : "failed";
+				if (status !== "passed") {
+					const attemptStatus: "failed" | "error" = status === "error" ? "error" : "failed";
+					const ipython =
+						rawRes?.ipython && typeof rawRes.ipython === "object" && !Array.isArray(rawRes.ipython)
+							? (rawRes.ipython as Record<string, unknown>)
+							: null;
+					const checksObj =
+						ipython?.checks && typeof ipython.checks === "object" && !Array.isArray(ipython.checks)
+							? (ipython.checks as { items?: Array<{ label?: string; passed?: boolean; diagnostic?: string }> })
+							: null;
+					const items = Array.isArray(checksObj?.items) ? checksObj.items : [];
+					const passedCount = items.filter((item) => item?.passed === true).length;
+					const summary =
+						items.length > 0
+							? `${passedCount}/${items.length} checks passed`
+							: attemptStatus === "error"
+								? "Could not pass checks (runtime error)"
+								: "Tests failed";
+					const failedLines = items
+						.filter((item) => item && item.passed !== true)
+						.map((item) => `- ✗ ${item.label ?? "assertion"}${item.diagnostic ? ` — ${item.diagnostic}` : ""}`)
+						.join("\n");
+					const stderrText = typeof rawRes?.stderr === "string" ? rawRes.stderr.trim() : "";
+					const errText =
+						"error" in outcome && typeof outcome.error === "string"
+							? outcome.error
+							: typeof rawRes?.message === "string"
+								? rawRes.message
+								: "";
+					const diagnostics = [failedLines, stderrText, errText].filter(Boolean).join("\n").slice(0, 2400);
+					const codeStr = typeof answer.value === "string" ? answer.value : JSON.stringify(answer.value);
+					const thinkingStr = typeof accepted.thinking === "string" ? accepted.thinking.trim() : "";
+					const readingStr = typeof accepted.readingThinking === "string" ? accepted.readingThinking.trim() : "";
+					const details: CodingAttemptDetails = {
+						questionId: snapshot.questionId,
+						occurrence: snapshot.occurrence,
+						answer: codeStr,
+						...(thinkingStr ? { thinking: thinkingStr } : {}),
+						...(readingStr ? { readingThinking: readingStr } : {}),
+						status: attemptStatus,
+						summary,
+						...(diagnostics ? { diagnostics } : {}),
+						attemptedAt: new Date().toISOString(),
+					};
+					const promptParts = [
+						`[Coding attempt on open exercise — ${summary}. The current coding_question remains OPEN and editable in the learner's workbench so they can fix their code and re-submit until all tests pass.]`,
+						`Attempted code:\n\`\`\`python\n${codeStr}\n\`\`\``,
+						...(diagnostics ? [`Failing checks / traceback:\n${diagnostics}`] : []),
+						...(thinkingStr ? [`Learner's thinking:\n${thinkingStr}`] : []),
+						...(readingStr ? [`Learner's reading notes:\n${readingStr}`] : []),
+						"Give concise (2–4 sentences), targeted on-policy feedback in the main chat addressing the learner's thinking and pointing out why this attempt failed so they can fix it and re-submit right now. Do NOT paste the entire finished solution and do NOT call coding_question, quiz, explain, or plan_init — the current exercise stays open for their retry.",
+					];
+					const marker: LhMarkerMessage = {
+						id: newMessageId(),
+						role: "custom",
+						customType: "coding-attempt",
+						content: promptParts.join("\n\n"),
+						display: true,
+						details,
+						timestamp: Date.now(),
+					};
+					return [marker as LhMessage];
+				}
+			}
 			const envelope: PluginQuestionAnswer = { ...accepted,
 				...(outcome ? { grading: outcome } : {}), answeredAt: new Date().toISOString() };
 			return [nativeResult(snapshot.occurrence, envelope, JSON.stringify({ ...envelope, images: undefined }))];

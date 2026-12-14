@@ -82,6 +82,7 @@ export interface LhMarkerMessage {
 		| "plan-block"
 		| "practice-thinking"
 		| "plugin-problem-submission"
+		| "coding-attempt"
 		| "practice-next"
 		| "problem-dismissed"
 		| "compaction"
@@ -103,6 +104,18 @@ declare module "@earendil-works/pi-agent-core" {
 }
 
 /** A record message: a native pi message (or our marker) plus the record id. */
+export interface CodingAttemptDetails {
+	readonly questionId: string;
+	readonly occurrence: PluginQuestionOccurrence;
+	readonly answer: string;
+	readonly thinking?: string;
+	readonly readingThinking?: string;
+	readonly status: "failed" | "error";
+	readonly summary: string;
+	readonly diagnostics?: string;
+	readonly attemptedAt: string;
+}
+
 export type LhMessage = (UserMessage | AssistantMessage | ToolResultMessage | LhMarkerMessage) & {
 	id: string;
 	/** CLI-reported effective context budget, not a catalog model maximum.
@@ -798,11 +811,19 @@ export function toLlmMessages(messages: readonly AgentMessage[]): Message[] {
 				const annotation = readPluginQuestionMessageAnnotation(m, contentIndex);
 				const occurrence = { messageId: (m as LhMessage).id, contentIndex, toolCallId: call.id, toolName: call.name };
 				if (annotation.status === "absent" || annotation.status === "attempt" ? answered.has(call.id) : messages.slice(i + 1).some(result => pluginQuestionResultMatches(result as LhMessage, occurrence, annotation))) continue;
+				const hasOpenCodingAttempt =
+					annotation.status === "posed" &&
+					messages.slice(i + 1).some(
+						(later) =>
+							(later as { role?: string; customType?: string }).role === "custom" &&
+							(later as LhMarkerMessage).customType === "coding-attempt" &&
+							((later as LhMarkerMessage).details as Partial<CodingAttemptDetails> | null)?.questionId === annotation.snapshot.questionId,
+					);
 				out.push({
 					role: "toolResult",
 					toolCallId: call.id,
 					toolName: call.name,
-					content: [{ type: "text", text: INTERRUPTED_TEXT }],
+					content: [{ type: "text", text: hasOpenCodingAttempt ? "[Coding exercise remains open in the learner's workbench for retry until all tests pass.]" : INTERRUPTED_TEXT }],
 					isError: false,
 					timestamp: assistant.timestamp,
 				});
@@ -1053,7 +1074,7 @@ export function nativeInputCause(message: AgentMessage, history: readonly AgentM
 	if (message.role === "system" || message.role === "assistant") return "neutral";
 	if (message.role === "custom") {
 		if (["probe-handoff", "subagent-steer", "subagent-abort"].includes(message.customType)) return "automatic";
-		if (["practice-thinking", "plugin-problem-submission", "practice-next"].includes(message.customType)) return "learner";
+		if (["practice-thinking", "plugin-problem-submission", "coding-attempt", "practice-next"].includes(message.customType)) return "learner";
 		return ["graph-context", "codelab-context", "plan-block", "problem-dismissed", "compaction", "side-question", "side-question-told"].includes(message.customType) ? "neutral" : "unrecognizable";
 	}
 	if (message.role === "toolResult") {

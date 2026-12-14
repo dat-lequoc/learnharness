@@ -1095,7 +1095,7 @@ export class PythonKernelManager {
       .slice(-6)
       .map((c) => ({ questionId: c.questionId, title: c.title, selectedVersion: c.selectedVersion }));
 
-    if (input.commitToSpine ?? true) {
+    if ((input.commitToSpine ?? true) && overallStatus === "passed") {
       const idx = spine.cells.findIndex((c) => c.kind === "puzzle" && c.questionId === input.questionId);
       const cell: SpineCell = {
         kind: "puzzle",

@@ -103,6 +103,21 @@ export function computeTeachingContinuationEligibility(messages: Message[]): Tea
 	const lastBoundaryIdx = messages.findLastIndex(
 		(m) => m.role === "user" || (m.role === "toolResult" && LEARNER_BOUNDARY_TOOLS.has(m.toolName)),
 	);
+	const lastBoundaryMsg = lastBoundaryIdx >= 0 ? messages[lastBoundaryIdx] : undefined;
+	if (
+		lastBoundaryMsg?.role === "user" &&
+		Array.isArray(lastBoundaryMsg.content) &&
+		lastBoundaryMsg.content.some(
+			(b) => b.type === "text" && b.text.startsWith("[Coding attempt on open exercise"),
+		)
+	) {
+		return {
+			isTeacherWithQuestions: false,
+			calledBackgroundJob: false,
+			priorPlanExists: false,
+			ranPrepToolThisTurn: false,
+		};
+	}
 	let priorPlanExists = false;
 	let calledBackgroundJob = false;
 	let ranPrepToolThisTurn = false;
