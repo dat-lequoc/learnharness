@@ -32,6 +32,15 @@ const NEVER_OFFLOAD_TOOLS = new Set([
 	"conclude",
 ]);
 
+const LEARNER_BOUNDARY_TOOLS = new Set([
+	"quiz",
+	"probe",
+	"explain",
+	"recall",
+	"ask_user_question",
+	"coding_question",
+]);
+
 export function attachedImagePlaceholder(id: string): string {
 	return `__LH_STAGED_IMAGE_${id}__`;
 }
@@ -165,6 +174,11 @@ export function toAgyInput(messages: Message[]): AgyTurnInput {
 	}
 	const firstUserMsgIdx = conversation.findIndex((m) => m.role === "user");
 	const lastUserMsgIdx = conversation.findLastIndex((m) => m.role === "user");
+	const lastTurnBoundaryIdx = conversation.findLastIndex(
+		(m) =>
+			m.role === "user" ||
+			(m.role === "toolResult" && LEARNER_BOUNDARY_TOOLS.has(m.toolName)),
+	);
 
 	const fullTranscriptParts: string[] = [];
 	const blocks: RenderedBlock[] = [];
@@ -213,7 +227,18 @@ export function toAgyInput(messages: Message[]): AgyTurnInput {
 				const label = message.isError
 					? `[tool result ${message.toolName} error]`
 					: `[tool result ${message.toolName}]`;
-				const body = collectTextAndImages(message.content, attachedImages);
+				const isCurrentActiveTurnTool =
+					isTrailingTool || (lastTurnBoundaryIdx >= 0 && msgIdx > lastTurnBoundaryIdx);
+				const shouldStageToolImages =
+					message.toolName !== "view_pdf_images" || isCurrentActiveTurnTool;
+				const body = collectTextAndImages(
+					shouldStageToolImages
+						? message.content
+						: Array.isArray(message.content)
+							? message.content.filter((b) => b.type !== "image")
+							: message.content,
+					attachedImages,
+				);
 				const full = body ? `${label}\n${body}` : label;
 				fullTranscriptParts.push(full);
 

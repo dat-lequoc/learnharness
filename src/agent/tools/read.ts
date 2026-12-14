@@ -37,7 +37,7 @@ const MAX_LINES = 2000;
 const MAX_BYTES = 50 * 1024;
 /** Keep PDF text slices below agy CLI's ~10 KB inline MCP tool-result truncation ceiling so middle pages are never clipped. */
 const MAX_PDF_BYTES_PER_SLICE = 9_000;
-const DEFAULT_PDF_PAGES = 5;
+const DEFAULT_PDF_PAGES = 6;
 const MAX_PDF_PAGES = 12;
 const MAX_PDF_OUTLINE_ITEMS = 80;
 

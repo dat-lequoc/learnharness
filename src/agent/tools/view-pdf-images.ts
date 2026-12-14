@@ -9,24 +9,41 @@ import { renderOpenPdfPage } from "../subagents/headless.ts";
 /**
  * view_pdf_images: whole-page batch visual PDF reader for multimodal models.
  *
- * Renders up to 16 full PDF pages per call into crisp PNG attachments so the
- * Prober, Teacher, or Practitioner can visually read music scores, scanned
- * documents, equations, figures, and page layouts directly in one turn without
- * guessing crop boxes or waiting on a separate sub-agent loop.
+ * Renders up to 16 full PDF pages per call into crisp 1440px WebP (q=90)
+ * attachments so the Prober, Teacher, or Practitioner can visually read music
+ * scores, scanned documents, equations, code listings, figures, and 2D page
+ * layouts directly in one turn without redundant text `read` calls, blind
+ * crop boxes, or sub-agent round-trips.
  */
 
 export const DEFAULT_VIEW_PDF_PAGES = 6;
 export const MAX_VIEW_PDF_PAGES = 16;
 const VIEW_PAGE_LONG_SIDE = 1440;
 const VIEW_PAGE_MAX_DPI = 220;
+const VIEW_PAGE_WEBP_QUALITY = 90;
 const MAX_PDF_BYTES = 64 * 1024 * 1024;
 
 const viewPdfImagesInput = Type.Object({
 	path: Type.String({ minLength: 1, description: "Path to the .pdf file (relative or absolute)." }),
+	offset: Type.Optional(
+		Type.Integer({
+			minimum: 1,
+			description:
+				"1-based start page number for sequential pagination (e.g. offset=65, limit=6 renders pages 65-70). Ignored if `pages` is explicitly provided.",
+		}),
+	),
+	limit: Type.Optional(
+		Type.Integer({
+			minimum: 1,
+			maximum: MAX_VIEW_PDF_PAGES,
+			description:
+				"Number of consecutive pages to render starting at `offset` (default 6, max 16 per call). Ignored if `pages` is explicitly provided.",
+		}),
+	),
 	pages: Type.Optional(
 		Type.String({
 			description:
-				'1-based page numbers and/or ranges to view as full-page images, e.g. "1-8", "63-68", or "1,4,7-10" (defaults to "1-6"; max 16 pages per call).',
+				'Explicit 1-based page numbers and/or ranges to view as full-page images, e.g. "1-8", "63-68", or "1,4,7-10" (max 16 pages per call). Optional alternative to `offset` + `limit`.',
 		}),
 	),
 });
@@ -82,15 +99,37 @@ export function parsePdfPageSpec(spec: string | undefined, totalPages: number): 
 	return [...chosen].sort((a, b) => a - b);
 }
 
+export function resolveViewPdfPages(
+	params: { pages?: string; offset?: number; limit?: number },
+	totalPages: number,
+): number[] {
+	if (params.pages && params.pages.trim()) {
+		return parsePdfPageSpec(params.pages, totalPages);
+	}
+	const start = params.offset ?? 1;
+	if (!Number.isInteger(start) || start < 1) {
+		throw new Error(`Invalid offset=${String(params.offset)} (must be a 1-based page integer >= 1).`);
+	}
+	if (start > totalPages) {
+		throw new Error(`Offset page ${start} is beyond end of PDF (${totalPages} pages total).`);
+	}
+	const rawLimit = params.limit ?? DEFAULT_VIEW_PDF_PAGES;
+	if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > MAX_VIEW_PDF_PAGES) {
+		throw new Error(`Invalid limit=${String(params.limit)} (must be an integer between 1 and ${MAX_VIEW_PDF_PAGES}).`);
+	}
+	const count = Math.min(rawLimit, totalPages - start + 1);
+	return Array.from({ length: count }, (_, idx) => start + idx);
+}
+
 export const viewPdfImagesTool: AgentTool<typeof viewPdfImagesInput> = {
 	name: "view_pdf_images",
 	label: "view_pdf_images",
 	description:
-		"Render a batch of whole PDF pages (up to 16 pages per call, e.g. pages=\"1-8\" or \"63-68\") as high-resolution PNG images for your own multimodal visual inspection. " +
-		"Ideal for reading sheet music scores, scanned PDFs, visual slides, mathematical equations, and book diagrams/figures directly without blind cropping or sub-agent delay. " +
-		"Note: these rendered page images are private to you — call `show_pdf` when you want to display a page or cropped figure to the learner.",
+		"Render a batch of whole PDF pages (up to 16 pages per call via `offset` + `limit`, e.g. offset=65, limit=6, or explicit `pages`, e.g. pages=\"65-70\" or \"57,59,62\") as crisp full-page images for your own multimodal visual inspection. " +
+		"Preferred single-call reader when teaching from illustrated books, technical/math chapters, scanned PDFs, visual slides, or sheet music scores: you read all prose, code, equations, and figures visually at once and see exact 2D layout coordinates for `show_pdf` crops without needing a separate `read` call. " +
+		"Note: these rendered page images are private to you — call `show_pdf` when you want to display a cropped figure or page to the learner.",
 	parameters: viewPdfImagesInput,
-	execute: serverExecute("view_pdf_images", viewPdfImagesInput, async ({ path: rawPath, pages }, { signal }): Promise<ImageFileResult> => {
+	execute: serverExecute("view_pdf_images", viewPdfImagesInput, async ({ path: rawPath, offset, limit, pages }, { signal }): Promise<ImageFileResult> => {
 		const absolute = resolveSourcePath(rawPath);
 		const stat = await fs.stat(absolute);
 		if (!stat.isFile()) throw new Error("Path is not a regular file.");
@@ -105,29 +144,40 @@ export const viewPdfImagesTool: AgentTool<typeof viewPdfImagesInput> = {
 		const opened = await openPdfBytes(new Uint8Array(buffer), signal);
 		try {
 			const totalPages = opened.doc.numPages;
-			const targetPages = parsePdfPageSpec(pages, totalPages);
+			const targetPages = resolveViewPdfPages({ pages, offset, limit }, totalPages);
 			const images: Array<{ data: string; mimeType: string }> = [];
 			const pageNotes: string[] = [];
 
 			for (const p of targetPages) {
 				signal?.throwIfAborted();
 				const page = await opened.doc.getPage(p);
-				const pngBytes = await renderOpenPdfPage(
+				const webpBytes = await renderOpenPdfPage(
 					page,
-					{ dpi: VIEW_PAGE_MAX_DPI, fitLongSide: VIEW_PAGE_LONG_SIDE },
+					{
+						dpi: VIEW_PAGE_MAX_DPI,
+						fitLongSide: VIEW_PAGE_LONG_SIDE,
+						format: "webp",
+						quality: VIEW_PAGE_WEBP_QUALITY,
+					},
 					signal,
 				);
 				images.push({
-					data: pngBytes.toString("base64"),
-					mimeType: "image/png",
+					data: webpBytes.toString("base64"),
+					mimeType: "image/webp",
 				});
 				pageNotes.push(`p. ${p}`);
 			}
 
+			const lastPage = targetPages[targetPages.length - 1]!;
+			const continuation =
+				lastPage < totalPages
+					? ` [Next unread page: offset=${lastPage + 1}]`
+					: " [End of document]";
+
 			return {
 				text:
-					`PDF document (${totalPages} pages total). Rendered ${targetPages.length} full page(s) in order: ${pageNotes.join(", ")}. ` +
-					`(Private to you — use show_pdf to display a page or cropped figure to the learner.)`,
+					`PDF document (${totalPages} pages total). Rendered ${targetPages.length} full page(s) in order: ${pageNotes.join(", ")}.${continuation} ` +
+					`(Private to you — normalized 0..1 page coordinates match show_pdf's crop: { x, y, width, height }.)`,
 				images,
 			};
 		} finally {

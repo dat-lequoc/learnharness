@@ -671,6 +671,42 @@ function expandUserCitations(message: UserMessage): UserMessage {
 	return { ...message, content: message.content.map((block) => (block.type === "text" ? { ...block, text: expandCitationsForModel(block.text) } : block)) };
 }
 
+/** Private whole-page PDF renders (`view_pdf_images`) are inspected by the
+ * model during the active turn only; they are never displayed in the UI and
+ * must not bloat settled `chat_<id>.json` records, browser GET/SSE payloads,
+ * or warm CLI reuse snapshots. */
+export const PRIVATE_EPHEMERAL_IMAGE_TOOLS = new Set(["view_pdf_images"]);
+
+export function stripPrivateToolImagesFromMessage<
+	T extends { role?: string; toolName?: string; content?: unknown },
+>(message: T): T {
+	if (
+		message.role !== "toolResult" ||
+		typeof message.toolName !== "string" ||
+		!PRIVATE_EPHEMERAL_IMAGE_TOOLS.has(message.toolName) ||
+		!Array.isArray(message.content) ||
+		!message.content.some((block) => (block as { type?: unknown } | null)?.type === "image")
+	) {
+		return message;
+	}
+	return {
+		...message,
+		content: message.content.filter((block) => (block as { type?: unknown } | null)?.type !== "image"),
+	};
+}
+
+export function stripSettledViewPdfImages<
+	T extends { role?: string; toolName?: string; content?: unknown },
+>(messages: readonly T[]): T[] {
+	let changed = false;
+	const next = messages.map((m) => {
+		const stripped = stripPrivateToolImagesFromMessage(m);
+		if (stripped !== m) changed = true;
+		return stripped;
+	});
+	return changed ? next : [...messages];
+}
+
 function stripNeutralQuizConfidence(message: ToolResultMessage): ToolResultMessage {
 	if (!(QUESTION_TOOLS as readonly string[]).includes(message.toolName) || message.isError || !Array.isArray(message.content)) {
 		return message;

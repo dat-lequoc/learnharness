@@ -18,7 +18,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import type { LhMessage } from "../core/native-messages.ts";
-import { newMessageId } from "../core/native-messages.ts";
+import { newMessageId, stripSettledViewPdfImages } from "../core/native-messages.ts";
 import { QUESTION_TOOLS } from "../core/pending.ts";
 import { planBlocksFor } from "../core/plan-blocks.ts";
 import { coverageOf } from "../core/coverage.ts";
@@ -80,12 +80,14 @@ export function persistTurn(
 			stamped.push(message.id ? message : ({ ...message, id: newMessageId() } as LhMessage));
 		}
 		const tree = record.tree;
-		const blocks = planBlocksFor(record.messages, stamped, tree, [
-			...record.messages,
-			...stamped,
+		const cleanExisting = stripSettledViewPdfImages(record.messages);
+		const cleanStamped = stripSettledViewPdfImages(stamped);
+		const blocks = planBlocksFor(cleanExisting, cleanStamped, tree, [
+			...cleanExisting,
+			...cleanStamped,
 		]);
-		chatStore.saveMessages(chatId, [...record.messages, ...stamped, ...blocks]);
-		return stamped;
+		chatStore.saveMessages(chatId, [...cleanExisting, ...cleanStamped, ...blocks]);
+		return cleanStamped;
 	} catch (err) {
 		console.error(`[chat ${chatId}] persist failed:`, err, { isAborted });
 		throw new TurnPersistenceError(err);

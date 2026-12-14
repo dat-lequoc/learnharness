@@ -2,6 +2,47 @@ import type { Agent, AgentEvent, AgentMessage } from "@earendil-works/pi-agent-c
 import { ToolCallIdUniquifier } from "./call-ids.ts";
 import type { ChatGPTRequestCycle } from "../../agent/chatgpt-request-cycle.ts";
 import { pluginQuestionLedgerFor } from "../../agent/plugin-question-tools.ts";
+import {
+	PRIVATE_EPHEMERAL_IMAGE_TOOLS,
+	stripPrivateToolImagesFromMessage,
+	stripSettledViewPdfImages,
+} from "../../core/native-messages.ts";
+
+function slimPrivateToolImagesOnWire(event: TurnWireEvent): TurnWireEvent {
+	if (event.type === "tool_execution_end" && PRIVATE_EPHEMERAL_IMAGE_TOOLS.has(event.toolName)) {
+		const res = event.result as { content?: unknown } | null | undefined;
+		if (
+			res &&
+			typeof res === "object" &&
+			Array.isArray(res.content) &&
+			res.content.some((b) => (b as { type?: unknown } | null)?.type === "image")
+		) {
+			return {
+				...event,
+				result: {
+					...(res as Record<string, unknown>),
+					content: res.content.filter((b) => (b as { type?: unknown } | null)?.type !== "image"),
+				},
+			};
+		}
+		return event;
+	}
+	if (event.type === "message_start" || event.type === "message_update" || event.type === "message_end") {
+		const stripped = stripPrivateToolImagesFromMessage(
+			event.message as AgentMessage & { role?: string; toolName?: string; content?: unknown },
+		);
+		return stripped !== event.message ? ({ ...event, message: stripped } as TurnWireEvent) : event;
+	}
+	if (event.type === "agent_end") {
+		return {
+			...event,
+			messages: stripSettledViewPdfImages(
+				event.messages as Array<AgentMessage & { role?: string; toolName?: string; content?: unknown }>,
+			),
+		};
+	}
+	return event;
+}
 
 /**
  * THE NATIVE WIRE (Wave D, owner-approved 2026-09-26): one agent turn, streamed
@@ -258,7 +299,7 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 		if (uniqued) {
 			const wire: TurnWireEvent = uniqued.type === "message_update"
 				? { type: "message_update", message: uniqued.message } : uniqued;
-			send(wire);
+			send(slimPrivateToolImagesOnWire(wire));
 		}
 		if (event.type === "message_end") {
 			const m = event.message as { role?: string; stopReason?: string } | undefined;

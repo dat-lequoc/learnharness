@@ -62,6 +62,10 @@ export interface RenderPdfOptions {
 	/** Scale so the rendered region's longer side is about this many pixels,
 	 *  never above dpi. */
 	fitLongSide?: number;
+	/** Output image encoding — defaults to "png". "webp" produces compact high-fidelity pages for multimodal inspection. */
+	format?: "png" | "webp";
+	/** Encoder quality (1..100) when format is "webp" — defaults to 90. */
+	quality?: number;
 }
 
 export interface PdfCrop {
@@ -592,7 +596,15 @@ function pdfRenderOptions(opts: RenderPdfOptions) {
 	if (fitLongSide !== undefined && !(Number.isFinite(fitLongSide) && fitLongSide > 0)) {
 		throw new Error("PDF render fitLongSide must be finite and positive");
 	}
-	return { dpi, crop, masks: opts.masks, fitLongSide };
+	const format = opts.format ?? "png";
+	if (format !== "png" && format !== "webp") {
+		throw new Error(`Unsupported PDF render format: ${String(format)}`);
+	}
+	const quality = opts.quality ?? 90;
+	if (!Number.isFinite(quality) || quality < 1 || quality > 100) {
+		throw new Error("PDF render quality must be between 1 and 100");
+	}
+	return { dpi, crop, masks: opts.masks, fitLongSide, format, quality };
 }
 
 /** Render an already-open page without reopening its source. The caller owns
@@ -672,7 +684,7 @@ function paintMaskBands(
 	}
 }
 
-async function paintPdfPage(page: PDFPageProxy, { dpi, crop, masks, fitLongSide }: ReturnType<typeof pdfRenderOptions>, signal?: AbortSignal): Promise<Buffer> {
+async function paintPdfPage(page: PDFPageProxy, { dpi, crop, masks, fitLongSide, format, quality }: ReturnType<typeof pdfRenderOptions>, signal?: AbortSignal): Promise<Buffer> {
 	signal?.throwIfAborted();
 	const { createCanvas } = await import("@napi-rs/canvas");
 	signal?.throwIfAborted();
@@ -706,6 +718,9 @@ async function paintPdfPage(page: PDFPageProxy, { dpi, crop, masks, fitLongSide 
 		signal?.throwIfAborted();
 		if (masks && masks.length > 0) {
 			paintMaskBands(ctx as never, masks, fullW, fullH, offX, offY, geometry.width, geometry.height);
+		}
+		if (format === "webp") {
+			return canvas.toBuffer("image/webp", quality);
 		}
 		return providerSafePng(canvas.toBuffer("image/png"));
 	} catch (error) {
