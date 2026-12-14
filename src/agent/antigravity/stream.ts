@@ -224,7 +224,8 @@ function isRecoverableStaleSessionError(message: string): boolean {
 		/conversation\b.*\bnot found/i.test(message) ||
 		/trajectory\b.*\bnot found/i.test(message) ||
 		/not eligible|PERMISSION_DENIED|SUBSCRIPTION_REQUIRED|unauthenticated|invalid_grant/i.test(message) ||
-		/stream input cancelled|process exited|exited with code/i.test(message)
+		/stream input cancelled|process exited|exited with code/i.test(message) ||
+		/ENOENT\b.*(?:\.lh-images|\.lh-context|lh-agy-|guard-read-file\.mjs|deny-builtin\.mjs)/i.test(message)
 	);
 }
 
@@ -642,6 +643,7 @@ class AgyProcess implements LiveAgyProcess {
 		return (
 			!this.stopping &&
 			!this.closed &&
+			this.bridge.isHealthy() &&
 			owner === this.owner &&
 			!!sessionId &&
 			sessionId === this.sessionId &&
@@ -682,15 +684,25 @@ class AgyProcess implements LiveAgyProcess {
 		this.setSignal(signal);
 		if (this.stopping) return;
 
-		for (let idx = 0; idx < admitted.length; idx++) {
-			const call = admitted[idx]!;
-			const result = results.find((candidate) => candidate.toolCallId === call.id);
-			if (!result) continue;
-			const resolvedResult =
-				idx === admitted.length - 1 && trailingUsers.length > 0
-					? mergeTrailingUsersIntoResult(result, trailingUsers)
-					: result;
-			this.bridge.resolveToolCall(call, resolvedResult);
+		try {
+			for (let idx = 0; idx < admitted.length; idx++) {
+				const call = admitted[idx]!;
+				const result = results.find((candidate) => candidate.toolCallId === call.id);
+				if (!result) continue;
+				const resolvedResult =
+					idx === admitted.length - 1 && trailingUsers.length > 0
+						? mergeTrailingUsersIntoResult(result, trailingUsers)
+						: result;
+				this.bridge.resolveToolCall(call, resolvedResult);
+			}
+		} catch (error: unknown) {
+			const msg = error instanceof Error ? error.message : String(error);
+			if (this.tryRecoverPreOutputFailure(msg, true)) {
+				return;
+			}
+			this.turn.fail(msg, "error");
+			this.kill();
+			return;
 		}
 		if (this.queuedCalls.length > 0) {
 			this.flushQueuedCall();
@@ -706,6 +718,7 @@ class AgyProcess implements LiveAgyProcess {
 		if (
 			this.stopping ||
 			this.closed ||
+			!this.bridge.isHealthy() ||
 			this.admitted.length > 0 ||
 			this.toolCallIds.length > 0 ||
 			owner !== this.owner ||

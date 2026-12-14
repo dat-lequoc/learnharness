@@ -632,8 +632,8 @@ readline.createInterface({ input: process.stdin }).once("line", async (raw) => {
 			const call = msg1.content.find((b) => b.type === "toolCall");
 			assert.ok(call && call.type === "toolCall");
 
-			// Wait longer than the simulated 60ms CLI timeout so the parked child retires itself
-			await new Promise((r) => setTimeout(r, 180));
+			// Wait longer than the simulated 320ms CLI timeout so the parked child retires itself
+			await new Promise((r) => setTimeout(r, 440));
 
 			const learnerAnswer: Message = {
 				role: "toolResult",
@@ -1867,6 +1867,125 @@ describe("Antigravity CLI catalog & settings integration", () => {
 			else rmSync(SETTINGS_FILE, { force: true });
 			if (prevDataDir === undefined) delete process.env.LH_DATA_DIR;
 			else process.env.LH_DATA_DIR = prevDataDir;
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("recovers transparently without ENOENT when a parked agy workspace is deleted externally before an image toolResult (view_pdf_images)", async () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "lh-fake-agy-enoent-"));
+		const fakeCliPath = path.join(dir, "fake-agy-enoent.mjs");
+
+		writeFileSync(
+			fakeCliPath,
+			`
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { spawn } from "node:child_process";
+import * as readline from "node:readline";
+
+const cwd = process.cwd();
+const mcpCfgPath = path.join(cwd, ".agents", "mcp_config.json");
+const mcpProc = fs.existsSync(mcpCfgPath)
+	? (() => {
+			const srv = JSON.parse(fs.readFileSync(mcpCfgPath, "utf8")).mcpServers.learnharness;
+			const p = spawn(srv.command, srv.args, { cwd, env: { ...process.env, ...(srv.env || {}) }, stdio: ["pipe", "pipe", "inherit"] });
+			p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "fake-agy", version: "1.0" } } }) + "\\n");
+			return p;
+	  })()
+	: null;
+
+function emit(obj) {
+	process.stdout.write(JSON.stringify(obj) + "\\n");
+}
+
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+	if (!line.trim()) return;
+	const parsed = JSON.parse(line);
+	if (parsed.event !== "user") return;
+	const prompt = String(parsed.message?.content || "");
+	emit({ event: "init", conversation_id: "conv-enoent-1", init: { model: "gemini-4-neon-xhigh", cwd, agent: "learnharness" } });
+	if (!prompt.includes("Rendered 2 full page(s)")) {
+		emit({ event: "step_update", step_update: { step_index: 1, state: "ACTIVE", step_type: "tool", tool_name: "call_mcp_tool", mcp_server: "learnharness" } });
+		mcpProc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "view_pdf_images", arguments: { path: "/tmp/book.pdf", pages: [66, 67] } } }) + "\\n");
+	} else {
+		const reply = "RECOVERED_AFTER_WORKSPACE_WIPED";
+		emit({ event: "step_update", step_update: { step_index: 1, state: "DONE", step_type: "agent_response", text_delta: reply, usage: { input_tokens: 80, output_tokens: 20, total_tokens: 100 } } });
+		emit({ event: "result", result: { conversation_id: "conv-enoent-2", status: "SUCCESS", response: reply } });
+	}
+});
+`,
+		);
+
+		const spawnedCwds: string[] = [];
+		const streamFn = createAntigravityStreamFunction(
+			(args, options) => {
+				spawnedCwds.push(options.cwd);
+				return spawn(process.execPath, [fakeCliPath, ...args], { cwd: options.cwd, env: options.env, stdio: "pipe" });
+			},
+			() => "default",
+		);
+		const viewTool: Tool = {
+			name: "view_pdf_images",
+			description: "View PDF pages as images",
+			parameters: Type.Object({ path: Type.String(), pages: Type.Array(Type.Number()) }),
+		};
+		const model = {
+			id: "gemini-4-neon",
+			name: "Gemini 4 Neon",
+			api: "antigravity-cli" as const,
+			provider: "antigravity",
+			baseUrl: "",
+			reasoning: true,
+			input: ["text", "image"] as ("text" | "image")[],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 1_000_000,
+			maxTokens: 65_536,
+		};
+		const sysMsg: Message = { role: "system", content: "Teacher", toolsAdded: [viewTool], timestamp: Date.now() };
+		const u1: Message = { role: "user", content: "Continue Chapter 2", timestamp: Date.now() };
+
+		try {
+			const step1 = await streamFn(
+				model,
+				normalizeContext({ messages: [sysMsg, u1] }),
+				{ sessionId: "enoent-sess", reasoning: "xhigh" },
+			).result();
+			assert.equal(step1.stopReason, "toolUse");
+			assert.equal(spawnedCwds.length, 1);
+			const firstCwd = spawnedCwds[0]!;
+			assert.ok(firstCwd.includes(path.join("data", ".agy")), `workspace placed in persistent data/.agy (got ${firstCwd})`);
+
+			const toolCall = step1.content.find((b) => b.type === "toolCall");
+			assert.ok(toolCall && toolCall.type === "toolCall");
+
+			// Simulate external disk cleanup deleting the entire parked agy workspace mid-session!
+			rmSync(firstCwd, { recursive: true, force: true });
+
+			const png1x1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+			const toolRes: Message = {
+				role: "toolResult",
+				toolCallId: toolCall.id,
+				toolName: "view_pdf_images",
+				content: [
+					{ type: "text", text: "PDF document (370 pages total). Rendered 2 full page(s) in order: p. 66, p. 67." },
+					{ type: "image", data: png1x1, mimeType: "image/png" },
+					{ type: "image", data: png1x1, mimeType: "image/png" },
+				],
+				isError: false,
+				timestamp: Date.now(),
+			};
+
+			const step2 = await streamFn(
+				model,
+				normalizeContext({ messages: [sysMsg, u1, step1, toolRes] }),
+				{ sessionId: "enoent-sess", reasoning: "xhigh" },
+			).result();
+			assert.equal(step2.stopReason, "stop", `expected clean recovery without ENOENT, got error: ${step2.errorMessage}`);
+			assert.equal(spawnedCwds.length, 2, "retired unhealthy workspace and spawned a fresh agy workspace");
+			const text2 = step2.content.find((b) => b.type === "text");
+			assert.equal(text2?.type === "text" ? text2.text : "", "RECOVERED_AFTER_WORKSPACE_WIPED");
+		} finally {
+			retireAllLiveAgyProcesses();
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});

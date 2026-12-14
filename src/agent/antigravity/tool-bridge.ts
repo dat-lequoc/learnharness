@@ -1,10 +1,11 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { writeFileSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import * as net from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { ImageContent, JsonObject, TextContent, Tool, ToolResultMessage } from "@earendil-works/pi-ai";
+import { PATHS } from "../../../config.ts";
 import { attachedImagePlaceholder, READ_ATTACHED_IMAGE_TOOL, stagedContextPlaceholder } from "./transcript.ts";
 
 export const AGY_AGENT_NAME = "learnharness" as const;
@@ -46,6 +47,8 @@ export interface AgyToolBridge {
 	socketPath: string;
 	/** User-owned PID of the `agy.bin` parent that spawned `mcp-bridge.mjs` (when connected). */
 	getAgyPid(): number | null;
+	/** True while the workspace directory, hooks, and MCP bridge files remain intact on disk. */
+	isHealthy(): boolean;
 	/** Stage additional attached images or context files into the existing workspace for warm multi-turn continuations. */
 	stageTurnInputs(
 		attachedImages: ReadonlyMap<string, ImageContent>,
@@ -392,6 +395,43 @@ function formatInlineMcpToolReference(
 	return lines.join("\n");
 }
 
+const sweptWorkspaceRoots = new Map<string, Promise<void>>();
+
+async function allocateAgyWorkspaceDir(): Promise<string> {
+	// Place warm 6-hour agy workspaces under LearnHarness's persistent data/.agy/
+	// directory rather than /tmp so external /tmp sweeps never unlink a parked
+	// session's .lh-images/, hooks, or MCP bridge mid-lesson. Fall back to tmpdir()
+	// only if the Unix socket path would approach sockaddr_un's 108-byte limit or
+	// if PATHS.data's parent is unavailable (e.g. read-only test harness).
+	const dataRoot = process.env.LH_DATA_DIR
+		? resolve(/* turbopackIgnore: true */ process.env.LH_DATA_DIR)
+		: PATHS.data;
+	const persistentRoot = join(/* turbopackIgnore: true */ dataRoot, ".agy");
+	const sampleSocket = join(persistentRoot, "lh-agy-XXXXXX", "bridge.sock");
+	if (Buffer.byteLength(sampleSocket, "utf8") <= 100 && existsSync(dirname(dataRoot))) {
+		try {
+			await mkdir(persistentRoot, { recursive: true, mode: EXECUTABLE_FILE_MODE });
+			let sweep = sweptWorkspaceRoots.get(persistentRoot);
+			if (!sweep) {
+				sweep = (async () => {
+					const entries = await readdir(persistentRoot).catch(() => [] as string[]);
+					await Promise.all(
+						entries
+							.filter((name) => name.startsWith("lh-agy-"))
+							.map((name) => rm(join(persistentRoot, name), { recursive: true, force: true }).catch(() => {})),
+					);
+				})();
+				sweptWorkspaceRoots.set(persistentRoot, sweep);
+			}
+			await sweep;
+			return await mkdtemp(join(persistentRoot, "lh-agy-"));
+		} catch {
+			// Fall back to OS temp directory if persistentRoot is not writable
+		}
+	}
+	return mkdtemp(join(tmpdir(), "lh-agy-"));
+}
+
 export async function createAgyTurnWorkspace(options: {
 	systemPrompt: string;
 	tools: Tool[];
@@ -399,7 +439,7 @@ export async function createAgyTurnWorkspace(options: {
 	stagedContextFiles?: ReadonlyMap<string, string>;
 	callbacks: BridgeCallbacks;
 }): Promise<AgyToolBridge> {
-	const cwd = await mkdtemp(join(tmpdir(), "lh-agy-"));
+	const cwd = await allocateAgyWorkspaceDir();
 	const agentsDir = join(cwd, ".agents");
 	const customAgentDir = join(agentsDir, "agents", AGY_AGENT_NAME);
 	const imagesDir = join(cwd, ".lh-images");
@@ -449,7 +489,8 @@ export async function createAgyTurnWorkspace(options: {
 		`Built-in \`read_file\` is enabled ONLY for LearnHarness-staged files inside \`${imagesDir}\` (images) and \`${contextDir}\` (offloaded historical tool outputs or earlier transcript turns). Whenever a message or tool result gives a path inside \`${imagesDir}\`, call \`read_file\` directly on that path to view the image pixels; if you genuinely need lines omitted from an offloaded historical tool output inside \`${contextDir}\`, call \`read_file\` with \`StartLine\`/\`EndLine\` on that staged path. For all learner files, call the LearnHarness MCP tools instead.`,
 		formatInlineMcpToolReference(mcpSchemas),
 	].join("\n");
-	await writeFile(join(customAgentDir, "agent.md"), agentMd, { mode: PRIVATE_FILE_MODE });
+	const agentMdPath = join(customAgentDir, "agent.md");
+	await writeFile(agentMdPath, agentMd, { mode: PRIVATE_FILE_MODE });
 
 	const denyHookPath = join(agentsDir, "deny-builtin.mjs");
 	const readGuardHookPath = join(agentsDir, "guard-read-file.mjs");
@@ -493,6 +534,7 @@ export async function createAgyTurnWorkspace(options: {
 
 	let server: net.Server | null = null;
 	let agyPid: number | null = null;
+	const bridgeScriptPath = join(agentsDir, "mcp-bridge.mjs");
 	const sockets = new Set<net.Socket>();
 	const pendingCalls = new Map<
 		string,
@@ -504,7 +546,6 @@ export async function createAgyTurnWorkspace(options: {
 	>();
 
 	if (hasTools) {
-		const bridgeScriptPath = join(agentsDir, "mcp-bridge.mjs");
 		await writeFile(bridgeScriptPath, STDIO_MCP_BRIDGE_SCRIPT, { mode: EXECUTABLE_FILE_MODE });
 		await writeFile(
 			join(agentsDir, "mcp_config.json"),
@@ -669,6 +710,7 @@ export async function createAgyTurnWorkspace(options: {
 
 	const stageToolImage = (block: ImageContent): string => {
 		toolImageSeq += 1;
+		mkdirSync(imagesDir, { recursive: true, mode: EXECUTABLE_FILE_MODE });
 		const imgPath = join(imagesDir, `tool-${toolImageSeq}.${imageExtForMime(block.mimeType)}`);
 		writeFileSync(imgPath, Buffer.from(block.data, "base64"), { mode: PRIVATE_FILE_MODE });
 		return imgPath;
@@ -680,18 +722,29 @@ export async function createAgyTurnWorkspace(options: {
 		getAgyPid(): number | null {
 			return agyPid;
 		},
+		isHealthy(): boolean {
+			if (closed) return false;
+			if (!existsSync(cwd)) return false;
+			if (!existsSync(agentMdPath) || !existsSync(denyHookPath) || !existsSync(readGuardHookPath)) return false;
+			if (hasTools && (!existsSync(socketPath) || !existsSync(bridgeScriptPath))) return false;
+			return true;
+		},
 		async stageTurnInputs(
 			attachedImages: ReadonlyMap<string, ImageContent>,
 			stagedContextFiles?: ReadonlyMap<string, string>,
 		): Promise<void> {
 			if (closed) return;
+			if (attachedImages.size > 0) {
+				await mkdir(imagesDir, { recursive: true, mode: EXECUTABLE_FILE_MODE });
+			}
 			for (const [id, img] of attachedImages) {
 				const safeId = id.replace(/[^a-zA-Z0-9_-]/g, "_");
 				const imgPath = join(imagesDir, `${safeId}.${imageExtForMime(img.mimeType)}`);
 				await writeFile(imgPath, Buffer.from(img.data, "base64"), { mode: PRIVATE_FILE_MODE });
 				stagedImagePaths.set(id, imgPath);
 			}
-			if (stagedContextFiles) {
+			if (stagedContextFiles && stagedContextFiles.size > 0) {
+				await mkdir(contextDir, { recursive: true, mode: EXECUTABLE_FILE_MODE });
 				for (const [id, text] of stagedContextFiles) {
 					const safeId = id.replace(/[^a-zA-Z0-9_-]/g, "_");
 					const ctxPath = join(contextDir, `${safeId}.txt`);
