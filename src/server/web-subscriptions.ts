@@ -14,7 +14,7 @@ import type { ChatGPTStatus } from "../core/contracts/chatgpt.ts";
 import type { NativeSubscriptionSnapshot } from "../core/contracts/subscriptions.ts";
 import { configureWebSubscriptionRuntime, publishWebSubscriptionPacket, webSubscriptionsEnabled, type SubscriptionRuntimeChannel as Channel, type SubscriptionRuntimePacket as Packet } from "../agent/subscription-runtime.ts";
 export { webSubscriptionsEnabled } from "../agent/subscription-runtime.ts";
-interface BrowserAction { target: string; origin: string; scope: string; expires: number; current(): Promise<boolean> }
+interface BrowserAction { target: string; origin: string; scope: string; expires: number; directNavigation: boolean; current(): Promise<boolean> }
 const KEY = Symbol.for("lh.webSubscriptions");
 interface Registry {
 	owner?: ReturnType<typeof createWebSubscriptionOwner>;
@@ -78,14 +78,14 @@ export function createWebSubscriptionOwner(options: {
 				const current = providerId === "chatgpt"
 					? async () => generation === chatGPTLaunch && (await chatgpt.status()).pending === true
 					: async () => (await native.status()).some((status: { providerId: string; interaction?: { attemptId: string; browser?: { id: string } } }) => status.providerId === providerId && status.interaction?.attemptId === command.attemptId && status.interaction?.browser?.id === command.actionId);
-				actions.set(id, { target, origin, scope, expires: Date.now() + 180000, current });
+				actions.set(id, { target, origin, scope, expires: Date.now() + 180000, directNavigation: providerId === "chatgpt" && command.op === "login" && command.link === true, current });
 				browserAction = `/api/subscriptions/browser?id=${id}`;
 			}
 			return { value, ...(browserAction ? { browserAction } : {}) };
 		},
-		async takeBrowserAction(id: string, origin: string): Promise<string | undefined> {
+		async takeBrowserAction(id: string, origin: string, directNavigation = false): Promise<string | undefined> {
 			const action = actions.get(id);
-			if (!action || action.origin !== origin) return;
+			if (!action || action.origin !== origin || (directNavigation && !action.directNavigation)) return;
 			actions.delete(id);
 			if (action.expires <= Date.now() || !await action.current()) return;
 			return action.target;

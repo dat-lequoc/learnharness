@@ -54,6 +54,7 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 	const [background, setBackground] = useState(true);
 	const [backgroundDirty, setBackgroundDirty] = useState(false);
 	const [registration, setRegistration] = useState("");
+	const [signInUrl, setSignInUrl] = useState<string | null>(null);
 	const operation = useRef<"login" | "cancel" | "change" | "disconnect" | null>(null);
 	const generation = useRef(0);
 	const statusSequence = useRef(0);
@@ -71,7 +72,7 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 	function owns(attempt: LoginAttempt) { return mounted.current && loginAttempt.current === attempt && generation.current === attempt.generation; }
 	function finish(attempt: LoginAttempt) {
 		if (!owns(attempt)) return;
-		loginAttempt.current = null; operation.current = null; setBusy(false);
+		loginAttempt.current = null; operation.current = null; setBusy(false); setSignInUrl(null);
 	}
 	async function complete(attempt: LoginAttempt, next: ChatGPTStatus) {
 		const account = next.accounts.find((a) => a.id === next.activeId && a.connected);
@@ -157,6 +158,7 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 		const cancel = loginAttempt.current !== null || statusRef.current.pending;
 		const intent = ++generation.current;
 		const owner = dialogRef.current;
+		setSignInUrl(null);
 		loginAttempt.current = null;
 		if (!cancel) showDialog(null);
 		setError(null);
@@ -219,7 +221,7 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 		} catch { if (mounted.current && intent === generation.current) setError(CONTROL_ERROR); }
 		finally { if (intent === generation.current) { operation.current = null; if (mounted.current) setBusy(false); } }
 	}
-	async function login() {
+	async function login(withLink = false) {
 		const owner = dialogRef.current;
 		if (!bridge || operation.current || !status.available || status.pending || owner?.kind !== "connect") return;
 		const attempt: LoginAttempt = { generation: ++generation.current, dialog: owner, registration, background, backgroundDirty, pending: false, phase: "starting" };
@@ -227,7 +229,8 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 		const request = ++statusSequence.current;
 		setBusy(true); setError(null); setDismissedError(null);
 		try {
-			let value: unknown = await bridge.login(registration || undefined);
+			const reply = withLink && bridge.loginWithLink ? await bridge.loginWithLink(registration || undefined) : null;
+			let value: unknown = reply ? reply.value : await bridge.login(registration || undefined);
 			if (!owns(attempt) || attempt.phase === "consent") return;
 			// Never publish an old acknowledgement over a newer event. If events
 			// coalesced past pending before the acknowledgement arrived, read the
@@ -241,6 +244,7 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 			}
 			const next = publishStatus(value);
 			if (!next) { finish(attempt); return; }
+			if (next.pending && reply?.url) setSignInUrl(reply.url);
 			reconcile(next, true);
 		} catch { if (owns(attempt)) { setError(CONTROL_ERROR); finish(attempt); } }
 		// No finally: pending OAuth outlives this IPC promise. Only its status
@@ -295,6 +299,7 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 					<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer" className="underline underline-offset-2">Manage usage</a>
 				</div>
 				{!status.available && <p className="mt-3 text-xs text-muted-foreground">ChatGPT sign-in is available only in the desktop app. API-key connections remain available here.</p>}
+				{dialog.kind === "connect" && status.pending && signInUrl && <SignInLink url={signInUrl} />}
 				{status.pending && <p role="status" className="mt-3 text-xs text-muted-foreground">Waiting for browser sign-in…</p>}
 				{context.error && <p role="alert" className="mt-3 text-xs text-error">{context.error}</p>}
 				{dialog.kind === "manage" && managed && <div className="mt-4 flex flex-wrap items-center justify-between gap-3" data-testid="chatgpt-account-strip">
@@ -310,11 +315,34 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 				</div>}>
 					{dialog.kind === "manage" && managedPresent && managed && !managed.connected && managed.canSignInAgain === true && status.available && <Button variant="outline" size="sm" disabled={busy || status.pending || !status.available} onClick={() => openConnect(managed.id)}>Sign in again</Button>}
 					<Button variant={dialog.kind === "manage" ? "outline" : "ghost"} size="sm" onClick={close} disabled={busy && operation.current !== "login"}>{dialog.kind === "connect" ? "Cancel" : "Close"}</Button>
+					{dialog.kind === "connect" && bridge?.loginWithLink && !busy && !status.pending && <Button variant="outline" size="sm" disabled={!status.available} onClick={() => void login(true)}>Get sign-in URL</Button>}
 					{dialog.kind === "connect" && <ContinueButton onClick={() => void login()} disabled={!status.available || busy || status.pending} testid="chatgpt-proceed" />}
 				</ConnectionFooter>
 			</>}
 		</AccountDialog>}
 	</Context.Provider>;
+}
+
+function SignInLink({ url }: { url: string }) {
+	const input = useRef<HTMLInputElement>(null);
+	const [feedback, setFeedback] = useState("");
+	async function copy() {
+		try {
+			await navigator.clipboard.writeText(url);
+			setFeedback("Copied");
+		} catch {
+			input.current?.focus();
+			input.current?.select();
+			setFeedback(document.execCommand?.("copy") ? "Copied" : "Copy the selected URL.");
+		}
+	}
+	return <div className="mt-3 space-y-2 text-xs">
+		<div className="flex items-center gap-2">
+			<input ref={input} aria-label="ChatGPT sign-in URL" readOnly value={url} className="min-w-0 flex-1 rounded-sm border border-border bg-background px-2 py-1.5" />
+			<Button variant="outline" size="sm" onClick={() => void copy()}>Copy URL</Button>
+		</div>
+		{feedback && <p role="status" className="text-muted-foreground">{feedback}</p>}
+	</div>;
 }
 
 function ContinueButton({ onClick, disabled, testid = "chatgpt-login" }: { onClick: () => void; disabled: boolean; testid?: string }) {

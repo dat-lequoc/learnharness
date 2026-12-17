@@ -138,3 +138,30 @@ test("web ChatGPT login supplies only an opaque browser action; cancel/replaceme
 		assert(target.searchParams.has("state")); assert(target.searchParams.has("code_challenge"));
 	} finally { owner.close(); await fs.rm(scratch, { recursive: true, force: true }); }
 });
+
+test("copied ChatGPT links support direct browser navigation once and reject cross-site requests", async () => {
+	const origin = "http://192.168.1.10:3000";
+	const start = async (link: boolean) => {
+		const response = await subscriptionControlsResponse(request({ providerId: "chatgpt", op: "login", link }, origin));
+		assert.equal(response.status, 200);
+		const { browserAction } = await response.json();
+		assert(browserAction);
+		return new URL(browserAction, origin);
+	};
+	const navigate = (url: URL, site: string) => subscriptionBrowserResponse(new Request(url, {
+		headers: { "sec-fetch-site": site, "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" },
+	}));
+	const cancel = () => subscriptionControlsResponse(request({ providerId: "chatgpt", op: "cancel" }, origin));
+	try {
+		const automatic = await start(false);
+		assert.equal((await navigate(automatic, "none")).status, 410);
+		assert.equal((await navigate(automatic, "same-origin")).status, 303);
+		await cancel();
+		const manual = await start(true);
+		assert.equal((await navigate(manual, "cross-site")).status, 403);
+		const redirect = await navigate(manual, "none");
+		assert.equal(redirect.status, 303);
+		assert.equal(new URL(redirect.headers.get("location")!).origin, "https://auth.openai.com");
+		assert.equal((await navigate(manual, "none")).status, 410);
+	} finally { await cancel(); }
+});

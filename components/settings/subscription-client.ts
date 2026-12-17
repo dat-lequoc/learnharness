@@ -7,6 +7,7 @@ import { useNotifyHub, type createNotifyHub } from "@/components/server-events";
 type Hub = ReturnType<typeof createNotifyHub> | null;
 type Reply<T> = { value: T; browserAction?: string; error?: string };
 const PATH = "/api/subscriptions";
+const browserActionPath = /^\/api\/subscriptions\/browser\?id=[0-9a-f-]{36}$/;
 const headers = { "Content-Type": "application/json", "x-learnharness-subscriptions": "1" };
 
 async function status() {
@@ -35,7 +36,7 @@ async function withBrowser<T>(action: () => Promise<Reply<T>>): Promise<T> {
 	try {
 		const reply = await action();
 		if (reply.browserAction) {
-			if (!/^\/api\/subscriptions\/browser\?id=[0-9a-f-]{36}$/.test(reply.browserAction)) throw new Error("Invalid sign-in action.");
+			if (!browserActionPath.test(reply.browserAction)) throw new Error("Invalid sign-in action.");
 			if (external) await external(reply.browserAction);
 			else if (tab && !tab.closed) tab.location.href = reply.browserAction;
 			else throw new Error("The sign-in tab was closed. Cancel and try again.");
@@ -48,6 +49,15 @@ export function createWebChatGPTBridge(hub: Hub): ChatGPTControlBridge {
 	return {
 		status: async () => (await status()).chatgpt,
 		login: (id) => withBrowser(() => control<ChatGPTStatus>("chatgpt", "login", { id })),
+		async loginWithLink(id) {
+			const { value, browserAction } = await control<ChatGPTStatus>("chatgpt", "login", { id, link: true });
+			if (!browserAction) return { value };
+			if (!browserActionPath.test(browserAction)) throw new Error("Invalid sign-in action.");
+			const proxyPrefix = "/ports/p/3480";
+			const path = window.location.pathname;
+			const prefix = path === proxyPrefix || path.startsWith(proxyPrefix + "/") ? proxyPrefix : "";
+			return { value, url: new URL(prefix + browserAction, window.location.origin).href };
+		},
 		cancel: () => call("cancel"), select: (id) => call("select", { id }),
 		disconnect: (id) => call("disconnect", { id }), logout: (id) => call("logout", { id }),
 		consent: (enabled) => call("consent", { enabled }),

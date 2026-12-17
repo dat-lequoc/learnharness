@@ -52,10 +52,13 @@ export async function subscriptionControlsResponse(request: Request): Promise<Re
 export async function subscriptionBrowserResponse(request: Request): Promise<Response> {
 	if (!webSubscriptionsEnabled()) return error("Unavailable.", 404);
 	const origin = subscriptionRequestOrigin(request);
-	if (!origin || (request.method === "POST" ? !authorized(request) : request.headers.get("sec-fetch-site") !== "same-origin")) return error("Open sign-in from LearnHarness.", 403);
+	const site = request.headers.get("sec-fetch-site");
+	const directNavigation = request.method === "GET" && site === "none"
+		&& request.headers.get("sec-fetch-mode") === "navigate" && request.headers.get("sec-fetch-dest") === "document";
+	if (!origin || (request.method === "POST" ? !authorized(request) : site !== "same-origin" && !directNavigation)) return error("Open sign-in from LearnHarness.", 403);
 	const id = new URL(request.url).searchParams.get("id");
 	if (!id || !/^[0-9a-f-]{36}$/.test(id)) return error("This sign-in action is no longer available.", 410);
-	const target = await webSubscriptionOwner().takeBrowserAction(id, origin);
+	const target = await webSubscriptionOwner().takeBrowserAction(id, origin, directNavigation);
 	if (!target) return error("This sign-in action is no longer available.", 410);
 	return new Response(null, { status: 303, headers: { ...HEADERS, Location: target } });
 }
