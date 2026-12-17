@@ -569,3 +569,25 @@ test("browser-only sign-in is disabled; foreground toolbar has no plan badge or 
  fixture(connected(false)); await mount(<ModelControl />); assert.match(byTest("stats-model").textContent!, /gpt/i);
  assert(!document.body.textContent?.includes("Using ChatGPT plan")); assert(!document.body.textContent?.includes("Enable background use"));
 });
+
+test("Connect after reload can inspect a pending login, dismiss it safely, or cancel and retry", async () => {
+ const f = fixture({ ...disconnected(), pending: true });
+ await mount();
+ assert.equal((byTest("chatgpt-login") as HTMLButtonElement).disabled, false);
+ await click(byTest("chatgpt-login"));
+ await click(button("Close", byTest("chatgpt-account-dialog")));
+ assert.equal(f.calls.cancel, 0);
+ await click(byTest("chatgpt-login"));
+ await click(button("Cancel pending sign-in"));
+ assert.equal(f.calls.cancel, 1);
+ await click(byTest("chatgpt-proceed"));
+ assert.equal(f.calls.login.length, 1);
+});
+
+test("an earlier cancellation does not show as a new connection failure after reload", async () => {
+ fixture({ ...disconnected(), error: "ChatGPT sign-in cancelled." });
+ await mount();
+ assert(!document.querySelector('[role="alert"]'));
+ await begin();
+ assert(byTest("chatgpt-account-dialog"));
+});

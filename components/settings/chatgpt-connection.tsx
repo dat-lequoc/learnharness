@@ -18,6 +18,7 @@ const empty: ChatGPTStatus = { available: false, pending: false, allowBackground
 type Account = ChatGPTStatus["accounts"][number];
 type Dialog = { kind: "connect" } | { kind: "manage"; accountId: string; account: Account; confirm?: boolean } | { kind: "warning" };
 type LoginAttempt = { generation: number; dialog: Dialog; registration: string; background: boolean; backgroundDirty: boolean; pending: boolean; accountId?: string; phase: "starting" | "pending" | "consent" };
+const SIGN_IN_CANCELLED = "ChatGPT sign-in cancelled.";
 const CONTROL_ERROR = "The ChatGPT connection could not be changed. Try again.";
 function isStatus(value: unknown): value is ChatGPTStatus {
 	if (!value || typeof value !== "object") return false;
@@ -135,8 +136,12 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 		};
 		void refresh();
 		const off = bridge?.onChange(() => void refresh());
-		return () => { mounted.current = false; generation.current++; loginAttempt.current = null; off?.(); };
-	}, [bridge]);
+		// A backgrounded browser can miss the completion event.
+		const poll = web ? setInterval(() => {
+			if (statusRef.current.pending && !document.hidden && operation.current !== "cancel") void refresh();
+		}, 5000) : undefined;
+		return () => { clearInterval(poll); mounted.current = false; generation.current++; loginAttempt.current = null; off?.(); };
+	}, [bridge, web]);
 
 	const managed = dialog?.kind === "manage" ? status.accounts.find((a) => a.id === dialog.accountId) ?? dialog.account : undefined;
 	const managedPresent = !!managed && status.accounts.some((a) => a.id === managed.id);
@@ -151,15 +156,15 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 		setDismissedError(status.error);
 		showDialog({ kind: "connect" });
 	}
-	function close(): CloseOutcome {
+	function close(resetPending = false): CloseOutcome {
 		if (operation.current === "disconnect" || operation.current === "change" || operation.current === "cancel") return "blocked";
 		const current = dialogRef.current;
 		if (current?.kind === "manage" && current.confirm) { showDialog({ ...current, confirm: false }); setError(null); return "handled-without-close"; }
-		const cancel = loginAttempt.current !== null || statusRef.current.pending;
+		const cancel = loginAttempt.current !== null || (resetPending && statusRef.current.pending);
 		const intent = ++generation.current;
 		const owner = dialogRef.current;
 		setSignInUrl(null);
-		loginAttempt.current = null;
+		// The generation above fences late replies. Retain ownership until cancellation succeeds so it can be retried.
 		if (!cancel) showDialog(null);
 		setError(null);
 		setDismissedError(status.error);
@@ -178,8 +183,9 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 					next = refresh === statusSequence.current ? publishStatus(current) : statusRef.current;
 				} else next = publishStatus(value);
 				if (next && !next.pending) {
+					loginAttempt.current = null;
 					setDismissedError(value.error); // Dismiss only this cancellation's error, not a newer failure.
-					if (dialogRef.current === owner) showDialog(null);
+					if (!resetPending && dialogRef.current === owner) showDialog(null);
 				} else if (next) setError(CONTROL_ERROR);
 			}).catch(() => { if (mounted.current && generation.current === intent) setError(CONTROL_ERROR); }).finally(() => {
 				if (mounted.current && generation.current === intent) { operation.current = null; setBusy(false); }
@@ -250,8 +256,9 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 		// No finally: pending OAuth outlives this IPC promise. Only its status
 		// completion, failure, or explicit cancellation releases the attempt.
 	}
+	const pendingElsewhere = status.pending && !loginAttempt.current;
 	const context = {
-		status, busy, error: warning ? null : visibleError, inlineError: dialog || warning ? null : visibleError, warning: dialog?.kind === "warning" ? null : warning,
+		status, busy, error: warning ? null : visibleError, inlineError: dialog || warning || visibleError === SIGN_IN_CANCELLED ? null : visibleError, warning: dialog?.kind === "warning" ? null : warning,
 		connect: openConnect,
 		manage: (id: string) => {
 			const account = statusRef.current.accounts.find((a) => a.id === id);
@@ -262,7 +269,7 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 	};
 	return <Context.Provider value={context}>
 		{children}
-		{dialog && <AccountDialog key={`${dialog.kind}:${dialog.kind === "manage" && !!dialog.confirm}`} onClose={close} busy={busy && operation.current !== "login"}>
+		{dialog && <AccountDialog key={`${dialog.kind}:${dialog.kind === "manage" && !!dialog.confirm}`} onClose={() => close()} busy={busy && operation.current !== "login"}>
 			<h2 className="text-sm font-semibold text-foreground">ChatGPT</h2>
 			{dialog.kind === "warning" ? <>
 				<p role="alert" className="rounded-sm border border-border px-3 py-2 text-xs text-foreground" data-testid="chatgpt-revocation-warning">{REVOCATION_WARNING}</p>
@@ -273,7 +280,7 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 				<p className="mt-3 text-xs text-muted-foreground">{web ? CHATGPT_DISCONNECT_COPY.body.replace("from this device", "from the machine running LearnHarness") : CHATGPT_DISCONNECT_COPY.body}</p>
 				{context.error && <p role="alert" className="mt-3 text-xs text-error">{context.error}</p>}
 				<div className="mt-4 flex items-center justify-end gap-2">
-					<Button variant="ghost" size="sm" disabled={busy} onClick={close}>Cancel</Button>
+					<Button variant="ghost" size="sm" disabled={busy} onClick={() => close()}>Cancel</Button>
 					<Button variant="destructive" size="sm" data-testid="chatgpt-confirm-disconnect" disabled={busy || !managedPresent} onClick={() => bridge && managed && void control("disconnect", () => bridge.disconnect(managed.id), managed.id)}>Disconnect account</Button>
 				</div>
 			</div> : <>
@@ -300,7 +307,7 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 				</div>
 				{!status.available && <p className="mt-3 text-xs text-muted-foreground">ChatGPT sign-in is available only in the desktop app. API-key connections remain available here.</p>}
 				{dialog.kind === "connect" && status.pending && signInUrl && <SignInLink url={signInUrl} />}
-				{status.pending && <p role="status" className="mt-3 text-xs text-muted-foreground">Waiting for browser sign-in…</p>}
+				{status.pending && <p role="status" className="mt-3 text-xs text-muted-foreground">{pendingElsewhere ? "A ChatGPT sign-in is already in progress. Finish it in the original browser or cancel it to try again." : "Waiting for browser sign-in…"}</p>}
 				{context.error && <p role="alert" className="mt-3 text-xs text-error">{context.error}</p>}
 				{dialog.kind === "manage" && managed && <div className="mt-4 flex flex-wrap items-center justify-between gap-3" data-testid="chatgpt-account-strip">
 					<div data-testid="chatgpt-managed-identity" className="flex min-w-0 items-center gap-2 text-xs text-foreground">
@@ -314,9 +321,10 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 					<Button variant="ghost" size="sm" className="cursor-pointer text-error hover:bg-error/10 hover:text-error" data-testid="chatgpt-disconnect" disabled={busy || status.pending || !managedPresent} onClick={() => showDialog({ ...dialog, confirm: true })}>Disconnect</Button>
 				</div>}>
 					{dialog.kind === "manage" && managedPresent && managed && !managed.connected && managed.canSignInAgain === true && status.available && <Button variant="outline" size="sm" disabled={busy || status.pending || !status.available} onClick={() => openConnect(managed.id)}>Sign in again</Button>}
-					<Button variant={dialog.kind === "manage" ? "outline" : "ghost"} size="sm" onClick={close} disabled={busy && operation.current !== "login"}>{dialog.kind === "connect" ? "Cancel" : "Close"}</Button>
+					<Button variant={dialog.kind === "manage" ? "outline" : "ghost"} size="sm" onClick={() => close()} disabled={busy && operation.current !== "login"}>{dialog.kind === "connect" && !pendingElsewhere ? "Cancel" : "Close"}</Button>
+					{pendingElsewhere && <Button variant="outline" size="sm" disabled={busy} onClick={() => close(true)}>Cancel pending sign-in</Button>}
 					{dialog.kind === "connect" && bridge?.loginWithLink && !busy && !status.pending && <Button variant="outline" size="sm" disabled={!status.available} onClick={() => void login(true)}>Get sign-in URL</Button>}
-					{dialog.kind === "connect" && <ContinueButton onClick={() => void login()} disabled={!status.available || busy || status.pending} testid="chatgpt-proceed" />}
+					{dialog.kind === "connect" && !pendingElsewhere && <ContinueButton onClick={() => void login()} disabled={!status.available || busy || status.pending} testid="chatgpt-proceed" />}
 				</ConnectionFooter>
 			</>}
 		</AccountDialog>}
@@ -364,7 +372,7 @@ export function ChatGPTConnection({ labelClassName }: { setup?: boolean; labelCl
 	const active = ui.status.accounts.find((a) => a.id === ui.status.activeId && a.connected);
 	const accounts = ui.status.accounts.filter((a) => a.connected);
 	return <div className="flex flex-col gap-2" data-testid="chatgpt-connection">
-		<ConnectionRow label="ChatGPT" labelClassName={labelClassName} actionTestid={active ? undefined : "chatgpt-login"} action={active ? "Manage…" : "Connect"} disabled={!ui.status.available || ui.busy || ui.status.pending} onAction={() => active ? ui.manage(active.id) : ui.connect()}>
+		<ConnectionRow label="ChatGPT" labelClassName={labelClassName} actionTestid={active ? undefined : "chatgpt-login"} action={active ? "Manage…" : "Connect"} disabled={!ui.status.available || ui.busy} onAction={() => active ? ui.manage(active.id) : ui.connect()}>
 			{active && <select aria-label="ChatGPT account" value={active.id} disabled={ui.busy || ui.status.pending} onChange={(event) => ui.select(event.target.value)} className="min-w-0 rounded-sm border border-border bg-background px-2 py-1 text-xs text-foreground">
 				{accounts.map((a) => <option key={a.id} value={a.id}>{a.email || "ChatGPT account"}</option>)}
 			</select>}

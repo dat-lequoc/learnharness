@@ -90,3 +90,4 @@ Concise log of custom change requests and fixes layered on top of upstream `dat-
 ## 2026-12-17
 
 - Added a copyable, one-use ChatGPT sign-in URL for LearnHarness web in `components/settings/{chatgpt-connection,subscription-client}.{tsx,ts}`, `src/core/contracts/chatgpt.ts`, and `src/server/web-subscription{s,-http}.ts`.
+- Restored ChatGPT Connect during pending sign-in, added cancel and retry after reload, and suppressed stale cancellation alerts in `components/settings/chatgpt-connection.tsx` and `tests/chatgpt-connection-ui.test.tsx`.
