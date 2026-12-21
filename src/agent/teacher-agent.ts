@@ -1,4 +1,5 @@
 import { createAppAgent } from "./app-agent.ts";
+import { expandReadingCheck, readingCheckContext } from "./reading-checks.ts";
 import { ANTIGRAVITY_PROVIDER } from "./antigravity/constants.ts";
 import type { AcpFrontendOptions } from "./antigravity/acp-agent.ts";
 import type { AgentEvent, AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
@@ -75,7 +76,7 @@ export type AgentKind = "prober" | "teacher" | "practice";
  * New builtin names must join this catalog; actual turn tools are reserved too. */
 export const CONVERSATION_TOOL_NAMES = Object.freeze([
 	...QUESTION_TOOLS, ...TOGGLEABLE_TOOLS, "probe_done", "read", "view_pdf_images", "show_image", "show_pdf", "ls", "find", "grep",
-	"bash", "write", "edit", "plan_init", "list_sessions", "list_propositions", "problem", "conclude", sendToUserTool.name,
+	"bash", "write", "edit", "plan_init", "load_lesson_visuals", "list_sessions", "list_propositions", "problem", "conclude", sendToUserTool.name,
 ] as const);
 
 // P2 (2026-09-19): segment discovery + override resolution live in ONE
@@ -278,9 +279,11 @@ function normalizeEmptyLengthResponse(message: AssistantMessage, model: Model<Ap
  * silently. Partial visible text and truncated tool calls pass through
  * untouched (pi-agent-core handles truncated tool calls via error results).
  */
-function guardEmptyLengthStream(streamFn: StreamFunction): StreamFunction {
+function guardEmptyLengthStream(streamFn: StreamFunction, teaching: boolean): StreamFunction {
 	return (model, context, options) => {
-		const source = streamFn(model, context, options);
+		const request = teaching ? readingCheckContext(context) : context;
+		const source = streamFn(model, request, options);
+		const finalize = (message: AssistantMessage) => request === context ? message : expandReadingCheck(message);
 		const output = createAssistantMessageEventStream();
 		void (async () => {
 			let terminal = false;
@@ -291,7 +294,7 @@ function guardEmptyLengthStream(streamFn: StreamFunction): StreamFunction {
 						const normalized = normalizeEmptyLengthResponse(event.message, model);
 						output.push(
 							normalized === event.message
-								? event
+								? { ...event, message: finalize(normalized) }
 								: { type: "error", reason: "error", error: normalized },
 						);
 					} else {
@@ -301,7 +304,7 @@ function guardEmptyLengthStream(streamFn: StreamFunction): StreamFunction {
 				}
 				if (!terminal) {
 					const final = await source.result();
-					output.end(normalizeEmptyLengthResponse(final, model));
+					output.end(finalize(normalizeEmptyLengthResponse(final, model)));
 					return;
 				}
 			} catch (err) {
@@ -392,7 +395,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 			tools: contributions ? [...builtinTools, ...contributions.tools, ...(questionLedger?.tools ?? []), ...problemTools] : builtinTools,
 			messages: opts.messages ?? [],
 		},
-		streamFn: guardEmptyLengthStream(engine.streamFn),
+		streamFn: guardEmptyLengthStream(engine.streamFn, kind === "teacher"),
 		...(providerEvents ? { onProviderStreamEvent: providerEvents } : {}),
 		// Both policies share the SDK hook: preserve delivered-prose tracking
 		// and exact plugin occurrence binding rather than overwriting either.

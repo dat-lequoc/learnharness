@@ -4,6 +4,8 @@ import { panelIdentityKey, rightPanelLayouts, type PanelIdentity, type PanelInte
 export interface RightPanelEntry {
 	id: string;
 	title: string;
+	/** Initial tab width in the absence of a saved user preference. */
+	defaultWidth?(available: number): number;
 	root: HTMLElement;
 	opener: HTMLElement | null;
 	close(): void;

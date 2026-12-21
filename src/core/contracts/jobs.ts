@@ -229,15 +229,17 @@ export function isWebSourceUrl(url: string): boolean {
 
 export interface DemoToolInput {
 	title: string;
-	/** Precise brief: concept, parameters/interactions, visual style. */
+	/** A lesson specification, direct demo notes, or a delegated brief. */
 	brief: string;
+	fragment?: string;
+	probe?: string;
 }
 
 export interface DemoResult {
 	title: string;
 	/** Self-contained single-file HTML/JS document (sandboxed-iframe ready). */
 	html: string;
-	/** The builder sub-agent headlessly executed the demo before delivery. */
+	/** The demo went through the headless verification flow before delivery. */
 	tested: true;
 	notes?: string;
 }
@@ -387,7 +389,7 @@ function steerText(kind: JobKind, result: JobResult): string {
 		if (kind === "demo")
 			return `The demo "${(result as DemoResult).title}" could not be built: ${
 				(result as DemoResult).notes ?? "unknown reason"
-			}. Fall back to explaining in prose; if the brief was the problem, re-call demo with a tighter one.`;
+			}. If the builder was unavailable, use load_lesson_visuals and author the interaction directly. Correct a failed preview once, then continue in prose if needed.`;
 		if (kind === "pdf")
 			return `${(result as PdfResult).brief}\n\nContinue with what you can establish from the session and flag the gap to the learner.`;
 		return `The figure could not be made: ${(result as VisualResult).notes ?? "unknown reason"}. Fall back to prose or mermaid, or re-call visual with a tighter brief.`;

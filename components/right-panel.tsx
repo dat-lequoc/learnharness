@@ -34,7 +34,10 @@ const empty = () => INITIAL;
 const subscribeEmpty = () => () => {};
 
 function desiredWidth(element: HTMLElement, state: RightPanelState | undefined) {
-	return state?.getSnapshot().preferredWidth ?? rightPanelLayouts(element.ownerDocument).legacyWidth ?? 22 * rootRem(element.ownerDocument);
+	const snapshot = state?.getSnapshot();
+	const active = snapshot?.entries.find(entry => entry.id === snapshot.active);
+	return snapshot?.preferredWidth ?? rightPanelLayouts(element.ownerDocument).legacyWidth ??
+		active?.defaultWidth?.(element.parentElement?.clientWidth ?? 0) ?? 22 * rootRem(element.ownerDocument);
 }
 
 /** Full-height companion, sibling of the entire main column. Native and plugin
@@ -92,7 +95,7 @@ export function RightPanelRegion({ regionRef: region, native, nativeThread, nati
 		window.addEventListener("resize", measure);
 		const offZoom = window.lh?.onZoom?.(measure);
 		return () => { observer?.disconnect(); offZoom?.(); window.removeEventListener("resize", measure); };
-	}, [state, sidebarRequested, snapshot.preferredWidth]);
+	}, [state, sidebarRequested, snapshot.preferredWidth, active?.defaultWidth]);
 	useLayoutEffect(() => {
 		if (!state || !hasNative || !nativeRoot.current) return;
 		const { nativeThread, nativeRestored } = nativeLayout.current;

@@ -37,7 +37,6 @@ import {
 	activeProblemOccurrenceOf,
 	concludedByDismissalPair,
 	isSideQuestionMarker,
-	danglingQuestionOf,
 	newAnswerResult,
 	newNextMessage,
 	newProblemDismissedMarker,
@@ -154,6 +153,18 @@ export function parseUserSteerInput(input: unknown): UserSteerInput {
 	return { type: "steer", id: i.id, text: i.text, ...(images ? { images } : {}) };
 }
 
+/** Web presents the first check in a pair. The Android reader presents the
+ * last unanswered one. Both must be live checks in the same assistant step.
+ * Explicit occurrence submissions still pass the ordered guard below. */
+function checkTarget(messages: readonly LhMessage[], toolCallId: string) {
+	const pending = questionCallsOf(messages).filter(call => call.status === "answerable");
+	const [first, second] = pending;
+	if (first?.toolCallId === toolCallId) return first;
+	if (pending.length !== 2 || second?.toolCallId !== toolCallId) return;
+	if (pending.every(call => (call.tool === "quiz" || call.tool === "explain") &&
+		(call.input as { type?: string }).type === "check")) return second;
+}
+
 /** The native appends a dismissal makes (pure — same orphan discipline
  *  as answers: the call must be a DANGLING question call, or — the
  *  practice variant — the ACTIVE problem). */
@@ -167,8 +178,8 @@ export function dismissAppends(record: { messages: LhMessage[] }, input: Dismiss
 		}
 		return [newProblemDismissedMarker(input.problemCallId)];
 	}
-	const pending = danglingQuestionOf(record.messages);
-	if (!pending || pending.toolCallId !== input.toolCallId) {
+	const pending = checkTarget(record.messages, input.toolCallId);
+	if (!pending) {
 		throw new ChatInputError("dismiss input targets no pending question call");
 	}
 	if (input.answer.kind !== toolQuestionKind(pending.tool)) {
@@ -310,8 +321,8 @@ export function inputAppends(
 		case "text":
 			return [...dismissalConclusion(record), newUserMessage(input.text, input.images)];
 		case "answer": {
-			const pending = danglingQuestionOf(record.messages);
-			if (!pending || pending.toolCallId !== input.toolCallId) {
+			const pending = checkTarget(record.messages, input.toolCallId);
+			if (!pending) {
 				throw new ChatInputError("answer input targets no pending question call");
 			}
 			return [newAnswerResult(input.toolCallId, pending.tool, input.answer)];

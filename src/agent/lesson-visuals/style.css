@@ -1,0 +1,154 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  color-scheme: dark;
+  --bg: #0c121d;
+  --panel: #131e2d;
+  --ink: #f1f4fb;
+  --sub: #a5b3c7;
+  --line: #29374b;
+  --mint: #66e1c0;
+  --gold: #ffca7b;
+  --blue: #90abff;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    15px/1.4 DM,
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+main {
+  max-width: 940px;
+  margin: auto;
+  padding: clamp(14px, 3.6vw, 28px);
+}
+header,
+.row,
+.predict,
+.choices {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+}
+header {
+  margin-bottom: 18px;
+}
+h1 {
+  font-size: clamp(19px, 3.4vw, 25px);
+  line-height: 1.16;
+  letter-spacing: -0.038em;
+  margin: 4px 0 0;
+  font-weight: 670;
+}
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+.eyebrow {
+  display: block;
+  font:
+    650 11px/1.35 DM,
+    sans-serif;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--mint);
+}
+button,
+input {
+  font: inherit;
+  cursor: pointer;
+}
+button {
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid #354357;
+  border-radius: 9px;
+  min-height: 40px;
+  padding: 6px 13px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+button:hover {
+  border-color: var(--mint);
+  filter: brightness(1.14);
+}
+button[aria-pressed='true'],
+button[data-answer='right'] {
+  background: #17433f;
+  color: var(--mint);
+  border-color: #419f87;
+}
+button[data-answer='wrong'] {
+  color: var(--gold);
+  border-color: #bc8d4d;
+}
+:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+.quiet {
+  background: transparent;
+  color: var(--sub);
+  font-size: 13px;
+  padding: 4px 9px;
+}
+.stage {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+}
+input[type='range'] {
+  width: 100%;
+  min-width: 55px;
+  accent-color: var(--mint);
+  margin: 0;
+  min-height: 30px;
+}
+.predict {
+  margin-top: 18px;
+  padding: 17px 0 0;
+  border-top: 1px solid var(--line);
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.predict > div:first-child {
+  flex: 1 1 265px;
+}
+.predict p {
+  margin-top: 5px;
+  font-size: 15px;
+}
+.choices {
+  flex-wrap: wrap;
+  gap: 7px;
+}
+small,
+.muted {
+  color: var(--sub);
+  font-size: 13px;
+}
+strong {
+  color: var(--mint);
+  font-weight: 650;
+}
+@media (max-width: 480px) {
+  header {
+    margin-bottom: 14px;
+  }
+  .predict {
+    margin-top: 14px;
+    padding-top: 13px;
+    gap: 10px;
+  }
+  button {
+    font-size: 13px;
+    padding-inline: 10px;
+  }
+}

@@ -16,6 +16,8 @@ real-data-extraction/
 dist/
 # Generated offline authoring-skill download (dev/build preparation).
 /public/plugin-authoring/
+# Bundled, self-contained demo templates.
+/public/lesson-visuals/
 
 # Generated app-owned plugin packages and transactional staging.
 /core-plugins/

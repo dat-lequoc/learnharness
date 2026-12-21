@@ -1,0 +1,112 @@
+.toolbar {
+  margin-bottom: 12px;
+}
+.stage {
+  padding: clamp(10px, 2vw, 19px);
+}
+.labels {
+  display: flex;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--sub);
+  margin: 0 0 7px 6px;
+}
+.labels span:first-child {
+  width: clamp(49px, 12vw, 95px);
+}
+.labels span:last-child {
+  color: var(--mint);
+}
+.matrix {
+  display: grid;
+  width: 100%;
+  align-items: stretch;
+  grid-template-columns: clamp(49px, 12vw, 95px) repeat(var(--count), minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px 5px;
+  min-height: 0;
+  border: 1px solid transparent;
+  margin: 0;
+  border-radius: 10px;
+  background: none;
+}
+.matrix b,
+.headings span {
+  font-size: clamp(12px, 2vw, 15px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  align-self: center;
+  text-align: center;
+}
+.matrix b {
+  text-align: left;
+  padding-left: 3px;
+}
+.headings span {
+  font-weight: 540;
+}
+.cell {
+  display: grid;
+  place-content: center;
+  border-radius: 5px;
+  height: clamp(29px, 5.7vw, 43px);
+  background: #1c293a;
+  color: #687991;
+  font-size: 17px;
+}
+.cell.open {
+  background: #214a4c;
+  color: #67d6be;
+  font-size: 11px;
+}
+.matrix[aria-pressed='true'] {
+  background: #123832;
+  border-color: var(--mint);
+}
+.matrix[aria-pressed='true'] .open {
+  color: #12534b;
+  background: var(--mint);
+}
+.legend {
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+  color: var(--sub);
+  font-size: 13px;
+  margin-top: 12px;
+}
+.legend span:first-child {
+  color: var(--mint);
+}
+.result,
+#keys {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.result {
+  margin-top: 16px;
+  justify-content: space-between;
+  gap: 10px;
+  font-weight: 600;
+}
+#keys span {
+  background: #163832;
+  color: var(--mint);
+  font-size: 14px;
+  padding: 4px 10px;
+  border-radius: 6px;
+}
+@media (max-width: 440px) {
+  .matrix {
+    gap: 3px;
+    padding: 2px 3px;
+  }
+  .labels {
+    gap: 8px;
+  }
+  .cell {
+    height: 30px;
+  }
+}

@@ -13,9 +13,11 @@
 	"private": true,
 	"main": "electron/main.cjs",
 	"scripts": {
-		"dev": "npm run plugins:build-core && npm run plugins:build-authoring && next dev -H localhost",
-		"build": "npm run plugins:build-core && npm run plugins:build-authoring && next build",
+		"dev": "npm run lessons:build && npm run plugins:build-core && npm run plugins:build-authoring && next dev -H localhost",
+		"build": "npm run lessons:build && npm run plugins:build-core && npm run plugins:build-authoring && next build",
 		"start": "next start -H localhost",
+		"lessons:build": "node scripts/build-lesson-visuals.mjs",
+		"pretest": "npm run lessons:build",
 		"test": "NODE_ENV=test tsx --test tests/*.test.ts tests/*.test.tsx",
 		"lint": "eslint .",
 		"typecheck": "tsc --noEmit",
@@ -89,7 +91,9 @@
 		"katex": "$katex"
 	},
 	"devDependencies": {
+		"@fontsource-variable/dm-sans": "5.2.8",
 		"@next/eslint-plugin-next": "^16.4.6",
+		"@observablehq/plot": "0.6.17",
 		"@tailwindcss/postcss": "^4.3.3",
 		"@types/node": "^24.0.0",
 		"@types/react": "^19.2.18",
@@ -99,10 +103,12 @@
 		"concurrently": "^10.0.5",
 		"electron": "^44.9.3",
 		"electron-builder": "26.16.1",
+		"esbuild": "0.28.2",
 		"eslint": "^9.39.5",
 		"eslint-import-resolver-typescript": "^4.4.5",
 		"eslint-plugin-import": "^2.32.0",
 		"tailwindcss": "^4.3.3",
+		"three": "0.180.0",
 		"tsx": "^4.19.0",
 		"typescript": "^5.6.0"
 	}

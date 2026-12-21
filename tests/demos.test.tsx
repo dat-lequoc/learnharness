@@ -51,6 +51,8 @@ import { JobCard, PdfJobCard } from "../components/artifacts/job-card.tsx";
 import { ToolCallCard } from "../components/artifacts/tool-call-card.tsx";
 import { JobsContext } from "../components/jobs-context.ts";
 import { demoInputSchema, jobTools, pdfInputSchema, visualInputSchema } from "../src/agent/tools/jobs.ts";
+import { parseLessonBrief } from "../src/agent/lesson-visuals/spec.ts";
+import { fireJobAbort, isJobLive } from "../src/agent/subagents/aborts.ts";
 import { runDemoBuilder } from "../src/agent/subagents/demo-builder.ts";
 import { headlessOverride, realHeadless, type DemoRunResult, type HeadlessApi } from "../src/agent/subagents/headless.ts";
 import { createJobRunner, demoModelOverride, visualModelOverride } from "../src/agent/subagents/runner.ts";
@@ -62,7 +64,7 @@ import { chatStore } from "../src/store/chats.ts";
 import { jobStore } from "../src/store/jobs.ts";
 import { handleChatRequest } from "../src/server/chat-handler.ts";
 import { runningTurn } from "../src/server/turn-runs.ts";
-import { createTeacherAgent } from "../src/agent/teacher-agent.ts";
+import { composeInstructions, createTeacherAgent } from "../src/agent/teacher-agent.ts";
 import { projectView as projectNative } from "../src/core/view.ts";
 import type { PiEngine } from "../src/agent/models.ts";
 
@@ -828,6 +830,148 @@ async function drainRunning(chatId: string): Promise<string> {
 	return new Response(handle.subscribe()).text();
 }
 
+
+describe("built-in interactive lessons", () => {
+	const mask = { kind: "mask", tokens: ["We", "see", "</script>"], focus: 2, window: 2 };
+	const input = { title: "Token visibility", brief: "lesson:" + JSON.stringify(mask) };
+
+	it("loads compact examples only on demand, without dispatching a job", async () => {
+		const prompt = composeInstructions("teacher");
+		assert.match(prompt, /only when the learner asks for an interactive visual/);
+		assert.ok(!prompt.includes("lesson:{"));
+		const tools = createTeacherTools({
+			chatId: "skill-lookup", chatStore, jobStore,
+			spawn: () => assert.fail("reading the skill must not dispatch a job"),
+		});
+		const result = await tools.load_lesson_visuals!.execute("guide", {});
+		const guide = String(result.details);
+		assert.match(guide, /name: lesson-visuals/);
+		const examples = [...guide.matchAll(/lesson:\{[^}]+\}/g)].map(([brief]) => parseLessonBrief(brief)?.kind);
+		assert.deepEqual(examples, ["embedding", "mask", "scores", "waves"]);
+		assert.ok(!jobStore.findJobByToolCallId("skill-lookup", "guide"));
+	});
+
+	function lessonJob() {
+		const chat = chatStore.createChat("Test: lesson");
+		createdChats.push(chat.id);
+		const job = jobStore.createJob({ kind: "demo", chatId: chat.id, toolCallId: "lesson", input });
+		createdJobs.push(job.id);
+		return job;
+	}
+
+	it("uses explicit data only and rejects invalid lesson input before dispatch", async () => {
+		assert.equal(parseLessonBrief("Show a custom softmax attention heatmap"), null);
+		assert.deepEqual(parseLessonBrief(input.brief), mask);
+		const demo = jobTools({ chatId: "invalid-lesson", jobStore, spawn: () => assert.fail("invalid input") }).demo!;
+		for (const brief of [
+			"lesson:{",
+			'lesson:{"kind":"embedding","rows":[["a",0,0],["b",1,1]],"sentences":[[0,2]]}',
+			'lesson:{"kind":"mask","tokens":["A","B","C"],"focus":4}',
+			'lesson:{"kind":"scores","operation":"softmax","labels":["A","B","C"],"values":[3,2,1,0]}',
+			'lesson:{"kind":"waves","terms":[[1,1],[0,-1]]}',
+			'lesson:{"kind":"waves","terms":[[1,1],[3,-1]],"script":"ignored?"}',
+		]) {
+			await assert.rejects(demo.execute("bad-data", { title: "Example", brief }), /lesson/i);
+		}
+		assert.ok(!jobStore.findJobByToolCallId("invalid-lesson", "bad-data"));
+		await assert.rejects(demo.execute("no-test", { title: "Direct", brief: "Click", fragment: "<button>+</button>" }), /probe/);
+	});
+
+	it("delivers the teacher's custom interaction through the preview without a builder call", async () => {
+		const { runner, steers } = testRunner();
+		const chat = chatStore.createChat("Test: direct demo");
+		createdChats.push(chat.id);
+		const custom = {
+			title: "Increment", brief: "Tap +1 to count.",
+			fragment: '<button onclick="this.textContent=1">+1</button>',
+			probe: '(()=>{const btn=document.querySelector("button");btn.click();return btn.textContent==="1"})()',
+		};
+		const job = jobStore.createJob({ kind: "demo", chatId: chat.id, toolCallId: "direct", input: custom });
+		createdJobs.push(job.id);
+		headlessOverride.current = {
+			...fakeHeadless(),
+			async runDemo(html, opts) {
+				assert.equal(opts?.probe, custom.probe);
+				assert.ok(html.includes("<main>" + custom.fragment + "</main>"));
+				assert.ok(!html.includes(custom.probe));
+				return { ...CLEAN_RUN, probeResult: true };
+			},
+		};
+		try {
+			await runner.runJob(job.id);
+			assert.equal(jobStore.getJob(job.id)?.status, "done");
+			assert.equal(jobStore.getJob(job.id)?.usage, undefined);
+			assert.equal(steers.length, 1);
+		} finally {
+			headlessOverride.current = undefined;
+		}
+	});
+
+	it("recovers saved data, previews once without a builder model, and delivers escaped labels", async () => {
+		const { runner, steers } = testRunner();
+		const job = lessonJob();
+		let runs = 0;
+		headlessOverride.current = {
+			...fakeHeadless(),
+			async runDemo(html, options) {
+				runs++;
+				assert.match(options?.probe ?? "", /checkInteraction/);
+				assert.equal(options?.bundledWebGL, false);
+				assert.ok(html.includes("\\u003c/script>"));
+				return { ...CLEAN_RUN, probeResult: true };
+			},
+		};
+		try {
+			await Promise.all([runner.runJob(job.id), runner.runJob(job.id, input)]);
+			await runner.runJob(job.id);
+			const done = jobStore.getJob(job.id)!;
+			assert.equal(done.status, "done");
+			assert.equal(done.usage, undefined);
+			assert.equal(runs, 1);
+			assert.equal(steers.length, 1);
+			assert.equal(isJobLive(job.id), false);
+		} finally {
+			headlessOverride.current = undefined;
+		}
+	});
+
+	it("withholds a clean preview whose interaction probe failed", async () => {
+		const { runner, steers } = testRunner();
+		const job = lessonJob();
+		headlessOverride.current = { ...fakeHeadless(), runDemo: async () => ({ ...CLEAN_RUN, probeResult: false }) };
+		try {
+			await runner.runJob(job.id);
+			const failed = jobStore.getJob(job.id)!;
+			assert.equal(failed.status, "error");
+			assert.match(failed.error ?? "", /preview failed/);
+			assert.equal((failed.result as { html: string }).html, "");
+			assert.equal(steers.length, 1);
+		} finally {
+			headlessOverride.current = undefined;
+		}
+	});
+
+	it("discards a preview if the learner aborts during verification", async () => {
+		const { runner, steers } = testRunner();
+		const job = lessonJob();
+		headlessOverride.current = {
+			...fakeHeadless(),
+			async runDemo() {
+				jobStore.updateJob(job.id, { status: "error", error: "Aborted by learner" });
+				assert.equal(fireJobAbort(job.id), true);
+				return { ...CLEAN_RUN, probeResult: true };
+			},
+		};
+		try {
+			await runner.runJob(job.id);
+			assert.equal(jobStore.getJob(job.id)?.error, "Aborted by learner");
+			assert.equal(steers.length, 0);
+			assert.equal(isJobLive(job.id), false);
+		} finally {
+			headlessOverride.current = undefined;
+		}
+	});
+});
 
 describe("demo/visual job runners", () => {
 	it("runJob completes a demo: result on the job, steer via deliver, ack stays on the part", async () => {

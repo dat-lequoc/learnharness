@@ -14,6 +14,22 @@ function activeProblem(): LhMessage[] {
 	return [pose("problem"), { id: "ack", role: "toolResult", toolCallId: "call", toolName: "problem", content: [{ type: "text", text: "Problem posed" }], isError: false, timestamp: 1 }];
 }
 
+test("a mobile reader can answer the last of two independent checks first, exactly once", () => {
+	const calls = ["a", "b"].map(id => fauxToolCall("quiz", {
+		question: "Pick " + id, options: [{ label: "A", value: "a" }, { label: "B", value: "b" }],
+		type: "check", nodeId: "reading", multiSelect: false, explanation: "The figure shows it.", correctAnswer: id,
+	}, { id }));
+	const messages: LhMessage[] = [{ ...fauxAssistantMessage(calls, { stopReason: "toolUse" }), id: "pair" } as LhMessage];
+	const answer = { type: "answer" as const, toolCallId: "b", answer: { ...dismissedAnswer("quiz", "Pick b"), dismissed: false } };
+	assert.throws(() => inputAppends({ messages }, { ...answer, toolCallId: "other" }), /no pending/);
+	assert.throws(() => inputAppends({ messages }, { ...answer, occurrence: {
+		messageId: "pair", contentIndex: 1, toolCallId: "b", toolName: "quiz",
+	} }), /no longer active/);
+	messages.push(...inputAppends({ messages }, answer));
+	assert.throws(() => inputAppends({ messages }, answer), /no pending/);
+	assert.equal(inputAppends({ messages }, { ...answer, toolCallId: "a" }).length, 1);
+});
+
 test("native text and steer inputs accept image-only explicit data but never infer image paths", () => {
 	assert.deepEqual(parseChatInput({ type: "text", text: "diagram.png" }), { type: "text", text: "diagram.png" });
 	assert.equal(newUserMessage("diagram.png").content, "diagram.png");

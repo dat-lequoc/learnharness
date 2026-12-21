@@ -1500,3 +1500,43 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 	display: flex;
 	flex-direction: column;
 }
+
+/* Page citations use the shared panel and a selectable PDF.js text layer. */
+.lh-pdf-controls :is(button, a) {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 1.875rem;
+	height: 1.875rem;
+	border-radius: 0.375rem;
+}
+.lh-pdf-controls :is(button:enabled, a):hover { background: var(--muted); }
+.lh-pdf-controls button:disabled { opacity: 0.35; }
+.lh-pdf-controls svg { width: 1rem; height: 1rem; }
+.lh-pdf-text {
+	--scale-round-x: 1px;
+	--scale-round-y: 1px;
+	--min-font-size: 1;
+	position: absolute;
+	inset: 0;
+	overflow: clip;
+	line-height: 1;
+	letter-spacing: normal;
+	word-spacing: normal;
+	text-size-adjust: none;
+	transform-origin: 0 0;
+}
+.lh-pdf-text :is(span, br) {
+	position: absolute;
+	color: transparent;
+	white-space: pre;
+	cursor: text;
+	user-select: text;
+	transform-origin: 0 0;
+	font-size: calc(var(--total-scale-factor) * var(--min-font-size) * var(--font-height, 0));
+	transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(calc(1 / var(--min-font-size)));
+}
+.lh-pdf-text ::selection { color: transparent; background: rgb(50 128 242 / 30%); }
+.lh-pdf-text[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+.lh-pdf-text[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+.lh-pdf-text[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }

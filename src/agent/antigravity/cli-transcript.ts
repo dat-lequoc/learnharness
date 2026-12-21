@@ -1,5 +1,6 @@
 import type { ImageContent, Message, TextContent, Tool } from "@earendil-works/pi-ai";
 import { getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai/utils/transcript";
+import { PRIVATE_EPHEMERAL_IMAGE_TOOLS } from "../../core/native-messages.ts";
 
 export const READ_ATTACHED_IMAGE_TOOL = "read_attached_image" as const;
 
@@ -230,7 +231,7 @@ export function toAgyInput(messages: Message[]): AgyTurnInput {
 				const isCurrentActiveTurnTool =
 					isTrailingTool || (lastTurnBoundaryIdx >= 0 && msgIdx > lastTurnBoundaryIdx);
 				const shouldStageToolImages =
-					message.toolName !== "view_pdf_images" || isCurrentActiveTurnTool;
+					isCurrentActiveTurnTool || !PRIVATE_EPHEMERAL_IMAGE_TOOLS.has(message.toolName);
 				const body = collectTextAndImages(
 					shouldStageToolImages
 						? message.content

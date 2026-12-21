@@ -1,0 +1,45 @@
+.stage {
+  padding: 16px;
+}
+#plot {
+  margin: 12px auto;
+}
+#inputs {
+  justify-content: flex-start;
+}
+#inputs span {
+  font-size: 14px;
+  color: var(--sub);
+  padding: 5px 9px;
+  background: #1c293c;
+  border-radius: 7px;
+}
+.control {
+  padding: 18px 0 9px;
+  font-weight: 580;
+  white-space: nowrap;
+  gap: 16px;
+}
+output {
+  color: var(--mint);
+  min-width: 38px;
+  text-align: right;
+}
+#metric {
+  white-space: pre;
+  font-size: 14px;
+}
+@media (max-width: 460px) {
+  .stage {
+    padding: 12px;
+  }
+  #measure {
+    font-size: 12px;
+  }
+  #metric {
+    font-size: 12px;
+  }
+  .control {
+    gap: 9px;
+  }
+}

@@ -1,0 +1,77 @@
+.stage {
+  background: #132336;
+}
+canvas {
+  clip-path: inset(0 0 0 2.5%);
+  caret-color: transparent;
+  user-select: none;
+  width: 100%;
+  height: clamp(155px, 40vw, 355px);
+  display: block;
+  cursor: grab;
+  touch-action: pan-y;
+}
+canvas:active {
+  cursor: grabbing;
+}
+.captions {
+  padding: 16px 10% 0;
+  color: var(--sub);
+  font-size: 14px;
+}
+#equation {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 5px 12px 17px;
+  font-size: clamp(14px, 2.2vw, 19px);
+}
+#equation button {
+  font-size: inherit;
+  min-height: 34px;
+  padding: 4px 7px;
+  border-radius: 7px;
+}
+#equation button[aria-pressed='true'] {
+  border-color: currentColor;
+  background: #0b1726;
+}
+#equation button[aria-pressed='false'] {
+  text-decoration: line-through;
+  opacity: 0.65;
+}
+#equation button:disabled {
+  cursor: default;
+}
+.transport {
+  margin: 16px 0 10px;
+}
+#play {
+  min-width: 76px;
+}
+.controls {
+  margin-bottom: 10px;
+}
+#count,
+#phase {
+  min-width: 48px;
+  text-align: end;
+}
+#sum {
+  min-width: 87px;
+  text-align: right;
+}
+@media (max-width: 480px) {
+  .captions {
+    padding: 12px 6% 0;
+    font-size: 12px;
+  }
+  #equation {
+    font-size: 13px;
+    gap: 4px;
+  }
+}
+.notice {
+  padding: 24px;
+}

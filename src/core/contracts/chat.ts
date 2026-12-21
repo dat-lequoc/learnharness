@@ -374,6 +374,8 @@ export interface PdfMaskBox extends PdfFractionRect {
 
 /** The show_pdf record payload. Its session-owned snapshot is never model-facing. */
 export interface ShowPdfDetails extends ShowImageDetails {
+	/** Optional public source for opening the full document in the web reader. */
+	sourceUrl?: string;
 	/** 1-based page number from the PDF. */
 	page: number;
 	/** Present when a sub-region of the page was cropped. */

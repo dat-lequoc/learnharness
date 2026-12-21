@@ -12,8 +12,8 @@ import type { ChatStore } from "../../core/ports.ts";
  * and renders it inline immediately in the current turn with a page citation
  * badge and optional highlight callout boxes.
  *
- * The model sees only a slim confirmation line (image bytes never enter model
- * context). For pixel-accurate vision-guided cropping and complex arrow
+ * Only automatic reading pages include a transient model preview for the
+ * paired checks. For pixel-accurate vision-guided cropping and complex arrow
  * annotations on crowded pages, the teacher can still dispatch `visual` with
  * `pdf: { path, page }`.
  */
@@ -30,7 +30,7 @@ const fractionRectSchema = Type.Object(
 	},
 	{
 		description:
-			"Normalized 0..1 page crop tightly framing the target visual figure, diagram, table, or score (e.g. {x:0.06, y:0.18, width:0.88, height:0.34}, grounded in read's [y=top..bottom] coordinates). Prefer tight visual crops over full-page text dumps so visuals stay crisp on mobile and desktop.",
+			"Normalized 0..1 page crop tightly framing the assigned passage, figure, diagram, table, or score (e.g. {x:0.06, y:0.18, width:0.88, height:0.34}, grounded in read's [y=top..bottom] coordinates).",
 	},
 );
 
@@ -86,8 +86,12 @@ const maskBoxSchema = Type.Object({
 
 const showPdfInput = Type.Object({
 	path: Type.String({ minLength: 1, description: "Path to the learner's PDF file (relative or absolute)." }),
+	sourceUrl: Type.Optional(Type.String({ description: "Original public PDF URL if known, for the citation badge. The image is rendered from path." })),
 	page: Type.Integer({ minimum: 1, description: "1-based page number to display." }),
-	crop: Type.Optional(fractionRectSchema),
+	crop: Type.Optional(Type.Union([
+		Type.Literal("auto", { description: "Keep the original page including its title, text, charts and captions. Automatically remove blank margins for mobile." }),
+		fractionRectSchema,
+	])),
 	masks: Type.Optional(
 		Type.Array(maskBoxSchema, {
 			maxItems: MAX_MASKS,
@@ -191,16 +195,19 @@ export function createShowPdfTool(ctx: {
 		name: "show_pdf",
 		label: "show_pdf",
 		description:
-			"Show a cropped visual figure, diagram, chart, table, or score (or a full-page visual plate) from a learner's PDF inline in the lesson immediately, with a page citation and optional caption, highlight boxes, or surgical `masks`. " +
+			"Show an assigned reading passage, figure, diagram, chart, table, or score from a PDF inline in the lesson, with a page citation, zoom and optional caption, highlights or masks. " +
 			"Instant and synchronous — appears right in the current turn alongside your explanation or right before a quiz/probe/coding_question. " +
-			"Pass a tight `crop` (normalized 0..1 x/y/width/height grounded in `read`'s `[y=0.00..1.00]` coordinates) around the specific figure or diagram rather than pasting full-page PDF text/code screenshots (which are tiny on mobile); teach the prose narrative natively in Markdown and crop only the visuals that illuminate it. " +
+			'Use crop: "auto" for a complete paper opening with its title, abstract, chart and caption, or a tight rectangle for one passage or figure. Keep explanations in Markdown. The citation is built in, so omit external links from the lesson and caption. ' +
 			"Use optional `highlights` to call out a region inside the crop, or optional `masks` only if a cropped figure itself includes a small spoiler label. " +
-			"The result only confirms what was shown — the image is not sent back to you; use `read({ path, offset, limit })` (or the `pdf` vision tool for scanned/diagram-dense pages) first so your page numbers and `crop` coordinates are grounded. " +
+			'Only crop: "auto" returns the displayed image for inspection. For a fixed rectangle, ground the page and coordinates with read or view_pdf_images first. ' +
 			"When a page is crowded and needs pixel-exact figure cropping plus precision arrows/labels, use `visual` with `pdf: { path, page }` instead (in teaching mode). " +
 			"Local PDF paths follow File access settings; use `ls` to discover allowed folders.",
 		parameters: showPdfInput,
-		execute: serverExecute("show_pdf", showPdfInput, async ({ path, page, crop, masks, highlights, caption }, { signal }): Promise<ImageFileResult> => {
+		execute: serverExecute("show_pdf", showPdfInput, async ({ path, page, crop, masks, highlights, caption, sourceUrl }, { signal }): Promise<ImageFileResult> => {
 			const cleanHighlights = sanitizeHighlights(highlights);
+			if (crop === "auto" && cleanHighlights?.length) {
+				throw new Error("Use a fixed crop or the original page for highlights so their coordinates match the image.");
+			}
 			const cleanMasks = sanitizeMasks(masks);
 			const image = await renderPdfExcerpt(path, page, crop, signal, cleanMasks);
 			ctx.chatStore.saveImageSnapshot(ctx.chatId, image.snapshotId, image);
@@ -208,6 +215,7 @@ export function createShowPdfTool(ctx: {
 			const details: ShowPdfDetails = {
 				path: image.path,
 				page: image.page,
+				...(sourceUrl ? { sourceUrl } : {}),
 				...(image.crop ? { crop: image.crop } : {}),
 				...(cleanMasks ? { masks: cleanMasks } : {}),
 				...(cleanHighlights ? { highlights: cleanHighlights } : {}),
@@ -221,8 +229,16 @@ export function createShowPdfTool(ctx: {
 			if (image.crop) parts.push("excerpt");
 			if (cleanMasks?.length) parts.push(`${cleanMasks.length} masked band${cleanMasks.length === 1 ? "" : "s"}`);
 			if (cleanHighlights?.length) parts.push(`${cleanHighlights.length} highlight${cleanHighlights.length === 1 ? "" : "s"}`);
+			const shown = `Shown to the learner: ${image.path} p. ${image.page} (${parts.join(", ")}).`;
+			if (crop === "auto") {
+				return {
+					text: shown + " Inspect the attached page. If it contains both a passage and a chart, include figureCheck in the next quiz or explain call for a reading assignment. Write the claim check in the main fields and a second independent question about the plotted evidence in figureCheck. Respect requests for a single question.",
+					images: [{ mimeType: image.mimeType, data: image.data }],
+					details,
+				};
+			}
 			return {
-				text: `Shown to the learner: ${image.path} p. ${image.page} (${parts.join(", ")}).`,
+				text: shown,
 				details,
 			};
 		}),

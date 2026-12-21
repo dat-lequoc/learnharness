@@ -187,11 +187,11 @@ export function normalizePdfFractionCrop(box: PdfCrop): PdfCrop {
 export async function renderPdfExcerpt(
 	rawPath: string,
 	page: number,
-	crop?: PdfCrop,
+	crop?: PdfCrop | "auto",
 	signal?: AbortSignal,
 	masks?: readonly PdfMaskRange[],
 ): Promise<PdfFigureImage> {
-	const normalizedCrop = crop ? normalizePdfFractionCrop(crop) : undefined;
+	const normalizedCrop = crop && crop !== "auto" ? normalizePdfFractionCrop(crop) : undefined;
 	const { path, doc, close } = await openFigurePdf(rawPath, page, signal);
 	try {
 		signal?.throwIfAborted();
@@ -200,7 +200,9 @@ export async function renderPdfExcerpt(
 			sourcePage,
 			{
 				dpi: MAX_FIGURE_DPI,
-				fitLongSide: FIGURE_LONG_SIDE,
+				// Leave enough detail for the normal 1600 px snapshot after trimming.
+				fitLongSide: crop === "auto" ? 2100 : FIGURE_LONG_SIDE,
+				trimMargins: crop === "auto",
 				...(normalizedCrop ? { crop: normalizedCrop } : {}),
 				...(masks && masks.length > 0 ? { masks } : {}),
 			},

@@ -38,6 +38,7 @@ import {
 import type { ExtraProps } from "streamdown";
 import { MERMAID_FONT_SIZE, renderMermaid } from "@/components/mermaid-render";
 import { MermaidError } from "@/components/mermaid-error";
+import { matchingPdfLink } from "./pdf-citation";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { chartSize, useChartFont, useSessionMermaid } from "@/components/session-overlay";
 import { Hint } from "@/components/ui/hint";
@@ -552,6 +553,16 @@ function SourceExcerptBlock({
 }) {
 	const displayOnly = useContext(MarkdownDisplayOnlyContext);
 	const bodyRef = useRef<HTMLDivElement>(null);
+	const [pageLink, setPageLink] = useState<string>();
+	useEffect(() => {
+		const answer = bodyRef.current?.closest(".lh-source-passage");
+		if (!answer || displayOnly || typeof title !== "string") {
+			setPageLink(undefined);
+			return;
+		}
+		const links = answer.querySelectorAll<HTMLAnchorElement>('a[data-streamdown="link"]:not([data-source-page])');
+		setPageLink(matchingPdfLink(title, Array.from(links, link => link.getAttribute("href") ?? "")));
+	}, [title, displayOnly]);
 	return (
 		<figure
 			data-testid="md-source-excerpt"
@@ -565,7 +576,11 @@ function SourceExcerptBlock({
 					{title && (
 						<>
 							<span aria-hidden className="opacity-45">·</span>
-							<span className="truncate font-medium text-foreground/85">{title}</span>
+							<span className="truncate font-medium text-foreground/85">
+								{pageLink && typeof title === "string"
+									? <a data-streamdown="link" data-source-page="" className="underline underline-offset-2" href={pageLink} target="_blank" rel="noopener noreferrer">{title}</a>
+									: title}
+							</span>
 						</>
 					)}
 				</span>

@@ -2,6 +2,7 @@
 
 import { DownloadIcon, MaximizeIcon } from "lucide-react";
 import { useSessionMermaid } from "@/components/session-overlay";
+import { parsePdfCitation } from "@/components/pdf-citation";
 import { downloadFile } from "@/components/artifacts/download";
 import { SvgImage } from "@/components/artifacts/svg-image";
 import { ToolCallCard } from "@/components/artifacts/tool-call-card";
@@ -117,7 +118,7 @@ export function PdfExcerptPresentation({
 	details,
 }: {
 	image: ImageSnapshot;
-	details: Pick<ShowPdfDetails, "path" | "page" | "crop" | "masks" | "highlights" | "caption" | "mimeType">;
+	details: Pick<ShowPdfDetails, "path" | "page" | "crop" | "masks" | "highlights" | "caption" | "mimeType" | "sourceUrl">;
 }) {
 	const overlay = useSessionMermaid();
 	const hasHighlights = Boolean(details.highlights && details.highlights.length > 0);
@@ -130,6 +131,9 @@ export function PdfExcerptPresentation({
 			: []),
 	];
 	const citation = `${fileName} · p. ${details.page}${badgeTags.length > 0 ? ` (${badgeTags.join(", ")})` : ""}`;
+	const pageLink = typeof details.sourceUrl === "string"
+		? `${details.sourceUrl.split("#")[0]}#page=${details.page}`
+		: "";
 
 	const save = () => {
 		const filename = pdfExcerptDownloadName(details);
@@ -183,7 +187,11 @@ export function PdfExcerptPresentation({
 						title={details.path}
 						data-testid="pdf-excerpt-citation"
 					>
-						{citation}
+						{parsePdfCitation(pageLink) ? (
+							<a data-streamdown="link" href={pageLink} className="underline underline-offset-2">
+								{citation}
+							</a>
+						) : citation}
 					</span>
 					{details.caption && (
 						<span className="text-sm text-muted-foreground" data-testid="pdf-excerpt-caption">

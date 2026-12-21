@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Streamdown } from "streamdown";
 import { createShowPdfTool } from "../src/agent/tools/show-pdf.ts";
 import { renderPdfExcerpt } from "../src/agent/tools/pdf-figure.ts";
+import { stripPrivateToolImagesFromMessage } from "../src/core/native-messages.ts";
 import type { ImageSnapshot, ShowPdfDetails } from "../src/core/contracts.ts";
 import {
 	PdfExcerptCard,
@@ -87,6 +88,7 @@ describe("show_pdf tool & renderPdfExcerpt", () => {
 
 		const res = await tool.execute!("tc-2", {
 			path: pdfPath,
+			sourceUrl: "https://example.org/book.pdf",
 			page: 1,
 			crop: { x: 0, y: 0.5, width: 1, height: 0.5 },
 			highlights: [{ x: 0.1, y: 0.15, width: 0.6, height: 0.5, label: "D major" }],
@@ -94,10 +96,28 @@ describe("show_pdf tool & renderPdfExcerpt", () => {
 		});
 		const details = res.details as ShowPdfDetails;
 		assert.ok(details.crop, "crop recorded");
+		assert.equal(details.sourceUrl, "https://example.org/book.pdf");
 		assert.equal(details.highlights?.length, 1);
 		assert.equal(details.highlights?.[0]?.label, "D major");
 		assert.ok(details.height < full.height, `cropped height (${details.height}) < full height (${full.height})`);
 		assert.ok(saved.has(details.snapshotId));
+	});
+
+	it("trims white margins while retaining both the title region and the figure", async () => {
+		const pdfPath = writeSamplePdf("reading.pdf");
+		const tool = createShowPdfTool({ chatId: "reading", chatStore: { saveImageSnapshot: () => {} } });
+		const call = await tool.execute!("page", { path: pdfPath, page: 1, crop: "auto" });
+		const result = call.details as ShowPdfDetails;
+		assert.equal(call.content[1]?.type, "image");
+		const settled = stripPrivateToolImagesFromMessage({ ...call, role: "toolResult", toolName: "show_pdf" });
+		assert.equal(settled.content.length, 1);
+		assert.equal(settled.details, result);
+		// The two rectangles together span 520 × 660 PDF points.
+		assert.ok(Math.abs(result.width / result.height - 520 / 660) < 0.015);
+		const blank = path.join(scratch, "blank.pdf");
+		fs.writeFileSync(blank, tinyPdf([{}]));
+		const page = await renderPdfExcerpt(blank, 1, "auto");
+		assert.ok(Math.abs(page.width / page.height - 612 / 792) < 0.003);
 	});
 
 	it("rejects out-of-range page numbers cleanly", async () => {
@@ -175,6 +195,21 @@ describe("PdfExcerptCard & PdfExcerptPresentation", () => {
 			pdfExcerptDownloadName({ path: "/home/u/book.pdf", page: 7, mimeType: "image/png" }),
 			"book-p7.png",
 		);
+	});
+
+	it("keeps the image inline and opens a valid public source at the displayed page", () => {
+		const render = (sourceUrl: string) => renderToStaticMarkup(
+			<PdfExcerptPresentation
+				image={fakeImage}
+				details={{ path: "/tmp/book.pdf", page: 7, mimeType: "image/png", sourceUrl }}
+			/>,
+		);
+		const html = render("https://example.org/book.pdf?v=2#page=1");
+		assert.match(html, /data:image\/png;base64,/);
+		assert.ok(html.includes('data-streamdown="link" href="https://example.org/book.pdf?v=2#page=7"'));
+		for (const url of ["javascript:alert(1)", "file:///book.pdf", "https://example.org/blog"]) {
+			assert.doesNotMatch(render(url), /href=/);
+		}
 	});
 
 	it("renders sandboxed SVG image with XML-escaped highlight label when highlights exist", () => {

@@ -40,6 +40,8 @@ export interface RunDemoOptions {
 	/** Optional JS expression evaluated in the page after settling; its value
 	 * is returned to the builder so it can assert on internal state. */
 	probe?: string;
+	/** Only the local Three.js template requests a software GL context. */
+	bundledWebGL?: boolean;
 }
 
 export interface RenderSvgOptions {
@@ -57,6 +59,8 @@ export interface RenderPdfOptions {
 	/** Rasterize only this part of the page (fractions of the page as
 	 *  displayed, after rotation, from the top-left corner). */
 	crop?: PdfCrop;
+	/** Trim white outer borders from a whole-page reading image. */
+	trimMargins?: boolean;
 	/** Optional opaque redaction bands (in 0..1 full-page coordinates) painted over spoiler code/answers. */
 	masks?: readonly PdfMaskRange[];
 	/** Scale so the rendered region's longer side is about this many pixels,
@@ -272,7 +276,10 @@ async function connectBrowserService(): Promise<ConnectedBrowserService | null> 
  * discards its helper, never capture a Browser while a handshake is pending. */
 let helperPageChain: Promise<unknown> = Promise.resolve();
 
-async function withBrowserPage<T>(fn: (page: import("puppeteer-core").Page) => Promise<T>): Promise<T> {
+async function withBrowserPage<T>(
+	fn: (page: import("puppeteer-core").Page) => Promise<T>,
+	bundledWebGL = false,
+): Promise<T> {
 	// Helper first (owner ruling 2026-10-10: the app's own Chromium primary,
 	// system Chrome fallback) — deterministic across users, zero install.
 	const run = async (): Promise<{ value: T } | null> => {
@@ -309,7 +316,7 @@ async function withBrowserPage<T>(fn: (page: import("puppeteer-core").Page) => P
 		// Explicit path when we found one; otherwise let puppeteer resolve the
 		// system Chrome install itself via the "chrome" channel.
 		...(executablePath ? { executablePath } : { channel: "chrome" as const }),
-		args: ["--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage"],
+		args: [bundledWebGL ? "--use-angle=swiftshader" : "--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage"],
 	});
 	try {
 		const page = await browser.newPage();
@@ -378,7 +385,7 @@ export async function loadIsolatedPage(page: IsolatedPage, html: string): Promis
 // ─── Demo execution ──────────────────────────────────────────────────────────
 
 async function runDemo(html: string, opts: RunDemoOptions = {}): Promise<DemoRunResult> {
-	return withBrowserPage(page => runDemoOnPage(page, html, opts));
+	return withBrowserPage(page => runDemoOnPage(page, html, opts), opts.bundledWebGL);
 }
 
 /** Production execution on an owned page; the packaged gate uses this same
@@ -604,7 +611,7 @@ function pdfRenderOptions(opts: RenderPdfOptions) {
 	if (!Number.isFinite(quality) || quality < 1 || quality > 100) {
 		throw new Error("PDF render quality must be between 1 and 100");
 	}
-	return { dpi, crop, masks: opts.masks, fitLongSide, format, quality };
+	return { dpi, crop, masks: opts.masks, fitLongSide, format, quality, trimMargins: opts.trimMargins };
 }
 
 /** Render an already-open page without reopening its source. The caller owns
@@ -684,7 +691,35 @@ function paintMaskBands(
 	}
 }
 
-async function paintPdfPage(page: PDFPageProxy, { dpi, crop, masks, fitLongSide, format, quality }: ReturnType<typeof pdfRenderOptions>, signal?: AbortSignal): Promise<Buffer> {
+/** Work from painted pixels so logos, figures, rotated pages and captions
+ * all count, including parts of the document with no text layer. */
+function trimPageMargins(canvas: import("@napi-rs/canvas").Canvas, createCanvas: typeof import("@napi-rs/canvas").createCanvas) {
+	const { width, height } = canvas;
+	const pixels = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+	let left = width, top = height, right = -1, bottom = -1;
+	for (let y = 0; y < height; y++) {
+		for (let x = 0; x < width; x++) {
+			const offset = (y * width + x) * 4;
+			if (!pixels[offset + 3] || (pixels[offset]! >= 248 && pixels[offset + 1]! >= 248 && pixels[offset + 2]! >= 248)) continue;
+			left = Math.min(left, x);
+			right = Math.max(right, x);
+			top = Math.min(top, y);
+			bottom = y;
+		}
+	}
+	if (right < left) return canvas;
+	const padding = Math.ceil(Math.min(width, height) * 0.012);
+	left = Math.max(0, left - padding);
+	top = Math.max(0, top - padding);
+	const w = Math.min(width, right + padding + 1) - left;
+	const h = Math.min(height, bottom + padding + 1) - top;
+	if (w === width && h === height) return canvas;
+	const trimmed = createCanvas(w, h);
+	trimmed.getContext("2d").drawImage(canvas, left, top, w, h, 0, 0, w, h);
+	return trimmed;
+}
+
+async function paintPdfPage(page: PDFPageProxy, { dpi, crop, masks, fitLongSide, format, quality, trimMargins }: ReturnType<typeof pdfRenderOptions>, signal?: AbortSignal): Promise<Buffer> {
 	signal?.throwIfAborted();
 	const { createCanvas } = await import("@napi-rs/canvas");
 	signal?.throwIfAborted();
@@ -719,10 +754,11 @@ async function paintPdfPage(page: PDFPageProxy, { dpi, crop, masks, fitLongSide,
 		if (masks && masks.length > 0) {
 			paintMaskBands(ctx as never, masks, fullW, fullH, offX, offY, geometry.width, geometry.height);
 		}
+		const output = trimMargins ? trimPageMargins(canvas, createCanvas) : canvas;
 		if (format === "webp") {
-			return canvas.toBuffer("image/webp", quality);
+			return output.toBuffer("image/webp", quality);
 		}
-		return providerSafePng(canvas.toBuffer("image/png"));
+		return providerSafePng(output.toBuffer("image/png"));
 	} catch (error) {
 		// pdfjs rejects a cancelled render with its own exception type.
 		signal?.throwIfAborted();

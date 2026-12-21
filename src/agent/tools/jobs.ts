@@ -1,6 +1,9 @@
 import * as fs from "node:fs/promises";
+import path from "node:path";
+import { ROOT } from "../../../config.ts";
 import { Type, type Static } from "typebox";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
+import { lessonForDemo } from "../lesson-visuals/spec.ts";
 import { serverExecute } from "../tool-execute.ts";
 import type { JobRecord } from "../../core/contracts.ts";
 import type { JobStore } from "../../core/ports.ts";
@@ -44,13 +47,26 @@ export const researchInputSchema = Type.Object({
 	),
 });
 
+// A read-only skill lookup, separate from dispatch: no job, browser or builder.
+const lessonSkillInput = Type.Object({});
+export const lessonSkillTool: AgentTool<typeof lessonSkillInput> = {
+	name: "load_lesson_visuals",
+	label: "Interactive lesson guide",
+	description: "Read the guide for requested interactive demos. Includes embedding lookups, attention masks, softmax, z-scores, rotating sine vectors and direct custom controls. Skip for ordinary explanations and static figures.",
+	parameters: lessonSkillInput,
+	execute: serverExecute("load_lesson_visuals", lessonSkillInput, () =>
+		fs.readFile(path.join(ROOT, "src", "agent", "lesson-visuals", "SKILL.md"), "utf8"),
+	),
+};
+
 export const demoInputSchema = Type.Object({
 	title: Type.String({ description: "Short title for the demo card, e.g. 'Damped harmonic oscillator'." }),
 	brief: Type.String({
 		description:
-			"Precise brief for the builder: the concept, the parameters/controls and what each does, the interactions, and the visual style. " +
-			"The builder sees NOTHING else of the lesson — include everything it needs, including necessary formulas and constants.",
+			"Use the lesson specification from load_lesson_visuals, or a short description of your fragment's controls. Prose alone delegates to a separate builder.",
 	}),
+	fragment: Type.Optional(Type.String({ minLength: 1, description: "For a custom demo, author a compact HTML fragment with inline script inside the supplied main element. Pair with probe. Omit for lesson templates." })),
+	probe: Type.Optional(Type.String({ minLength: 1, description: "JavaScript expression that exercises a real control and returns true only on the expected state change in the preview." })),
 });
 
 export const visualInputSchema = Type.Object({
@@ -127,11 +143,8 @@ const RESEARCH_DESCRIPTION =
 	"as a new message and the lesson resumes from it. Cite the brief's sources when you use them. " +
 	"NEVER use it for things you know cold, internal reasoning, or math.";
 const DEMO_DESCRIPTION =
-	"Dispatch a background sub-agent that BUILDS and headlessly TESTS an interactive teaching instrument — a single-file HTML " +
-	"demo (parameter sweep, simulation, animation, sampling) rendered live in the lesson. Use it when the concept is DYNAMIC: " +
-	"something to sweep, animate, or sample is better experienced than described. " +
-	"The call is ASYNC and fire-and-forget — it resolves immediately and your turn continues; the tested demo arrives later " +
-	"as a new message. Write a precise brief: concept, controls, interactions, style.";
+	"Build and headlessly test an interactive demo requested by the learner. Read load_lesson_visuals first and use a template or author a custom fragment directly. " +
+	"The call is asynchronous. Continue teaching and use the tested demo when it arrives.";
 const VISUAL_DESCRIPTION =
 	"Dispatch a background sub-agent that hand-authors ONE precise SVG figure, renders it, LOOKS at the render, and iterates " +
 	"until correct. Use it for exact spatial pictures auto-layout diagrams can't do: coordinate geometry, number lines, vectors, " +
@@ -183,7 +196,10 @@ export function jobTools(ctx: JobToolContext): Record<string, AgentTool<any>> {
 			label: "demo",
 			description: DEMO_DESCRIPTION,
 			parameters: demoInputSchema,
-			execute: serverExecute("demo", demoInputSchema, (input, { toolCallId }) => dispatch(ctx, "demo", toolCallId, DEMO_ACK, input)),
+			execute: serverExecute("demo", demoInputSchema, (input, { toolCallId }) => {
+				lessonForDemo(input); // Give the teacher a correction before creating a job.
+				return dispatch(ctx, "demo", toolCallId, DEMO_ACK, input);
+			}),
 		},
 		visual: {
 			name: "visual",

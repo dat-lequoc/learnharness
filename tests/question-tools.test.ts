@@ -15,6 +15,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
 import { Value } from "typebox/value";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
+import { expandReadingCheck, readingCheckContext } from "../src/agent/reading-checks.ts";
 import {
 	askUserQuestionTool,
 	createProberTools,
@@ -63,6 +66,37 @@ const validQuiz = {
 	type: "check",
 	nodeId: "arith",
 };
+
+describe("reading checks", () => {
+	it("adds figure authoring only while the teacher sees the reading image", () => {
+		const plain = normalizeContext({
+			tools: [{ name: "quiz", description: "Quiz", parameters: quizInputObject }], messages: [],
+		});
+		assert.equal(readingCheckContext(plain), plain);
+		const preview = normalizeContext({ messages: [...plain.messages, {
+			role: "toolResult", toolName: "show_pdf", toolCallId: "pdf", timestamp: 1, isError: false,
+			content: [{ type: "image", data: "example", mimeType: "image/png" }],
+		}] });
+		const system = readingCheckContext(preview).messages[0];
+		assert.ok(system?.role === "system");
+		assert.ok(JSON.stringify(system.toolsAdded).includes("figureCheck"));
+		assert.ok(!JSON.stringify(plain.messages).includes("figureCheck"));
+	});
+
+	it("turns one paired response into two distinct checks on the same node", () => {
+		const figureCheck = { ...validQuiz, question: "Which line is higher?", nodeId: "other" };
+		const original = fauxAssistantMessage([fauxToolCall("quiz", {
+			...validQuiz, figureCheck: { ...figureCheck, details: null, multiSelect: null },
+		}, { id: "reading" })], { stopReason: "toolUse" });
+		const [first, second] = expandReadingCheck(original).content;
+		assert.ok(first?.type === "toolCall" && second?.type === "toolCall");
+		assert.deepEqual(first.arguments, validQuiz);
+		assert.notEqual(first.id, second.id);
+		assert.deepEqual(second.arguments, { ...figureCheck, nodeId: "arith" });
+		assert.ok(Value.Check(quizInputObject, second.arguments));
+		assert.equal(original.content.length, 1);
+	});
+});
 
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
@@ -302,10 +336,13 @@ describe("tool toggles (core/pending.ts + factories)", () => {
 			spawn: () => {},
 		};
 		const full = Object.keys(createTeacherTools(ctx)).sort();
-		assert.deepEqual(full, ["ask_user_question", "demo", "find", "grep", "ls", "pdf", "plan_init", "quiz", "read", "research", "show_image", "show_pdf", "view_pdf_images", "visual"]);
+		assert.deepEqual(full, ["ask_user_question", "demo", "find", "grep", "load_lesson_visuals", "ls", "pdf", "plan_init", "quiz", "read", "research", "show_image", "show_pdf", "view_pdf_images", "visual"]);
+
+		const noDemos = createTeacherTools(ctx, { demo: false });
+		assert.deepEqual(Object.keys(noDemos).sort(), full.filter((name) => name !== "demo" && name !== "load_lesson_visuals"));
 
 		const noResearch = Object.keys(createTeacherTools(ctx, { research: false })).sort();
-		assert.deepEqual(noResearch, ["ask_user_question", "demo", "find", "grep", "ls", "pdf", "plan_init", "quiz", "read", "show_image", "show_pdf", "view_pdf_images", "visual"]);
+		assert.deepEqual(noResearch, ["ask_user_question", "demo", "find", "grep", "load_lesson_visuals", "ls", "pdf", "plan_init", "quiz", "read", "show_image", "show_pdf", "view_pdf_images", "visual"]);
 
 		// absent = enabled: an empty record and undefined behave identically
 		assert.deepEqual(
@@ -316,7 +353,7 @@ describe("tool toggles (core/pending.ts + factories)", () => {
 
 		// The mechanic switch (owner 2026-09-27): free-recall swaps the teach
 		// quiz for the teach explain — one quizzing tool, whichever is armed.
-		const freeFull = ["ask_user_question", "demo", "explain", "find", "grep", "ls", "pdf", "plan_init", "read", "research", "show_image", "show_pdf", "view_pdf_images", "visual"];
+		const freeFull = ["ask_user_question", "demo", "explain", "find", "grep", "load_lesson_visuals", "ls", "pdf", "plan_init", "read", "research", "show_image", "show_pdf", "view_pdf_images", "visual"];
 		assert.deepEqual(Object.keys(createTeacherTools(ctx, { explain: true })).sort(), freeFull);
 		assert.deepEqual(
 			Object.keys(createTeacherTools(ctx, { explain: true, research: false })).sort(),

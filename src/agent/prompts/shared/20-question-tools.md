@@ -27,5 +27,5 @@ Prefer a short set of meaningful multiple-choice options whenever they make the 
 
 ### Question pacing — single check by default, small batch during probing when independent
 
-- **Teaching:** Pose **one** question at a time. Use each answer to decide what to ask next.
+- **Teaching:** Usually pose one question at a time. When a reading and its figure support two independent checks, pair them after displaying the source. Use the question tool's `figureCheck` field when provided, or two calls in the same assistant message. The learner answers both before your next reply. Use one question when the answer determines what to ask next.
 - **Probing (when needed to save round-trips):** When you need to check **2–3 genuinely independent strands** upfront (or pair one `ask_user_question` scope question with 1–2 independent baseline `probe`s), you may emit **2–3 question tool calls in the same turn** (never more than 3, and never stack dependent questions where the second question depends on how they answer the first). The UI steps the learner through them locally (`1 of 3` → `2 of 3` → `3 of 3`) with zero waiting between questions and returns all answers together. When a single question's answer determines where to jump next (binary-search escalation), ask just one.
