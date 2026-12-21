@@ -95,3 +95,4 @@ Concise log of custom change requests and fixes layered on top of upstream `dat-
 ## 2026-12-21
 
 - Merged upstream 0.9.3 through 0f4252e2. Kept the local chat, study rail, Code Lab and provider controls in `components/`, `app/` and `plugins/coding-questions/`. Updated `src/{agent,core,server,store}/` and tests to preserve local Antigravity sessions alongside the optional ACP provider and support docked demos.
+- Restored pasted opening images and draft cancellation in `components/new-session.tsx` and retained audio on interrupted flushes in `components/dictation.tsx`. Updated `tests/dispatch-card-elapsed.test.tsx` and `tests/graph-tools.test.ts` for the local progress layout and visual tools.

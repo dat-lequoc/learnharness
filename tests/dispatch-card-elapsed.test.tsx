@@ -183,8 +183,8 @@ describe("DispatchCard elapsed timer", () => {
 		assert.ok(card);
 		assert.doesNotMatch(card.textContent!, /· \d+s\b/);
 		const progress = card.querySelector('[data-testid="dispatch-activity-line"]');
-		assert.equal(progress?.parentElement, card, "progress shares the worker's row");
-		assert.equal(progress?.textContent, "· building interactive demo");
+		assert.equal(progress?.parentElement, card, "progress stays inside the worker card");
+		assert.equal(progress?.textContent, "building interactive demo");
 		assert.equal(clock.active.size, 0);
 	});
 

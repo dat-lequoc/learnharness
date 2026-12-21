@@ -102,6 +102,9 @@ describe("prober graph tools — registration", () => {
 			"probe_done",
 			"read",
 			"research",
+			"show_image",
+			"show_pdf",
+			"view_pdf_images",
 		]);
 	});
 });

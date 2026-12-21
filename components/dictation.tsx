@@ -441,6 +441,7 @@ export function useDictation({
 			sessionRef.current = null;
 			flushRef.current?.();
 			flushRef.current = null;
+			captureFailureRef.current = undefined;
 			stopMic();
 			workletRef.current?.disconnect();
 			workletRef.current = null;
@@ -505,27 +506,29 @@ export function useDictation({
 			cleanup();
 			return;
 		}
-		// Drain messages already posted by the worklet and its final short frame.
-		// Cancel releases the flush waiter too, but the generation is then stale.
-		const finish = () => {
+		// Ask the worklet to drain its final short frame while the source is
+		// still live; stopping the track first races the flush handshake. If the
+		// acknowledgement never arrives, finish the session with the audio and
+		// finalized transcript already received instead of canceling it.
+		let finished = false;
+		const finish = (incomplete = false) => {
+			if (finished) return;
+			finished = true;
 			flushRef.current = null;
 			if (gen !== genRef.current) return;
+			// Salvage the captured audio, but don't implicitly submit or leave
+			// the draft when the final audio frame may not have arrived.
+			if (incomplete) captureFailureRef.current = { error: new Error("Audio capture did not finish. Review the draft before continuing.") };
+			stopMic();
 			worklet.disconnect();
-			workletRef.current = null;
+			if (workletRef.current === worklet) workletRef.current = null;
 			session.finish();
 		};
-		if (typeof worklet.port.postMessage !== "function") {
-			finish();
-			return;
-		}
-		const timer = setTimeout(() => {
-			if (gen === genRef.current) cleanup("", { error: new Error("Could not finish audio capture") });
-		}, 1000);
-		flushRef.current = () => {
-			clearTimeout(timer);
-			finish();
-		};
-		worklet.port.postMessage({ type: "flush" });
+		if (typeof worklet.port.postMessage !== "function") { finish(); return; }
+		const timer = setTimeout(() => finish(true), 1000);
+		flushRef.current = () => { clearTimeout(timer); finish(); };
+		try { worklet.port.postMessage({ type: "flush" }); }
+		catch { clearTimeout(timer); finish(true); }
 	}, [cleanup, setPhase, stopMic]);
 
 	const start = useCallback(
@@ -599,7 +602,7 @@ export function useDictation({
 				sessionRef.current = session;
 				void session.result.then(
 					(text) => {
-						if (gen === genRef.current) cleanup(text);
+						if (gen === genRef.current) cleanup(text, captureFailureRef.current);
 					},
 					(error) => {
 						if (gen === genRef.current)

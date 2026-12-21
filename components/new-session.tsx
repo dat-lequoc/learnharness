@@ -383,6 +383,8 @@ export function NewSession({ initialConfigured, mode: initialMode = "teach" }: {
 			mode === "practice" ? picksRef.current : undefined,
 			starterRef.current,
 			JSON.stringify(catalog?.slots.strong),
+			files,
+			start.signal,
 		)
 			.then((target) => {
 				start.signal.throwIfAborted();
