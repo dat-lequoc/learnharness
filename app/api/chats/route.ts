@@ -38,6 +38,7 @@ export async function POST(req: Request) {
 		titleFromPrompt(title || "Untitled session"),
 		kind,
 		isCodeLab ? "codelab" : undefined,
+		"pending",
 	);
 	// PER-SESSION MODELS (owner, 2026-09-28): a session owns its model +
 	// thinking level from birth — stamped verbatim from the STRONG slot,

@@ -65,7 +65,9 @@ export interface ChatStore {
 	/** Create a session record; kind "practice" marks a practice session
 	 *  (absent = teach, the default); preset "codelab" marks a birth-time
 	 *  Code Lab teaching session. */
-	createChat(title: string, kind?: "practice", preset?: ChatPreset): ChatRecord;
+	createChat(title: string, kind?: "practice", preset?: ChatPreset, autoTitle?: "pending"): ChatRecord;
+	/** Reserve the single background title request before contacting the model. */
+	claimAutoTitle(id: string): boolean;
 	/** The full record, or null if unknown id / corrupt file. */
 	getChat(id: string): StoredChatRecord | null;
 	/** Local provider resume cache; absent clears it without changing activity. */

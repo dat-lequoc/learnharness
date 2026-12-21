@@ -27,6 +27,9 @@ export type ChatPreset = "codelab";
 export interface ChatRecord {
 	id: string;
 	title: string;
+	/** Only prompt-titled sessions opt in. A manual rename clears this field.
+	 * The request is recorded before inference so a restart cannot repeat it. */
+	autoTitle?: "pending" | "requested";
 	createdAt: string;
 	updatedAt: string;
 	messages: LhMessage[];
@@ -301,6 +304,7 @@ export interface PlanBlockData {
 export interface ChatSummary {
 	id: string;
 	title: string;
+	autoTitle?: ChatRecord["autoTitle"];
 	createdAt: string;
 	updatedAt: string;
 	/** Normalized kind (absent record field reads as teach). */

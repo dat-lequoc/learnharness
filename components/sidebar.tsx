@@ -525,17 +525,35 @@ function SessionsSidebar() {
 	// The keyboard walk follows the visible session rows in tree order.
 	const shown = useMemo(() => rows?.flatMap((r) => r.type === "session" ? [r.session] : []) ?? null, [rows]);
 
+	const chatsRef = useRef(chats);
+	chatsRef.current = chats;
 	const refreshInFlightRef = useRef(false);
+	const refreshQueuedRef = useRef(false);
 	const refresh = useCallback(async () => {
-		// In-flight coalesce (S6): event bursts may land several refresh
-		// calls at once — one fetch serves them all; anything newer arrives
-		// with the next event's fetch.
-		if (refreshInFlightRef.current) return;
+		// A title change can be the last event for an idle chat. If it races
+		// an older list request, fetch the latest snapshot once more.
+		if (refreshInFlightRef.current) {
+			refreshQueuedRef.current = true;
+			return;
+		}
 		refreshInFlightRef.current = true;
 		try {
-			const res = await fetch("/api/chats", { cache: "no-store" });
-			const d = (await res.json()) as { chats: ChatListItem[] };
-			setChats(d.chats);
+			do {
+				refreshQueuedRef.current = false;
+				const res = await fetch("/api/chats", { cache: "no-store" });
+				if (!res.ok) throw new Error(`Session list failed: ${res.status}`);
+				const data = (await res.json()) as { chats: ChatListItem[] };
+				if (refreshQueuedRef.current) continue;
+				// The server can rename sessions while this tab is idle or
+				// disconnected. Notify open headers and graph labels on resync.
+				const prior = new Map(chatsRef.current?.map(chat => [chat.id, chat.title]));
+				for (const { id, title } of data.chats) {
+					if (prior.has(id) && prior.get(id) !== title) {
+						window.dispatchEvent(new CustomEvent("lh:chat-renamed", { detail: { id, title } }));
+					}
+				}
+				setChats(data.chats);
+			} while (refreshQueuedRef.current);
 		} catch {
 			// a transient failure keeps the last snapshot
 			setChats((prev) => prev ?? []);
@@ -566,8 +584,6 @@ function SessionsSidebar() {
 	   knows: other windows, wake turns in unopened sessions. A start on
 	   a chat not yet in the snapshot (a brand-new session) = one
 	   immediate refresh instead of a patch. */
-	const chatsRef = useRef(chats);
-	chatsRef.current = chats;
 	useEffect(() => {
 		const onTurnState = (e: Event) => {
 			const { id, running } = (e as CustomEvent<{ id: string; running: boolean }>).detail;

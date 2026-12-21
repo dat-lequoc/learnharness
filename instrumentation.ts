@@ -9,5 +9,9 @@ export async function register() {
 		const { initializePlugins } = await import("./src/server/plugins.ts");
 		try { await initializePlugins(); }
 		catch (error) { console.error("[plugins] Initialization failed; plugin management will report the error:", error); }
+		const { startSessionTitles } = await import("./src/server/session-titles.ts");
+		const runtime = globalThis as typeof globalThis & { __lhStopSessionTitles?: () => void };
+		runtime.__lhStopSessionTitles?.();
+		runtime.__lhStopSessionTitles = startSessionTitles();
 	}
 }

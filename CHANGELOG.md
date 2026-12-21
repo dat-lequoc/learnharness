@@ -92,6 +92,10 @@ Concise log of custom change requests and fixes layered on top of upstream `dat-
 - Added a copyable, one-use ChatGPT sign-in URL for LearnHarness web in `components/settings/{chatgpt-connection,subscription-client}.{tsx,ts}`, `src/core/contracts/chatgpt.ts`, and `src/server/web-subscription{s,-http}.ts`.
 - Restored ChatGPT Connect during pending sign-in, added cancel and retry after reload, and suppressed stale cancellation alerts in `components/settings/chatgpt-connection.tsx` and `tests/chatgpt-connection-ui.test.tsx`.
 
+## 2026-12-20
+
+- New sessions get one background title request 15 minutes after the first learner message. The cheap model names the topic and focus, manual edits take priority, and the sidebar and header refresh in place. Updated `app/api/chats/route.ts`, `components/sidebar.tsx`, `instrumentation.ts`, `src/core/contracts/chat.ts`, `src/core/ports.ts` and `src/store/chats.ts`. Added `src/server/session-titles.ts` and `tests/session-titles.test.ts`.
+
 ## 2026-12-21
 
 - Merged upstream 0.9.3 through 0f4252e2. Kept the local chat, study rail, Code Lab and provider controls in `components/`, `app/` and `plugins/coding-questions/`. Updated `src/{agent,core,server,store}/` and tests to preserve local Antigravity sessions alongside the optional ACP provider and support docked demos.

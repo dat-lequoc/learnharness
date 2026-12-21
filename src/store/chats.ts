@@ -35,11 +35,12 @@ function chatFile(id: string): string {
  *  phase, busy, pendingQuestion) is already announced by turn-started /
  *  turn-settled, which the sidebar refetches on. Silence here is law,
  *  not oversight. */
-function createChat(title: string, kind?: "practice", preset?: ChatPreset): ChatRecord {
+function createChat(title: string, kind?: "practice", preset?: ChatPreset, autoTitle?: "pending"): ChatRecord {
 	const now = new Date().toISOString();
 	const record: ChatRecord = {
 		id: `chat_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 8)}`,
 		title: title.trim() || "Untitled session",
+		...(autoTitle && { autoTitle }),
 		createdAt: now,
 		updatedAt: now,
 		messages: [],
@@ -330,6 +331,15 @@ function saveSettings(id: string, settings: ChatSettings): void {
 	writeChat(record);
 }
 
+/** Synchronous read and write, shared by timer callbacks and restart recovery. */
+function claimAutoTitle(id: string): boolean {
+	const record = getChat(id);
+	if (record?.autoTitle !== "pending") return false;
+	record.autoTitle = "requested";
+	writeChat(record);
+	return true;
+}
+
 /** Rename a session (the header's click-to-edit title, 2026-09-17). Like
  * saveSettings, a rename is NOT conversation activity: updatedAt stays put
  * so sidebar order never churns. Same fallback as createChat — the empty
@@ -339,6 +349,7 @@ function renameChat(id: string, title: string): ChatRecord {
 	const record = getStoredChat(id);
 	if (!record) throw new Error(`Chat not found: ${id}`);
 	record.title = title.trim() || "Untitled session";
+	delete record.autoTitle;
 	writeChat(record);
 	emit("chats-changed", {});
 	return publicChat(record);
@@ -411,6 +422,7 @@ function saveSideAntigravityResume(id: string, thread: SideChatThread, expected:
 
 export const chatStore: ChatStore = {
 	createChat,
+	claimAutoTitle,
 	getChat,
 	listChats,
 	saveAntigravityResume,
