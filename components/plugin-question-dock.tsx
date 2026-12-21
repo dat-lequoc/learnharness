@@ -121,13 +121,6 @@ export function PluginQuestionDockContent({ viewReader, widthPreference, snapsho
 		finally { latch.current = false; setSubmitting(false); }
 	}, [controller, send, prepareSubmission]);
 	const latestSubmit = useRef(submit); latestSubmit.current = submit;
-	useEffect(() => {
-		const el = root.current;
-		if (!el) return;
-		const onSubmitAnyway = () => { void latestSubmit.current(); };
-		el.addEventListener("lh:ipython-submit-anyway", onSubmitAnyway);
-		return () => el.removeEventListener("lh:ipython-submit-anyway", onSubmitAnyway);
-	}, []);
 	useEnterSubmits(() => { void latestSubmit.current(); }, root);
 	useEffect(() => ownPluginQuestionKeys({
 		eligible: key => current.current.expanded && !current.current.reveal && current.current.reconciliation === "ready" && current.current.ready && isInteractionScopeEligible(root.current, controller)
@@ -231,7 +224,7 @@ export function PluginQuestionDockContent({ viewReader, widthPreference, snapsho
 						)}
 					</>}
 					<div className="flex flex-wrap items-center justify-between gap-2 p-1 max-sm:px-0.5 max-sm:py-0.5">
-						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground max-sm:hidden">{isCodingPlugin ? "⇧↵ or ⌘/Ctrl+↵ runs & tests · Submit when tests pass" : "↵ submits · ⇧↵ newline"}</span>
+						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground max-sm:hidden">{isCodingPlugin ? "⇧↵ or ⌘/Ctrl+↵ runs & tests · Submit for feedback" : "↵ submits · ⇧↵ newline"}</span>
 						{onSteer && hasSteerNote && (
 							<Button
 								type="button"

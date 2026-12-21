@@ -638,46 +638,6 @@
 .lh-ipy-test-row.is-fail {
   color: var(--destructive, #ef4444);
 }
-.lh-ipy-inline-solution {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  padding: 0.55rem 0.65rem;
-  border-radius: 0.5rem;
-  border: 1px solid color-mix(in srgb, var(--primary, #93c5fd) 55%, var(--border, #434343));
-  background: color-mix(in srgb, var(--primary, #93c5fd) 7%, var(--card, #1b1c1e));
-}
-.lh-ipy-inline-solution.is-resolved {
-  border-color: color-mix(in srgb, var(--success, #22c55e) 60%, var(--border, #434343));
-  background: color-mix(in srgb, var(--success, #22c55e) 8%, var(--card, #1b1c1e));
-}
-.lh-ipy-inline-solution__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.4rem;
-}
-.lh-ipy-inline-solution__title {
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1.4;
-  color: var(--foreground, #e6e6e6);
-}
-.lh-ipy-inline-solution__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.3rem;
-}
-.lh-ipy-inline-solution__btn {
-  padding: 0.2rem 0.5rem;
-  font-size: 11px;
-}
-.lh-ipy-inline-solution__code .cm-scroller {
-  min-height: 4em;
-  max-height: 14em;
-}
 .lh-ipy-checks {
   margin: 0.35rem 0;
   padding: 0.45rem 0.6rem;

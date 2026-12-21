@@ -218,6 +218,22 @@ describe("Code Lab stateful IPython kernel, Spine replay, version swap & on-poli
     assert.equal(afterCrash.replayedCells, 2);
   });
 
+  it("keeps a crashed cell open even when stale bindings satisfy every assertion", async () => {
+    assert.ok(manager);
+    const chatId = "chat_raschka_ch2";
+    const questionId = "puzzle_crash";
+    await manager.execInteractive({ chatId, targetId: questionId, source: "editor", code: "old_answer = 42" });
+    const answer = 'raise KeyError("!")';
+    const checkCode = "assert old_answer == 42";
+    const graded = await manager.gradePythonSubmission({ chatId, questionId, title: "Crash", answer, checkCode });
+    assert.equal(graded.status, "error");
+    assert.equal(graded.ipython.checks.status, "passed");
+    assert.match(graded.stderr, /KeyError/);
+    assert.ok(!(await manager.readSpine(chatId)).cells.some(cell => cell.kind === "puzzle" && cell.questionId === questionId));
+    const retry = await manager.runChecksInteractive({ chatId, targetId: questionId, code: answer, checkCode });
+    assert.equal(retry.execResult?.status, "error");
+  });
+
   it("composes Code Lab once into systemPrompt via birth-time ChatRecord.preset (never as a fake user message)", async () => {
     const { toLlmMessages } = await import("../src/core/native-messages.ts");
 
@@ -342,7 +358,7 @@ describe("Code Lab stateful IPython kernel, Spine replay, version swap & on-poli
     }
   });
 
-  it("renders CUDA-Puzzles TESTS zone, runs cell on Ctrl+Enter without submitting, reveals Reference Solution on failed submit, and lights up ALL TESTS PASSED", async () => {
+  it("runs without submitting on Ctrl+Enter and lets the learner submit a failed draft for coaching, edit and retry", async () => {
     const { parseHTML } = await import("linkedom");
     const { mountIpythonWorkbench } = await import("../plugins/coding-questions/src/workbench.ts");
     const { capturePluginQuestionKey, ownPluginQuestionKeys } = await import("../components/plugin-question-keys.ts");
@@ -428,7 +444,6 @@ describe("Code Lab stateful IPython kernel, Spine replay, version swap & on-poli
               code: "assert answer == 42\nassert isinstance(answer, int)\n",
             },
           },
-          modelSolution: "```python\nanswer = 42\n```\nSet answer to 42.",
           answer: { status: "empty" },
           active: true,
           signal: ac.signal,
@@ -470,16 +485,13 @@ describe("Code Lab stateful IPython kernel, Spine replay, version swap & on-poli
       assert.equal(testsZone.dataset.status, "failed");
       offKeys();
 
-      // 3. Pressing Submit while tests fail reveals Reference Solution inline AND allows sending failed attempt to server for live Teacher feedback
-      const inlineSolution = host.querySelector<HTMLElement>('[data-testid="ipython-inline-solution"]')!;
-      assert.equal(inlineSolution.hidden, true);
-      const firstSubmitGate = await wb.__lhBeforeSubmit!();
-      assert.equal(firstSubmitGate, "allow", "allows submit through so server keeps question open and streams live Teacher feedback");
-      assert.equal(inlineSolution.hidden, false, "reveals inline Reference Solution");
-      assert.match(inlineSolution.textContent ?? "", /answer = 42/);
+      assert.equal(await wb.__lhBeforeSubmit!(), "allow");
+      assert.equal(checkCalls, 1, "submission reuses the just-run checks");
+      assert.equal(host.querySelector('[data-testid="ipython-inline-solution"]'), null);
+      assert.doesNotMatch(host.textContent ?? "", /Reference Solution|answer = 42/);
+      assert.match(host.querySelector(".cm-content")?.textContent ?? "", /answer = 0/);
 
-      // 4. Applying Reference Solution and running tests lights up ALL TESTS PASSED and allows submit
-      host.querySelector<HTMLButtonElement>('[data-testid="ipython-apply-solution"]')!.click();
+      handle.update({ answer: { status: "ready", value: "answer = 42" }, active: true });
       host.querySelector<HTMLButtonElement>('[data-testid="ipython-run-button"]')!.click();
       await new Promise((r) => setTimeout(r, 15));
       assert.equal(testsZone.dataset.status, "passed");
@@ -539,7 +551,7 @@ describe("Code Lab stateful IPython kernel, Spine replay, version swap & on-poli
     };
 
     const ac = new AbortController();
-    const makeResolver = (status: "passed" | "failed") => () => ({
+    const makeResolver = (status: "passed" | "failed", runStatus = "ok") => () => ({
       status: "available" as const,
       signal: ac.signal,
       requireActive() {},
@@ -557,6 +569,11 @@ describe("Code Lab stateful IPython kernel, Spine replay, version swap & on-poli
           stdoutTruncated: false,
           stderrTruncated: false,
           ipython: {
+            referenceCode: "REFERENCE_ONLY",
+            diffFromStarter: "DIFF_ONLY",
+            trajectory: { runCount: 4, hintsUsed: 1, inspectedExpressions: ["type(answer)"],
+              errorTimeline: [{ errorType: "KeyError", resolvedAtRun: 2 }] },
+            lastRun: { status: runStatus, stdoutExcerpt: "checking value", tracebackExcerpt: runStatus === "error" ? "KeyError: !" : null },
             checks: {
               status,
               items: [{ id: "1", label: "answer == 42", passed: status === "passed", ...(status === "passed" ? {} : { diagnostic: "got 0" }) }],
@@ -566,7 +583,17 @@ describe("Code Lab stateful IPython kernel, Spine replay, version swap & on-poli
       } as never,
     });
 
-    // 1. Wrong submission -> produces coding-attempt marker, flushes thinking, keeps coding_question PENDING!
+    // An older grader can report success based on a stale binding after a runtime error.
+    const initial = { id: "chat_retry_1", messages: [asstMsg as never] };
+    const crash = preparePluginQuestionSubmission(initial,
+      { type: "plugin-question-answer", questionId: "pq_1", occurrence, answer: "raise KeyError('!')" },
+      makeResolver("passed", "error"));
+    const errorTurn = crash.finish(initial, await crash.grade!(ac.signal));
+    assert.equal(pendingPluginQuestionOf([...initial.messages, ...errorTurn])?.questionId, "pq_1");
+    assert.match((errorTurn[0] as LhMarkerMessage).content, /Cell execution: error/);
+    assert.match((errorTurn[0] as LhMarkerMessage).content, /KeyError: !/);
+
+    // The failed submission is evidence for coaching, not a resolved question.
     const sub1 = preparePluginQuestionSubmission(
       { id: "chat_retry_1", messages: [asstMsg as never] },
       { type: "plugin-question-answer", questionId: "pq_1", occurrence, answer: "answer = 0", thinking: "I initialized answer to 0 first" },
@@ -579,13 +606,41 @@ describe("Code Lab stateful IPython kernel, Spine replay, version swap & on-poli
     assert.equal((appends1[0] as { customType?: string }).customType, "coding-attempt");
     assert.match((appends1[0] as { content: string }).content, /I initialized answer to 0 first/);
 
+    const feedback = (appends1[0] as LhMarkerMessage).content;
+    assert.match(feedback, /submission 1, 0\/1 checks passed/);
+    assert.match(feedback, /"runCount":4,"hintsUsed":1/);
+    assert.match(feedback, /"type":"KeyError","resolved":true/);
+    assert.match(feedback, /type\(answer\)/);
+    assert.match(feedback, /checking value/);
+    assert.doesNotMatch(feedback, /REFERENCE_ONLY|DIFF_ONLY/);
     const afterFailedMsgs = [asstMsg as never, ...appends1];
     assert.equal(pendingPluginQuestionOf(afterFailedMsgs)?.questionId, "pq_1", "coding_question stays pending after failed submit + teacher feedback");
     const wire = toLlmMessages(afterFailedMsgs);
     assert.equal(wire[1]?.role, "toolResult", "wire synthesizes valid toolResult for open coding exercise");
     assert.equal(wire[2]?.role, "user", "wire projects flushed coding-attempt + thinking as user turn");
 
-    // 2. Passing retry submission -> produces resolving toolResult and closes coding_question!
+    const coach = { ...asstMsg, id: "coach_1", stopReason: "stop", lhQuestions: undefined,
+      content: [{ type: "text", text: "Which value did you assign?" }] };
+    afterFailedMsgs.push(coach as never);
+    const retryRecord = { id: "chat_retry_1", messages: afterFailedMsgs };
+    const retry = preparePluginQuestionSubmission(retryRecord,
+      { type: "plugin-question-answer", questionId: "pq_1", occurrence, answer: "answer = 2" }, makeResolver("failed"));
+    const again = retry.finish(retryRecord, await retry.grade!(ac.signal));
+    assert.match((again[0] as LhMarkerMessage).content, /submission 2/);
+    afterFailedMsgs.push(...again, { ...coach, id: "coach_2" } as never);
+
+    const { SessionModel } = await import("../components/session-core.ts");
+    const session = new SessionModel({ chatId: retryRecord.id, initialMessages: afterFailedMsgs });
+    const pending = pendingPluginQuestionOf(afterFailedMsgs)!;
+    const draft = session.pluginQuestionDraft(pending);
+    assert.deepEqual(draft.answer, { status: "ready", value: "answer = 2" });
+    assert.equal(draft.thinking, "");
+    draft.answer = { status: "ready", value: "answer = 4" };
+    assert.deepEqual(session.pluginQuestionDraft(pending).answer, draft.answer);
+    const other = { ...pending, occurrence: { ...occurrence, messageId: "other" } };
+    assert.deepEqual(session.pluginQuestionDraft(other).answer, { status: "empty" });
+
+    // Passing retry resolves the saved question without a second result for the same wire call.
     const sub2 = preparePluginQuestionSubmission(
       { id: "chat_retry_1", messages: afterFailedMsgs },
       { type: "plugin-question-answer", questionId: "pq_1", occurrence, answer: "answer = 42", thinking: "Fixed to 42" },
@@ -594,6 +649,10 @@ describe("Code Lab stateful IPython kernel, Spine replay, version swap & on-poli
     const out2 = await sub2.grade!(ac.signal);
     const appends2 = sub2.finish({ id: "chat_retry_1", messages: afterFailedMsgs }, out2);
     assert.equal(appends2[0]!.role, "toolResult");
+    const closed = toLlmMessages([...afterFailedMsgs, ...appends2]);
+    assert.deepEqual(closed.map(message => message.role), ["assistant", "toolResult", "user", "assistant", "user", "assistant", "user"]);
+    assert.deepEqual(closed.slice(0, wire.length), wire);
+    assert.match(JSON.stringify(closed.at(-1)?.content), /answer = 42/);
     assert.equal(pendingPluginQuestionOf([...afterFailedMsgs, ...appends2]), undefined, "coding_question closes cleanly once ALL TESTS PASSED");
   });
 
@@ -655,8 +714,13 @@ describe("Code Lab stateful IPython kernel, Spine replay, version swap & on-poli
         null,
         "predefined static Best Practice banner is omitted",
       );
-      const badge = host.querySelector('[data-testid="ipython-diff-badge"]');
-      assert.ok(badge, "diff summary badge rendered");
+      assert.equal(host.querySelectorAll(".cm-editor").length, 1);
+      assert.doesNotMatch(host.textContent ?? "", /d\.get\(k, 0\)|lines differ/);
+      assert.equal(host.querySelectorAll("[data-diff-line]").length, 0);
+      const badge = host.querySelector<HTMLElement>('[data-testid="ipython-diff-badge"]');
+      assert.ok(badge?.hidden);
+      host.querySelector<HTMLButtonElement>('[data-testid="ipython-view-compare"]')!.click();
+      assert.equal(badge.hidden, false);
       assert.match(badge.textContent ?? "", /2\/1 lines differ/);
 
       const learnerDiffLines = host.querySelectorAll('.cm-line[data-diff-line="learner"]');

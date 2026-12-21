@@ -44,7 +44,7 @@ import {
 } from "../src/core";
 
 import { copyImmutableData, pendingPluginQuestionOf, pluginQuestionCallsOf } from "../src/core/index.ts";
-import { pluginQuestionOccurrenceKey, samePluginQuestionOccurrence, type PluginQuestionAnswerState, type PluginQuestionSnapshot, type PluginQuestionOccurrence } from "../src/core/index.ts";
+import { codingAttemptFor, pluginQuestionOccurrenceKey, samePluginQuestionOccurrence, type PluginQuestionAnswerState, type PluginQuestionSnapshot, type PluginQuestionOccurrence } from "../src/core/index.ts";
 
 import type { PluginProblemSnapshot, PluginProblemSubmissionState } from "../src/core/index.ts";
 import { ClipboardImageDraft } from "./clipboard-images";
@@ -590,7 +590,19 @@ export class SessionModel {
 	pluginQuestionDraft(snapshot: PluginQuestionSnapshot): PluginQuestionDraft {
 		const key = pluginQuestionOccurrenceKey(snapshot.occurrence);
 		let draft = this.pluginQuestionDrafts.get(key);
-		if (!draft) { draft = { answer: { status: "empty" }, thinking: "", readingThinking: "" }; this.pluginQuestionDrafts.set(key, draft); }
+		if (!draft) {
+			// Restore only the submitted code. The tutor already received the notes.
+			const saved = snapshot.pluginId === "coding-questions"
+				? this.base.findLast(message => codingAttemptFor(message, snapshot))
+				: undefined;
+			const attempt = saved && codingAttemptFor(saved, snapshot);
+			draft = {
+				answer: attempt ? { status: "ready", value: attempt.answer } : { status: "empty" },
+				thinking: "",
+				readingThinking: "",
+			};
+			this.pluginQuestionDrafts.set(key, draft);
+		}
 		return draft;
 	}
 

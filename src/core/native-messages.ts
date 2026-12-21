@@ -105,7 +105,7 @@ declare module "@earendil-works/pi-agent-core" {
 	}
 }
 
-/** A record message: a native pi message (or our marker) plus the record id. */
+/** A submitted draft that still needs work in the original exercise. */
 export interface CodingAttemptDetails {
 	readonly questionId: string;
 	readonly occurrence: PluginQuestionOccurrence;
@@ -118,6 +118,14 @@ export interface CodingAttemptDetails {
 	readonly attemptedAt: string;
 }
 
+export function codingAttemptFor(message: AgentMessage, snapshot: PluginQuestionSnapshot): CodingAttemptDetails | undefined {
+	if (message.role !== "custom" || message.customType !== "coding-attempt" || snapshot.pluginId !== "coding-questions") return;
+	const attempt = message.details as CodingAttemptDetails | null;
+	if (attempt?.questionId === snapshot.questionId && typeof attempt.answer === "string" && attempt.occurrence &&
+		samePluginQuestionOccurrence(attempt.occurrence, snapshot.occurrence)) return attempt;
+}
+
+/** A record message: a native pi message (or our marker) plus the record id. */
 export type LhMessage = (UserMessage | AssistantMessage | ToolResultMessage | LhMarkerMessage) & {
 	id: string;
 	/** CLI-reported effective context budget, not a catalog model maximum.
@@ -846,6 +854,9 @@ export function toLlmMessages(messages: readonly AgentMessage[]): Message[] {
 	const out: Message[] = [];
 	if (leading) out.push(leading);
 	if (head) out.push(head);
+	// A failed attempt already acknowledged the tool call. Keep subsequent feedback
+	// in order and deliver the eventual answer or dismissal as a new learner turn.
+	const retryResults = new Set<AgentMessage>();
 	for (let i = leading ? Math.max(start, 1) : start; i < messages.length; i++) {
 		const m = messages[i]!;
 		const role = (m as { role?: string }).role;
@@ -880,6 +891,10 @@ export function toLlmMessages(messages: readonly AgentMessage[]): Message[] {
 			});
 			continue;
 		}
+		if (m.role === "toolResult" && retryResults.has(m)) {
+			out.push({ role: "user", content: m.content, timestamp: m.timestamp });
+			continue;
+		}
 		// Strip app-only id/CLI context metadata: the wire carries the native shape only.
 		const { id: _id, cliContextWindow: _cliContextWindow, cliContextUsed: _cliContextUsed, lhQuestions: _lhQuestions, lhQuestionOccurrence: _lhQuestionOccurrence, ...native } = m as LhMessage;
 		// Learner citations are links in the record; the wire carries them
@@ -906,15 +921,17 @@ export function toLlmMessages(messages: readonly AgentMessage[]): Message[] {
 				const contentIndex = assistant.content.indexOf(call);
 				const annotation = readPluginQuestionMessageAnnotation(m, contentIndex);
 				const occurrence = { messageId: (m as LhMessage).id, contentIndex, toolCallId: call.id, toolName: call.name };
-				if (annotation.status === "absent" || annotation.status === "attempt" ? answered.has(call.id) : messages.slice(i + 1).some(result => pluginQuestionResultMatches(result as LhMessage, occurrence, annotation))) continue;
-				const hasOpenCodingAttempt =
-					annotation.status === "posed" &&
-					messages.slice(i + 1).some(
-						(later) =>
-							(later as { role?: string; customType?: string }).role === "custom" &&
-							(later as LhMarkerMessage).customType === "coding-attempt" &&
-							((later as LhMarkerMessage).details as Partial<CodingAttemptDetails> | null)?.questionId === annotation.snapshot.questionId,
-					);
+				let hasOpenCodingAttempt = false;
+				if (annotation.status === "absent" || annotation.status === "attempt") {
+					if (answered.has(call.id)) continue;
+				} else {
+					const later = messages.slice(i + 1);
+					const result = later.find(entry => pluginQuestionResultMatches(entry as LhMessage, occurrence, annotation));
+					hasOpenCodingAttempt = annotation.status === "posed" && annotation.snapshot.pluginId === "coding-questions" &&
+						later.some(entry => codingAttemptFor(entry, annotation.snapshot));
+					if (result && !hasOpenCodingAttempt) continue;
+					if (result) retryResults.add(result);
+				}
 				out.push({
 					role: "toolResult",
 					toolCallId: call.id,

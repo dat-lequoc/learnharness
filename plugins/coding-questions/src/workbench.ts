@@ -236,7 +236,6 @@ export function mountIpythonWorkbench(
     chatId: string;
     targetId: string;
     payload: CodingPayload;
-    modelSolution?: string;
     answer: PluginQuestionAnswerState;
     active: boolean;
     signal: AbortSignal;
@@ -255,14 +254,11 @@ export function mountIpythonWorkbench(
   let undoResetTimer: ReturnType<typeof setTimeout> | null = null;
   let isFullscreen = false;
   let lastCheckedCode: string | null = null;
-  let lastCheckStatus: "unrun" | "passed" | "failed" | "error" = "unrun";
-  let solutionEditorRef: ReturnType<typeof createCodeView> | null = null;
   const scratchHistory: string[] = [];
   let scratchHistoryIdx = -1;
   const win = doc.defaultView;
 
   const starterCode = normalizeLineEndings(props.payload.starterCode ?? "");
-  const referenceSolutionCode = extractReferenceCodeFromMarkdown(props.modelSolution);
   const initialCode =
     props.answer.status === "empty" ? starterCode : codeFromAnswerState(props.answer);
 
@@ -686,82 +682,6 @@ export function mountIpythonWorkbench(
   if (hasCheckCode) renderPendingTestsList();
   testsZone.append(testsHead, allPassedBanner, testsList);
 
-  // 4c. Inline Reference Solution Panel (revealed if learner presses Submit before tests pass)
-  const inlineSolutionCard = doc.createElement("div");
-  inlineSolutionCard.className = "lh-ipy-inline-solution";
-  inlineSolutionCard.dataset.testid = "ipython-inline-solution";
-  inlineSolutionCard.hidden = true;
-
-  const inlineSolutionHead = doc.createElement("div");
-  inlineSolutionHead.className = "lh-ipy-inline-solution__head";
-  const inlineSolutionTitle = doc.createElement("div");
-  inlineSolutionTitle.className = "lh-ipy-inline-solution__title";
-  inlineSolutionTitle.textContent =
-    "Tests didn't pass yet — study or copy the Reference Solution below, run until ALL TESTS PASSED, then Submit:";
-  const inlineSolutionActions = doc.createElement("div");
-  inlineSolutionActions.className = "lh-ipy-inline-solution__actions";
-
-  const copySolutionBtn = makeButton(
-    doc,
-    "Copy solution",
-    "lh-ipy-btn lh-ipy-btn--secondary lh-ipy-inline-solution__btn",
-    () => {
-      if (!referenceSolutionCode) return;
-      void win?.navigator?.clipboard?.writeText?.(referenceSolutionCode).catch(() => {});
-      copySolutionBtn.textContent = "✓ Copied";
-      setTimeout(() => {
-        if (!disposed) copySolutionBtn.textContent = "Copy solution";
-      }, 1800);
-    },
-    "ipython-copy-solution",
-  );
-
-  const pasteSolutionBtn = makeButton(
-    doc,
-    "Apply to editor",
-    "lh-ipy-btn lh-ipy-btn--secondary lh-ipy-inline-solution__btn",
-    () => {
-      if (!referenceSolutionCode || !active || running) return;
-      editorRef.update(referenceSolutionCode, active);
-      publish(referenceSolutionCode);
-      editorRef.view.focus();
-    },
-    "ipython-apply-solution",
-  );
-
-  const hideSolutionBtn = makeButton(
-    doc,
-    "Hide",
-    "lh-ipy-ghost-btn lh-ipy-inline-solution__anyway",
-    () => {
-      inlineSolutionCard.hidden = true;
-    },
-    "ipython-hide-solution",
-  );
-
-  inlineSolutionActions.append(copySolutionBtn, pasteSolutionBtn, hideSolutionBtn);
-  inlineSolutionHead.append(inlineSolutionTitle, inlineSolutionActions);
-  const inlineSolutionCodeHost = doc.createElement("div");
-  inlineSolutionCodeHost.className = "lh-ipy-inline-solution__code";
-  inlineSolutionCard.append(inlineSolutionHead, inlineSolutionCodeHost);
-
-  function revealInlineSolution() {
-    if (!referenceSolutionCode) return;
-    if (!solutionEditorRef) {
-      solutionEditorRef = createCodeView(
-        inlineSolutionCodeHost,
-        props.payload.language,
-        referenceSolutionCode,
-        false,
-      );
-    }
-    inlineSolutionTitle.textContent =
-      "Tests didn't pass yet — Teacher feedback is streaming in chat, or inspect/copy the Reference Solution below and re-submit:";
-    inlineSolutionCard.classList.remove("is-resolved");
-    inlineSolutionCard.hidden = false;
-    inlineSolutionCard.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-  }
-
   // 5. Console & Namespace Inspector + Pinned `In [n]:` Scratch REPL
   const consoleCard = doc.createElement("div");
   consoleCard.className = "lh-ipy-console";
@@ -924,7 +844,7 @@ export function mountIpythonWorkbench(
 
   const outputPane = doc.createElement("div");
   outputPane.className = "lh-ipy-output-pane";
-  outputPane.append(testsZone, inlineSolutionCard, consoleCard, consoleResizer);
+  outputPane.append(testsZone, consoleCard, consoleResizer);
 
   // Fullscreen 2-column horizontal split bar (Code Cell ↔ IPython Output)
   const fsSplitter = doc.createElement("div");
@@ -1140,12 +1060,12 @@ export function mountIpythonWorkbench(
   function renderCheckOutcome(
     res: CheckResponseUI["checkResult"],
     testedCode: string,
-    execErr?: ExecResponseUI["error"] | null,
+    execution: ExecResponseUI | null,
   ) {
-    const cellErrored = Boolean(execErr);
+    const cellErrored = execution !== null && execution.status !== "ok";
+    const execErr = execution?.error;
     const effectiveStatus: "passed" | "failed" | "error" = cellErrored ? "error" : res.status;
     lastCheckedCode = testedCode;
-    lastCheckStatus = effectiveStatus;
 
     const totalItems = res.items.length || pendingTestLabels.length || 1;
     const passedCount = cellErrored ? 0 : res.items.filter((i) => i.passed).length;
@@ -1160,22 +1080,17 @@ export function mountIpythonWorkbench(
       testsSummary.textContent = `${passedCount}/${totalItems} passed (${res.durationMs}ms)`;
       allPassedBanner.hidden = false;
       allPassedBanner.textContent = `✓ ALL TESTS PASSED (${passedCount}/${totalItems})`;
-      if (!inlineSolutionCard.hidden) {
-        inlineSolutionCard.classList.add("is-resolved");
-        inlineSolutionTitle.textContent =
-          "✓ ALL TESTS PASSED — click Submit answer below to continue!";
-      }
     } else {
       allPassedBanner.hidden = true;
       testsSummary.textContent = cellErrored
-        ? `Runtime error in cell (${execErr?.errorType ?? "Error"})`
+        ? `Cell failed (${execErr?.errorType ?? execution.status})`
         : `${passedCount}/${totalItems} passed · Fix failing checks`;
     }
 
-    if (cellErrored && execErr) {
+    if (cellErrored) {
       const errRow = doc.createElement("div");
       errRow.className = "lh-ipy-test-row is-fail";
-      errRow.textContent = `✗ ${execErr.errorType}: ${execErr.message}`;
+      errRow.textContent = execErr ? `✗ ${execErr.errorType}: ${execErr.message}` : `✗ ${execution.status}`;
       testsList.append(errRow);
     } else {
       for (const item of res.items) {
@@ -1274,7 +1189,7 @@ export function mountIpythonWorkbench(
       })) as CheckResponseUI;
       if (!disposed) {
         if (raw.execResult) renderExecResult(raw.execResult);
-        renderCheckOutcome(raw.checkResult, code, raw.execResult?.error);
+        renderCheckOutcome(raw.checkResult, code, raw.execResult);
       }
     } catch (err) {
       if (!disposed) appendErrorBlock("Check error", err instanceof Error ? err.message : String(err), null);
@@ -1338,17 +1253,11 @@ export function mountIpythonWorkbench(
 
   (root as unknown as { __lhBeforeSubmit?: () => Promise<"allow" | "blocked"> }).__lhBeforeSubmit =
     async () => {
-      if (disposed || !active || !hasCheckCode) return "allow";
-      const currentCode = editorRef.view.state.doc.toString();
-      if (lastCheckedCode !== currentCode || lastCheckStatus === "unrun") {
+      if (disposed || !active || running) return "blocked";
+      // Show local diagnostics, then let the tutor respond to the submitted draft.
+      if (hasCheckCode && lastCheckedCode !== editorRef.view.state.doc.toString()) {
         await runChecks();
       }
-      if (lastCheckStatus !== "passed") {
-        revealInlineSolution();
-      }
-      // Always allow submission through to the server: when tests fail, the server
-      // keeps this coding_question open & intact in the dock, flushes thinking to
-      // the Teacher, and streams instant on-policy feedback in the main chat!
       return "allow";
     };
 
@@ -1362,7 +1271,6 @@ export function mountIpythonWorkbench(
     if (undoResetTimer) clearTimeout(undoResetTimer);
     offStream();
     props.signal.removeEventListener("abort", dispose);
-    solutionEditorRef?.dispose();
     editorRef.dispose();
     root.remove();
   };
@@ -1452,10 +1360,8 @@ export function mountIpythonAnsweredComparison(
   const doc = container.ownerDocument;
   const learnerCode = normalizeLineEndings(props.answer);
   const referenceCode = extractReferenceCodeFromMarkdown(props.payload.modelSolution);
-  const hasDistinctReference =
-    Boolean(referenceCode) && referenceCode.trim() !== learnerCode.trim();
 
-  // If no distinct runnable Python fence in modelSolution, mount clean read-only code view + .ipynb export.
+  // Historical questions may have no reference code.
   if (!referenceCode) {
     const simpleView = createCodeView(container, props.payload.language, learnerCode, false);
     const disposeSimple = () => {
@@ -1468,7 +1374,6 @@ export function mountIpythonAnsweredComparison(
   }
 
   let disposed = false;
-  let viewMode: "learner" | "reference" | "compare" = hasDistinctReference ? "compare" : "learner";
   let selectedVersion: "learner" | "reference" = "learner";
   let switching = false;
 
@@ -1476,8 +1381,7 @@ export function mountIpythonAnsweredComparison(
   wrapper.className = "lh-ipy-answered";
   wrapper.dataset.testid = "ipython-answered-comparison";
 
-  const lineDiff = computeDiffLineNumbers(learnerCode, referenceCode);
-  const totalDiffLines = lineDiff.leftChangedLines.length + lineDiff.rightChangedLines.length;
+  let lineDiff: ReturnType<typeof computeDiffLineNumbers> | undefined;
 
   // Top Control Bar: View Switcher + Diff Summary + Active Kernel Version Selector!
   const controlBar = doc.createElement("div");
@@ -1511,10 +1415,6 @@ export function mountIpythonAnsweredComparison(
   const diffBadge = doc.createElement("span");
   diffBadge.className = "lh-ipy-diff-badge";
   diffBadge.dataset.testid = "ipython-diff-badge";
-  diffBadge.textContent =
-    totalDiffLines > 0
-      ? `±${lineDiff.leftChangedLines.length}/${lineDiff.rightChangedLines.length} lines differ`
-      : "Identical lines";
   viewTabs.append(diffBadge);
 
   // Active Kernel Continuation Selector
@@ -1566,16 +1466,7 @@ export function mountIpythonAnsweredComparison(
       hdr.firstElementChild!.textContent = "Your Submitted Code";
     },
   );
-  const refEditor = createCodeView(
-    refPane,
-    props.payload.language,
-    referenceCode,
-    false,
-    undefined,
-    (hdr) => {
-      hdr.firstElementChild!.textContent = "Idiomatic / Best-Practice Reference";
-    },
-  );
+  let refEditor: ReturnType<typeof createCodeView> | undefined;
 
   panesGrid.append(learnerPane, refPane);
   wrapper.append(panesGrid);
@@ -1590,7 +1481,6 @@ export function mountIpythonAnsweredComparison(
   }
 
   function setViewMode(mode: "learner" | "reference" | "compare") {
-    viewMode = mode;
     tabLearner.classList.toggle("is-active", mode === "learner");
     tabRef.classList.toggle("is-active", mode === "reference");
     tabCompare.classList.toggle("is-active", mode === "compare");
@@ -1598,16 +1488,26 @@ export function mountIpythonAnsweredComparison(
     learnerPane.hidden = mode === "reference";
     refPane.hidden = mode === "learner";
     diffBadge.hidden = mode !== "compare";
-    if (mode === "compare" && hasDistinctReference) {
-      learnerEditor.setDiffLines(lineDiff.leftChangedLines, "learner");
-      refEditor.setDiffLines(lineDiff.rightChangedLines, "reference");
-    } else {
+    if (mode !== "learner" && !refEditor) {
+      refEditor = createCodeView(refPane, props.payload.language, referenceCode, false, undefined, (hdr) => {
+        hdr.firstElementChild!.textContent = "Idiomatic / Best-Practice Reference";
+      });
+    }
+    if (mode === "compare") {
+      lineDiff ??= computeDiffLineNumbers(learnerCode, referenceCode);
+      const { leftChangedLines, rightChangedLines } = lineDiff;
+      diffBadge.textContent = leftChangedLines.length || rightChangedLines.length
+        ? `±${leftChangedLines.length}/${rightChangedLines.length} lines differ`
+        : "Identical lines";
+      learnerEditor.setDiffLines(leftChangedLines, "learner");
+      refEditor?.setDiffLines(rightChangedLines, "reference");
+    } else if (lineDiff) {
       learnerEditor.setDiffLines([], "learner");
-      refEditor.setDiffLines([], "reference");
+      refEditor?.setDiffLines([], "reference");
     }
   }
 
-  setViewMode(viewMode);
+  setViewMode("learner");
   syncVersionButtons();
 
   async function chooseVersion(next: "learner" | "reference") {
@@ -1658,7 +1558,7 @@ export function mountIpythonAnsweredComparison(
     disposed = true;
     props.signal.removeEventListener("abort", dispose);
     learnerEditor.dispose();
-    refEditor.dispose();
+    refEditor?.dispose();
     wrapper.remove();
   };
 

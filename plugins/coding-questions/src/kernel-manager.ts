@@ -799,7 +799,7 @@ export class PythonKernelManager {
     }
 
     let execResult: CellExecResult | null = null;
-    if ((input.runCodeFirst ?? true) && ledger.lastCodeExecuted !== input.code) {
+    if ((input.runCodeFirst ?? true) && (ledger.lastCodeExecuted !== input.code || ledger.lastRun?.status !== "ok")) {
       execResult = await this.execInteractive({
         chatId: input.chatId,
         targetId: input.targetId,
@@ -1081,12 +1081,8 @@ export class PythonKernelManager {
           durationMs: 0,
         };
 
-    const overallStatus: "passed" | "failed" | "error" =
-      finalExec.status === "error" || finalExec.status === "timeout" || finalExec.status === "interrupted"
-        ? checkRes.status === "passed"
-          ? "passed"
-          : "failed"
-        : checkRes.status;
+    // Checks can see bindings left by a previous cell even if this execution failed.
+    const overallStatus = finalExec.status === "ok" ? checkRes.status : "error";
 
     const extractedRef = extractReferencePython(input.modelSolution, input.referenceCode);
     const spine = await this.readSpine(input.chatId);
