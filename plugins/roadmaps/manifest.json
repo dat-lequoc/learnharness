@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "roadmaps",
+  "name": "Roadmaps",
+  "icon": "milestone",
+  "version": "0.1.0",
+  "minAppVersion": "0.9.3",
+  "description": "Plan across lessons, link resources and track your own milestones. Optional AI drafts use your configured model.",
+  "main": "main.js",
+  "backend": "backend.cjs",
+  "styles": "styles.css"
+}

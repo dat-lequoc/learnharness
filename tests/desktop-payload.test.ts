@@ -71,6 +71,8 @@ function withPayload(test: (fixture: {
 		write(path.join(STANDALONE, "server.js"));
 		write(path.join(".next", "static", "runtime.js"));
 		for (const file of ["asset.txt", "fonts/cmunbx.ttf", "siwc/chatgpt-logo-white.svg", "worklets/pcm-capture.js"]) write(path.join("public", file));
+		write(path.join(STANDALONE, "src/agent/lesson-visuals/SKILL.md"));
+		for (const name of ["custom", "embedding", "mask", "scores", "waves"]) write(`public/lesson-visuals/${name}.json`, "{}");
 		write(path.join(STANDALONE, PROMPT));
 		// These assets are discovered from source at build time, rather than a
 		// hard-coded list of which fragments or provider files exist today.
@@ -201,7 +203,7 @@ describe("desktop standalone payload", () => {
 			assert.equal(fs.existsSync(path.join(root, STANDALONE, "dist")), false);
 			assert.equal(fs.existsSync(path.join(root, STANDALONE, "plugins")), false);
 			assert.ok(fs.existsSync(path.join(root, "plugins", "rich-code-blocks", "tests", "browser.mjs")));
-			assert.deepEqual(fs.readdirSync(path.join(root, STANDALONE, "core-plugins")).sort(), ["coding-questions", "drawing-pad", "flashcards", "rich-code-blocks", "session-notes"]);
+			assert.deepEqual(fs.readdirSync(path.join(root, STANDALONE, "core-plugins")).sort(), ["coding-questions", "drawing-pad", "flashcards", "rich-code-blocks", "roadmaps", "session-notes"]);
 			assert.equal(fs.readFileSync(path.join(root, STANDALONE, "core-plugins", "flashcards", "assets", "font.woff"), "utf8"), "bundled-font");
 			assert.equal(fs.existsSync(path.join(root, STANDALONE, "node_modules", "electron")), false);
 			assert.ok(fs.existsSync(path.join(root, "dist", "old.app", "nested.dmg")));
@@ -333,6 +335,8 @@ describe("desktop standalone payload", () => {
 	it("refuses missing runtime assets, including files discovered from source and native manifests", () => {
 		for (const asset of [
 			PROMPT,
+			"src/agent/lesson-visuals/SKILL.md",
+			"public/lesson-visuals/custom.json",
 			"public/worklets/pcm-capture.js",
 			"src/agent/prompts/side-chat/90-style.md",
 			"src/agent/prompts/shared/10-voice.md",
