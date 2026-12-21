@@ -51,6 +51,9 @@ restarting the LearnHarness server. Recreating a shared container (for example
   `my-codex quota`, `my-codex license`).
 - If the license is missing or rejected, requests fail with a my-codex relay
   error. LearnHarness does not fall back to host Codex login or an API key.
+- Transient ch-relay upstream failures (HTTP 502, `upstream_unreachable`) are
+  retried twice automatically on the Codex route. If the error persists, retry
+  later or restart the relay.
 
 ## Troubleshooting
 

@@ -29,7 +29,7 @@ import { ANTIGRAVITY_PROVIDER } from "./antigravity/constants.ts";
 import { rejectAntigravityStream } from "./antigravity/provider.ts";
 import { nativeSubscriptionId, nativeSubscriptionModel } from "./subscription-bridge.ts";
 import { nativeSubscriptionStream } from "./subscription-stream.ts";
-import { CODEX_PROVIDER, createCodexRelayProvider } from "./codex-relay.ts";
+import { CODEX_PROVIDER, CODEX_RELAY_MAX_RETRIES, createCodexRelayProvider } from "./codex-relay.ts";
 
 /** App identity is immutable and shared by Models and every native Agent.
  * Agent's default Pi attribution otherwise overrides the Models identity. */
@@ -260,8 +260,15 @@ export function piEngineForSpec(spec: ResolvedModelSpec, background: boolean | (
 			// Read the slot preference for every operation, not just engine creation.
 			// Unset adds NOTHING: native defaults/env and explicit caller options survive.
 			const retention = cacheRetention?.();
+			// The my-codex relay can briefly report 502 upstream_unreachable while its
+			// upstream conduit reconnects. Retry those provider errors twice by default;
+			// explicit callers (e.g. title generation) still keep their own maxRetries.
+			const retries = spec.provider === CODEX_PROVIDER && options?.maxRetries === undefined
+				? { maxRetries: CODEX_RELAY_MAX_RETRIES }
+				: {};
 			const requestOptions = {
 				...options,
+				...retries,
 				...(retention !== undefined ? { cacheRetention: retention } : {}),
 				reasoning: level === "off" ? undefined : level,
 			};

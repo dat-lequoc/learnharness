@@ -18,6 +18,8 @@ import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import type { CodexRelayStatus } from "../core/contracts/codex.ts";
 
 export const CODEX_PROVIDER = "openai-codex";
+/** Transient ch-relay upstream/conduit failures are retried this many times. */
+export const CODEX_RELAY_MAX_RETRIES = 2;
 const DEFAULT_RELAY_URL = "http://127.0.0.1:11506/v1";
 const MAX_LICENSE_BYTES = 8 * 1024;
 const STATUS_TIMEOUT_MS = 8_000;

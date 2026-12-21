@@ -28,6 +28,8 @@ const {
 	createCodexRelayProvider,
 } = await import("../src/agent/codex-relay.ts");
 const { codexConnectionResponse } = await import("../src/server/codex.ts");
+const { piEngineForSpec } = await import("../src/agent/models.ts");
+const { normalizeContext } = await import("@earendil-works/pi-ai");
 
 function writeLicense(key = "lk_test") {
 	writeFileSync(licenseFile, key + "\n", { mode: 0o600 });
@@ -131,6 +133,49 @@ test("status response enforces same-origin and returns relay status without secr
 		]) {
 			assert.equal((await codexConnectionResponse(request)).status, 403);
 		}
+	} finally {
+		globalThis.fetch = originalFetch;
+	}
+});
+
+test("a transient relay 502 upstream_unreachable is retried", async () => {
+	writeLicense();
+	let calls = 0;
+	const item = {
+		type: "message",
+		id: "msg_retry",
+		role: "assistant",
+		status: "completed",
+		content: [{ type: "output_text", text: "OK", annotations: [] }],
+	};
+	const events = [
+		{ type: "response.created", response: { id: "resp_retry" } },
+		{ type: "response.output_item.added", output_index: 0, item: { ...item, status: "in_progress", content: [] } },
+		{ type: "response.content_part.added", output_index: 0, content_index: 0, part: { type: "output_text", text: "", annotations: [] } },
+		{ type: "response.output_text.delta", output_index: 0, content_index: 0, delta: "OK" },
+		{ type: "response.output_item.done", output_index: 0, item },
+		{ type: "response.completed", response: { id: "resp_retry", status: "completed", output: [item], usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
+	];
+	const originalFetch = globalThis.fetch;
+	globalThis.fetch = (async (input) => {
+		calls += 1;
+		assert.equal(String(input), "http://relay.test/v1/responses");
+		if (calls === 1) {
+			return new Response(JSON.stringify({ message: "Upstream unreachable, try again.", type: "upstream_unreachable", code: "upstream_unreachable" }), {
+				status: 502,
+				headers: { "content-type": "application/json" },
+			});
+		}
+		return new Response(events.map((event) => "data: " + JSON.stringify(event) + "\n\n").join(""), {
+			headers: { "content-type": "text/event-stream" },
+		});
+	}) as typeof fetch;
+	try {
+		const engine = piEngineForSpec({ provider: CODEX_PROVIDER, id: "gpt-6.3-astra", thinkingLevel: "low" });
+		const result = await engine.streamFn(engine.model, normalizeContext({ messages: [{ role: "user", content: "Reply with OK", timestamp: 1 }] }), { timeoutMs: 10_000 }).result();
+		assert.equal(calls, 2);
+		assert.equal(result.stopReason, "stop");
+		assert.ok(result.content.some((part) => part.type === "text" && part.text === "OK"));
 	} finally {
 		globalThis.fetch = originalFetch;
 	}
