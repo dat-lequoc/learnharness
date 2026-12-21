@@ -26,6 +26,7 @@ import { chatGPTConnected, chatGPTModel, chatGPTModels, chatGPTStatus, refreshCh
 import { antigravityConnected, antigravityModel, antigravityModels, fetchAntigravityQuota, refreshAntigravityModels } from "../agent/antigravity.ts";
 import { NATIVE_SUBSCRIPTIONS } from "../core/contracts/subscriptions.ts";
 import { nativeSubscriptionId, nativeSubscriptionConnected, nativeSubscriptionModel, nativeSubscriptionModels, refreshSubscriptionModels } from "../agent/subscription-bridge.ts";
+import { CODEX_PROVIDER, codexRelayAvailable } from "../agent/codex-relay.ts";
 
 export async function refreshConnectionCatalog(
 	provider?: string,
@@ -187,6 +188,7 @@ export function catalogProviders(): CatalogProvider[] {
 		{ id: "antigravity", envVar: "", keyPresent: antigravityConnected() },
 		{ id: CLAUDE_CODE_PROVIDER, envVar: "", keyPresent: claudeCodeAvailable() },
 		{ id: ANTIGRAVITY_PROVIDER, envVar: "", keyPresent: antigravityAvailable() },
+		{ id: CODEX_PROVIDER, envVar: "", keyPresent: codexRelayAvailable() },
 		...NATIVE_SUBSCRIPTIONS.map((p) => ({ id: p.logicalId, envVar: "", keyPresent: nativeSubscriptionConnected(p.providerId) })),
 		// The custom endpoint: a row only when usable (base URL set). keyPresent
 		// reflects usability, not key presence (keyless local servers are allowed).

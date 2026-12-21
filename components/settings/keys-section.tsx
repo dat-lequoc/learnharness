@@ -40,6 +40,7 @@ import { AntigravityConnection } from "./antigravity-connection.tsx";
 import { SubscriptionConnections } from "./subscription-connections.tsx";
 import { ClaudeCodeInstallationStatus } from "./claude-code-status.tsx";
 import { AntigravityInstallationStatus } from "./antigravity-status.tsx";
+import { CodexConnectionStatus } from "./codex-connection.tsx";
 import { ProviderMenuList } from "./model-menu.tsx";
 import { useInteractionLayer, useInteractionLayers, useOptionalInteractionLayers } from "@/components/interaction-layers";
 import { isInteractionScopeEligible } from "@/components/plugin-input-focus";
@@ -644,6 +645,7 @@ export function KeysSection({
 
 			<SettingsGroup label="External CLI" testid="group-external-cli">
 				<div data-testid="group-antigravity" className="mb-3 border-b border-border/50 pb-3"><AntigravityConnection /></div>
+				<div data-testid="group-codex" className="mb-3 border-b border-border/50 pb-3"><CodexConnectionStatus /></div>
 				<ClaudeCodeInstallationStatus />
 				<AntigravityInstallationStatus />
 			</SettingsGroup>

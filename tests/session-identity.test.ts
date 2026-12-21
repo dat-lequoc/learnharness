@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 import { Type } from "typebox";
 import { createFauxCore, fauxAssistantMessage, fauxText, fauxToolCall, normalizeContext, type Model, type SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { streamSimple as streamCodex } from "@earendil-works/pi-ai/api/openai-codex-responses";
+import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import { APP_IDENTITY, piEngineForSpec, piModels, type PiEngine } from "../src/agent/models.ts";
 import { buildOpenAiCompatibleProvider } from "../src/server/custom-provider.ts";
 import { createPluginWorkerService } from "../src/agent/plugin-workers.ts";
@@ -285,17 +286,18 @@ describe("native app and conversation identity", { concurrency: false }, () => {
 	}));
 
 	it("native Codex serialization shares the 64-code-point clamp without an account or OAuth flow", async () => closed(async () => {
-		const engine = piEngineForSpec({ provider: "openai-codex", id: "gpt-6-luna", thinkingLevel: "off" });
+		const model = getBuiltinModels("openai-codex").find((entry) => entry.id === "gpt-6-luna");
+		assert.ok(model);
 		// Synthetic, unsigned fixture token solely satisfies native local claim
 		// decoding. Stop at payload capture: no account, OAuth, or fetch.
 		const claims = { "https://api.openai.com/auth": { chatgpt_account_id: "offline-fixture" } };
 		const apiKey = `dummy.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.dummy`;
 		for (const sessionId of ["chat_" + "a".repeat(70), "chat_" + "😀".repeat(70)]) {
 			let payload: unknown;
-			// The app intentionally has no Codex auth row: exercise the native
-			// serializer directly rather than adding an OAuth configuration path.
-			assert.equal(engine.model.api, "openai-codex-responses");
-			const result = await streamCodex(engine.model as Model<"openai-codex-responses">, normalizeContext({ messages: [{ role: "user", content: "offline", timestamp: 1 }] }), {
+			// The app relays Codex through my-codex, so exercise pi-ai's native
+			// OpenAI Codex serializer directly for this wire-format contract.
+			assert.equal(model!.api, "openai-codex-responses");
+			const result = await streamCodex(model as Model<"openai-codex-responses">, normalizeContext({ messages: [{ role: "user", content: "offline", timestamp: 1 }] }), {
 				apiKey, sessionId, identity: APP_IDENTITY,
 				onPayload: (value) => { payload = value; throw new Error("CLOSED: payload captured"); },
 			}).result();

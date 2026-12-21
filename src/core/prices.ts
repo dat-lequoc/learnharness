@@ -19,6 +19,7 @@ export function isChatGPTPlan(model: string | undefined): boolean {
 export function subscriptionLabel(model: string | undefined): string | undefined {
 	if (model?.startsWith("antigravity:") === true) return "Google";
 	if (isChatGPTPlan(model)) return "ChatGPT";
+	if (model?.startsWith("openai-codex:") === true) return "OpenAI Codex";
 	return NATIVE_SUBSCRIPTIONS.find((p) => model?.startsWith(`${p.logicalId}:`))?.label;
 }
 export function isSubscriptionModel(model: string | undefined): boolean { return subscriptionLabel(model) !== undefined; }

@@ -29,6 +29,7 @@ import { ANTIGRAVITY_PROVIDER } from "./antigravity/constants.ts";
 import { rejectAntigravityStream } from "./antigravity/provider.ts";
 import { nativeSubscriptionId, nativeSubscriptionModel } from "./subscription-bridge.ts";
 import { nativeSubscriptionStream } from "./subscription-stream.ts";
+import { CODEX_PROVIDER, createCodexRelayProvider } from "./codex-relay.ts";
 
 /** App identity is immutable and shared by Models and every native Agent.
  * Agent's default Pi attribution otherwise overrides the Models identity. */
@@ -118,9 +119,13 @@ export function piModels() {
 			// Keep the native Bedrock implementation reachable by standalone tracing.
 			// Pi's default Node-only loader hides this import from bundlers. Only
 			// replace its lazy forwarding; preserve the native factory's auth/catalog.
-			collection.setProvider(withCatalogOverlay(provider.id === "amazon-bedrock"
+			const base = provider.id === "amazon-bedrock"
 				? { ...provider, ...lazyApi(() => import("@earendil-works/pi-ai/api/bedrock-converse-stream")) }
-				: provider));
+				: provider;
+			// Codex requests go through the my-codex ch-relay API using the profile
+			// license instead of reading a host Codex CLI OAuth login.
+			const wired = base.id === CODEX_PROVIDER ? createCodexRelayProvider() : base;
+			collection.setProvider(withCatalogOverlay(wired));
 		}
 		collection.setProvider(createClaudeCodeProvider(streamClaudeCode));
 	}

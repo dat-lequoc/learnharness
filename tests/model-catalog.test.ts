@@ -156,7 +156,7 @@ describe("the model catalog projection", () => {
 			assert.ok(astra, `${provider}:gpt-6.3-astra must exist in bundled catalog`);
 			assert.equal(astra!.name, "GPT-6.3 Astra");
 			assert.equal(astra!.reasoning, true);
-			assert.equal(astra!.api, provider === "openai-codex" ? "openai-codex-responses" : "openai-responses");
+			assert.equal(astra!.api, "openai-responses");
 			const dto = toModelDto(astra!);
 			assert.ok(dto.supportedLevels.includes("medium"), `${provider}:gpt-6.3-astra must support medium thinking`);
 			assert.ok(dto.supportedLevels.includes("high"), `${provider}:gpt-6.3-astra must support high thinking`);
