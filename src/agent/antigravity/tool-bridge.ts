@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { ImageContent, JsonObject, TextContent, Tool, ToolResultMessage } from "@earendil-works/pi-ai";
 import { PATHS } from "../../../config.ts";
-import { attachedImagePlaceholder, READ_ATTACHED_IMAGE_TOOL, stagedContextPlaceholder } from "./transcript.ts";
+import { attachedImagePlaceholder, READ_ATTACHED_IMAGE_TOOL, stagedContextPlaceholder } from "./cli-transcript.ts";
 
 export const AGY_AGENT_NAME = "learnharness" as const;
 export const AGY_MCP_SERVER_NAME = "learnharness" as const;

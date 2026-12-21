@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Loader2Icon, MicIcon } from "lucide-react";
 import { useSettingsDialog } from "@/components/settings/settings-dialog";
 import { Hint } from "@/components/ui/hint";
@@ -405,6 +405,7 @@ export function useDictation({
 	const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
 	const workletRef = useRef<AudioWorkletNode | null>(null);
 	const flushRef = useRef<(() => void) | null>(null);
+	const captureFailureRef = useRef<{ error: Error } | undefined>(undefined);
 	const genRef = useRef(0);
 	const waitersRef = useRef<Array<{ resolve: () => void; reject: (error: unknown) => void }>>([]);
 	const appendFailureRef = useRef<{ error: unknown } | null>(null);
@@ -499,7 +500,6 @@ export function useDictation({
 		const gen = genRef.current;
 		const session = sessionRef.current;
 		const worklet = workletRef.current;
-		stopMic();
 		// A pending permission/setup with no capture graph has no audio to keep.
 		if (!session || !worklet) {
 			cleanup();
@@ -728,11 +728,11 @@ export function DictationBar({ dictation, disabled = false }: { dictation: Dicta
 		);
 		return () => clearInterval(id);
 	}, [active, levelRef]);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (!active) return;
 		const el = meterRef.current;
 		if (!el) return;
-		const fit = () => setCellCount(Math.max(8, Math.min(METER_CELLS, Math.floor(el.clientWidth / 4))));
+		const fit = () => setCellCount(Math.max(1, Math.min(METER_CELLS, Math.floor(el.clientWidth / 4))));
 		fit();
 		const ro = new ResizeObserver(fit);
 		ro.observe(el);

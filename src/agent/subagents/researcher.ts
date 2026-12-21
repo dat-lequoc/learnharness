@@ -106,10 +106,10 @@ export async function runResearcherAgent(prompt: string, opts: ResearcherRunOpti
 	});
 	if (initial.text.trim()) return initial.text;
 
-	// If the model spent all 12 turns calling tools and ended on a toolResult
+	// If the model ended on a tool result
 	// without writing its final brief, run one tool-less synthesis turn over
 	// the gathered evidence so the research work is never lost.
-	if (initial.newMessages.length > 0 && !opts.abortSignal?.aborted) {
+	if (initial.newMessages.at(-1)?.role === "toolResult" && !opts.abortSignal?.aborted) {
 		const synthesis = await runSubagent([], {
 			role: "researcher",
 			messages: [

@@ -91,3 +91,7 @@ Concise log of custom change requests and fixes layered on top of upstream `dat-
 
 - Added a copyable, one-use ChatGPT sign-in URL for LearnHarness web in `components/settings/{chatgpt-connection,subscription-client}.{tsx,ts}`, `src/core/contracts/chatgpt.ts`, and `src/server/web-subscription{s,-http}.ts`.
 - Restored ChatGPT Connect during pending sign-in, added cancel and retry after reload, and suppressed stale cancellation alerts in `components/settings/chatgpt-connection.tsx` and `tests/chatgpt-connection-ui.test.tsx`.
+
+## 2026-12-21
+
+- Merged upstream 0.9.3 through 0f4252e2. Kept the local chat, study rail, Code Lab and provider controls in `components/`, `app/` and `plugins/coding-questions/`. Updated `src/{agent,core,server,store}/` and tests to preserve local Antigravity sessions alongside the optional ACP provider and support docked demos.

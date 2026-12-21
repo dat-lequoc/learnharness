@@ -1,75 +1,26 @@
-/**
- * Server composition seam for Google Antigravity via the official `agy` CLI
- * (`--output-format stream-json`, `agy models`, `agy usage`, and optional
- * `my-agy` profile isolation).
- */
+import { antigravityEnabled, refreshAntigravityCatalog } from "./antigravity-config.ts";
+import { subscriptionRequestOrigin } from "./web-subscription-http.ts";
 
-import {
-	ANTIGRAVITY_CHEAP_MODEL,
-	ANTIGRAVITY_DEFAULT_LEVEL,
-	ANTIGRAVITY_PROVIDER,
-	ANTIGRAVITY_STRONG_MODEL,
-	ANTIGRAVITY_VISION_MODEL,
-} from "../core/contracts/antigravity.ts";
-import { CURRENT_SETTINGS_VERSION, type ModelsSettings } from "../core/settings.ts";
-import { readSettings, writeSettings } from "../store/settings.ts";
-import {
-	antigravityConnected,
-	fetchAntigravityQuota,
-	getAntigravityStatus,
-	refreshAntigravityModels,
-	resolveDefaultAntigravitySlotIds,
-	selectAntigravityProfile,
-	setAntigravityEnabled,
-} from "../agent/antigravity.ts";
-import { initAuthEnv } from "./keys.ts";
-
-export const ANTIGRAVITY_DEFAULT_SLOTS: ModelsSettings = {
-	strong: {
-		model: { provider: ANTIGRAVITY_PROVIDER, id: ANTIGRAVITY_STRONG_MODEL },
-		thinkingLevel: ANTIGRAVITY_DEFAULT_LEVEL,
-	},
-	cheap: {
-		model: { provider: ANTIGRAVITY_PROVIDER, id: ANTIGRAVITY_CHEAP_MODEL },
-		thinkingLevel: ANTIGRAVITY_DEFAULT_LEVEL,
-	},
-	vision: {
-		model: { provider: ANTIGRAVITY_PROVIDER, id: ANTIGRAVITY_VISION_MODEL },
-		thinkingLevel: ANTIGRAVITY_DEFAULT_LEVEL,
-	},
-};
-
-export function applyAntigravityDefaultSlots(): ModelsSettings {
-	const current = readSettings() ?? { version: CURRENT_SETTINGS_VERSION };
-	const ids = resolveDefaultAntigravitySlotIds();
-	const models: ModelsSettings = {
-		strong: {
-			model: { provider: ANTIGRAVITY_PROVIDER, id: ids.strong },
-			thinkingLevel: ANTIGRAVITY_DEFAULT_LEVEL,
-		},
-		cheap: {
-			model: { provider: ANTIGRAVITY_PROVIDER, id: ids.cheap },
-			thinkingLevel: ANTIGRAVITY_DEFAULT_LEVEL,
-		},
-		vision: {
-			model: { provider: ANTIGRAVITY_PROVIDER, id: ids.vision },
-			thinkingLevel: ANTIGRAVITY_DEFAULT_LEVEL,
-		},
-	};
-	writeSettings({ ...current, models });
-	return models;
+/** Explicit Settings check: bypass cached installation and model metadata. */
+export async function antigravityInstallationStatus(force = true) {
+	return refreshAntigravityCatalog({ force });
 }
 
-export async function antigravityStatus(options: { refreshQuota?: boolean; refreshModels?: boolean } = {}) {
-	initAuthEnv();
-	return getAntigravityStatus(options);
+/** Same-origin browser intent, not user authentication. No CORS grants. */
+export async function antigravityInstallationResponse(
+	request: Request,
+	inspect = antigravityInstallationStatus,
+	enabled = antigravityEnabled,
+): Promise<Response> {
+	const origin = subscriptionRequestOrigin(request);
+	const supplied = request.headers.get("origin");
+	const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
+	if (request.method !== "GET" || !origin
+		|| request.headers.get("x-learnharness-antigravity") !== "1"
+		|| request.headers.get("sec-fetch-site") === "cross-site"
+		|| (supplied !== null && supplied !== origin)) {
+		return Response.json({ error: "Antigravity checks require a same-origin LearnHarness request." }, { status: 403, headers });
+	}
+	if (!enabled()) return Response.json({ error: "Antigravity is disabled." }, { status: 403, headers });
+	return Response.json(await inspect(new URL(request.url).searchParams.get("refresh") !== "cached"), { headers });
 }
-
-export {
-	antigravityConnected,
-	fetchAntigravityQuota,
-	getAntigravityStatus,
-	refreshAntigravityModels,
-	selectAntigravityProfile,
-	setAntigravityEnabled,
-};

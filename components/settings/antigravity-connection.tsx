@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
-	ANTIGRAVITY_PROVIDER,
+	ANTIGRAVITY_CLI_PROVIDER,
 	type AntigravityQuotaBucket,
 	type AntigravityStatusResponse,
 } from "@/src/core";
@@ -274,13 +274,13 @@ export function AntigravityQuotaPill({
 	const status = useAntigravityStatus();
 
 	useEffect(() => {
-		if (provider !== ANTIGRAVITY_PROVIDER) return;
+		if (provider !== ANTIGRAVITY_CLI_PROVIDER) return;
 		const onFocus = () => void fetchAntigravityStatus(false);
 		window.addEventListener("focus", onFocus);
 		return () => window.removeEventListener("focus", onFocus);
 	}, [provider]);
 
-	if (provider !== ANTIGRAVITY_PROVIDER || !status?.authenticated) return null;
+	if (provider !== ANTIGRAVITY_CLI_PROVIDER || !status?.authenticated) return null;
 
 	const quota = status.quota;
 	const isClaudeOrGpt = modelId ? /^(claude-|gpt-)/i.test(modelId) : false;

@@ -14,7 +14,7 @@ import { openPdfBytes } from "../src/agent/subagents/pdf-ops.ts";
 import { renderOpenPdfPage } from "../src/agent/subagents/headless.ts";
 import { stripSettledViewPdfImages } from "../src/core/native-messages.ts";
 import { conversationForReuse } from "../src/agent/claude-code/reuse-context.ts";
-import { toAgyInput } from "../src/agent/antigravity/transcript.ts";
+import { toAgyInput } from "../src/agent/antigravity/cli-transcript.ts";
 
 function buildMinimalMultiPagePdf(pageCount: number): Buffer {
 	// Valid multi-page PDF 1.4 with distinct page text per page

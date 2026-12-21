@@ -12,7 +12,7 @@ import { SETTINGS_FILE } from "../config.ts";
 import {
 	ANTIGRAVITY_CHEAP_MODEL,
 	ANTIGRAVITY_DEFAULT_LEVEL,
-	ANTIGRAVITY_PROVIDER,
+	ANTIGRAVITY_CLI_PROVIDER,
 	ANTIGRAVITY_STRONG_MODEL,
 	ANTIGRAVITY_VISION_MODEL,
 	isChatGPTPlan,
@@ -1798,15 +1798,15 @@ describe("Antigravity CLI catalog & settings integration", () => {
 	test("ANTIGRAVITY_DEFAULT_SLOTS pins Strong & Vision to gemini-4-neon (high) and Cheap to gemini-4-carbon (high)", () => {
 		assert.deepEqual(ANTIGRAVITY_DEFAULT_SLOTS, {
 			strong: {
-				model: { provider: ANTIGRAVITY_PROVIDER, id: ANTIGRAVITY_STRONG_MODEL },
+				model: { provider: ANTIGRAVITY_CLI_PROVIDER, id: ANTIGRAVITY_STRONG_MODEL },
 				thinkingLevel: ANTIGRAVITY_DEFAULT_LEVEL,
 			},
 			cheap: {
-				model: { provider: ANTIGRAVITY_PROVIDER, id: ANTIGRAVITY_CHEAP_MODEL },
+				model: { provider: ANTIGRAVITY_CLI_PROVIDER, id: ANTIGRAVITY_CHEAP_MODEL },
 				thinkingLevel: ANTIGRAVITY_DEFAULT_LEVEL,
 			},
 			vision: {
-				model: { provider: ANTIGRAVITY_PROVIDER, id: ANTIGRAVITY_VISION_MODEL },
+				model: { provider: ANTIGRAVITY_CLI_PROVIDER, id: ANTIGRAVITY_VISION_MODEL },
 				thinkingLevel: ANTIGRAVITY_DEFAULT_LEVEL,
 			},
 		});

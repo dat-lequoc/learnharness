@@ -9,8 +9,9 @@ import { joinDictation, useActiveDictationCapture, useDictationTarget } from "@/
 import { useEnterSubmits } from "@/components/enter-submits";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
-import { PathInput } from "@/components/path-input";
-import type { PrepareThinkingSubmission } from "./plugin-submission-adapters";
+import { afterPathInputComposition, isPathInputComposing, PathInput } from "@/components/path-input";
+import { restoreSubmittedText, type PrepareThinkingSubmission } from "./plugin-submission-adapters";
+import { LearnerImageStrip, useLearnerImageClipboard } from "./learner-image-clipboard";
 import { cn } from "@/lib/utils";
 
 /**
@@ -68,6 +69,7 @@ export interface PracticeDockProps {
 
 export function PracticeDock({ viewReader, problemCallId, input, expanded, onExpand, onSubmit, onPrepareSubmission, customInput, hasPendingInput = false, preparing = false, onEscape, compactionRunning = false }: PracticeDockProps) {
 	const controller = useOptionalInteractionLayers();
+	const clipboard = useLearnerImageClipboard(Boolean(expanded && onPrepareSubmission && !customInput));
 	const rootRef = useRef<HTMLElement>(null);
 	const [nativeThinking, setNativeThinking] = useState("");
 	const custom = useRef(customInput); custom.current = customInput;
@@ -80,6 +82,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 	const thinkingInputRef = useRef<HTMLDivElement>(null);
 	const customEditorWrapRef = useRef<HTMLDivElement>(null);
 	const editRevision = useRef(0);
+	const inputRef = useRef<HTMLDivElement>(null);
 	useLayoutEffect(() => {
 		if (!viewReader) return;
 		const read = () => thinkingRef.current;
@@ -111,11 +114,19 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 		if (compactionRunning || preparing) return;
 		const prepare = customInput?.prepare ?? onPrepareSubmission;
 		if (prepare) {
-			if (customInput ? !customInput.ready : (!thinkingRef.current.trim() && !hasPendingInput)) return;
+			if (customInput ? !customInput.ready : (!thinkingRef.current.trim() && !hasPendingInput && !clipboard.images.length)) return;
 			let capturedRevision = editRevision.current;
 			prepare(() => { capturedRevision = editRevision.current; return customInput ? thinkingRef.current : thinkingRef.current.trim(); }, captured => {
-				if (editRevision.current === capturedRevision && (customInput ? thinkingRef.current : thinkingRef.current.trim()) === captured) { thinkingRef.current = ""; setThinking(""); }
-			});
+				if (isPathInputComposing(inputRef.current) || editRevision.current !== capturedRevision || (customInput ? thinkingRef.current : thinkingRef.current.trim()) !== captured) return;
+				const previous = thinkingRef.current;
+				thinkingRef.current = "";
+				setThinking("");
+				return settled => afterPathInputComposition(inputRef.current, () => {
+					thinkingRef.current = restoreSubmittedText(previous, thinkingRef.current);
+					setThinking(thinkingRef.current);
+					settled();
+				});
+			}, customInput ? undefined : clipboard.capture);
 			return;
 		}
 		const text = thinkingRef.current.trim();
@@ -183,6 +194,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 						</span>
 					)}
 				</div>
+				<LearnerImageStrip clipboard={clipboard} />
 				<PathInput
 					ref={thinkingInputRef}
 					value={thinking}
@@ -232,7 +244,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 					<Button
 						type="button"
 						data-testid="practice-send"
-						disabled={(customInput ? !customInput.ready : (!thinking.trim() && !hasPendingInput)) || compactionRunning || preparing}
+						disabled={(customInput ? !customInput.ready : (!thinking.trim() && !hasPendingInput && !clipboard.images.length)) || compactionRunning || preparing}
 						onClick={() => submit()}
 						className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium max-sm:h-8 max-sm:px-3 max-sm:text-xs"
 					>

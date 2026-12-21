@@ -6,9 +6,10 @@ import { GlyphMark } from "@/components/ui/glyph-mark";
 export const QC_OPTION_LIST = "flex flex-col gap-2 pb-2";
 export const QC_OPTION_ROW = "flex items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm outline-none transition-colors";
 export const QC_OPTION_MARK = "flex size-4 shrink-0 items-center justify-center border";
-export const QC_OPTION_LETTER = "text-[0.625rem] font-medium leading-none";
-// Native dock's number hint, also used by the detached layout probe.
+// Let markdown wrap or scroll locally rather than widening the row.
+export const QC_OPTION_LABEL = "min-w-0";
 export const QC_NUMBER_HINT = "ml-auto text-xs text-muted-foreground/60";
+export const QC_OPTION_LETTER = "text-[0.625rem] font-medium leading-none";
 export const ANSWERED_OPTION_LIST = "flex flex-col gap-1.5 text-sm";
 
 export function QuestionOptionMark({ multiple, selected, letter }: { multiple: boolean; selected: boolean; letter?: string }) {
@@ -49,6 +50,6 @@ export function AnsweredOptionRow({ selected, correct, letter, children, classNa
 			className={cn("flex shrink-0 items-center", correct && "text-success", selected && !correct && "text-error")}>
 			{(correct || selected) && <GlyphMark kind={correct ? "check" : "x"} className="size-3.5" />}
 		</span>}
-		<span data-answered-option-label="" className={cn(!selected && "text-muted-foreground")}>{children}</span>
+		<span data-answered-option-label="" className={cn(QC_OPTION_LABEL, !selected && "text-muted-foreground")}>{children}</span>
 	</div>;
 }

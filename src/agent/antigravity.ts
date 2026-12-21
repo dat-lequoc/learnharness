@@ -28,7 +28,7 @@ export {
 	setAntigravityEnabled,
 	type AgyEffort,
 	type DiscoveredAgyModel,
-} from "./antigravity/catalog.ts";
+} from "./antigravity/cli-catalog.ts";
 
 export {
 	buildAgyEnv,
@@ -41,7 +41,7 @@ export {
 	resolveAgyInvocation,
 	resolveEffectiveAntigravityProfile,
 	type AgyInvocation,
-} from "./antigravity/binary.ts";
+} from "./antigravity/cli-binary.ts";
 
 export { parseAgyStreamLine, type AgyStreamEvent, type AgyUsage } from "./antigravity/cli-events.ts";
 export {
@@ -72,4 +72,4 @@ export {
 	toAgyIncrementalUserInput,
 	toAgyInput,
 	toAgyStreamJsonInput,
-} from "./antigravity/transcript.ts";
+} from "./antigravity/cli-transcript.ts";

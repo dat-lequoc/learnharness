@@ -1,11 +1,12 @@
 "use client";
 
+import { usePlugins } from "./plugins";
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type RefObject } from "react";
 import type { ChatInput } from "@/src/core";
 import { pluginQuestionOccurrenceKey, type PluginQuestionSnapshot } from "@/src/core";
 import type { PluginQuestionDraft } from "./session-core";
 import type { QuestionRendererRegistration } from "./plugin-manager";
-import { usePlugins } from "./plugins";
+import { useEditorWidthPreference, type EditorWidthPreference } from "./plugin-editor-width";
 import { QuestionDockBar } from "./question-dock";
 import { PathInput } from "./path-input";
 import { finishDictation, joinDictation, useActiveDictationCapture, usePluginQuestionDictationTarget } from "./dictation";
@@ -22,6 +23,7 @@ const keyOf = (snapshot: PluginQuestionSnapshot) => pluginQuestionOccurrenceKey(
 
 interface PluginQuestionDockProps {
 	viewReader?: import("./session-view-readers").ViewReaderRef<{ available: boolean }>;
+	widthPreference?: EditorWidthPreference;
 	snapshot: PluginQuestionSnapshot; chatId: string; draft: PluginQuestionDraft; expanded: boolean; reveal: boolean; onExpand(): void;
 	onCollapse?: () => void;
 	onSteer?: (note: string) => void;
@@ -37,7 +39,7 @@ export function PluginQuestionDock(props: PluginQuestionDockProps) {
 }
 
 /** Host-only component seam for deterministic DOM/capture fixtures, not SDK. */
-export function PluginQuestionDockContent({ viewReader, snapshot, chatId, draft, expanded, reveal, onExpand, onCollapse, onSteer, steerDisabled = false, ready, reconciliation, available, readingRef, onMicAvailable, send, dismiss, registration, prepareSubmission }: PluginQuestionDockProps & { registration?: QuestionRendererRegistration }) {
+export function PluginQuestionDockContent({ viewReader, widthPreference, snapshot, chatId, draft, expanded, reveal, onExpand, onCollapse, onSteer, steerDisabled = false, ready, reconciliation, available, readingRef, onMicAvailable, send, dismiss, registration, prepareSubmission }: PluginQuestionDockProps & { registration?: QuestionRendererRegistration }) {
 	const controller = useOptionalInteractionLayers();
 	const root = useRef<HTMLDivElement>(null);
 	const editor = useRef<HTMLDivElement>(null);
@@ -85,6 +87,8 @@ export function PluginQuestionDockContent({ viewReader, snapshot, chatId, draft,
 		if (lease.current && (leaseRegistration.current !== registration || leaseKey.current !== key || !mountRegistration)) { lease.current.dispose(); lease.current = null; }
 		lease.current?.update(draft.answer, expanded && canonicalReady && ready && !reveal && !failed);
 	});
+	const widthLease = sameLease && mountRegistration && available && !failed && lease.current?.props.chatId === chatId ? lease.current : null;
+	useEditorWidthPreference(widthLease, expanded && !reveal && canonicalReady && ready, widthPreference);
 
 	const submit = useCallback(async () => {
 		const before = current.current;

@@ -20,8 +20,8 @@ import {
 import { getCurrentTools } from "@earendil-works/pi-ai/utils/transcript";
 import { configurationForReuse, conversationForReuse } from "../claude-code/reuse-context.ts";
 import { offerWorkerContinuation } from "../worker-request-admission.ts";
-import { buildAgyEnv, cleanCliOutput, resolveAgyInvocation, resolveEffectiveAntigravityProfile } from "./binary.ts";
-import { getSelectedAntigravityProfile, resolveAgyModelFlags } from "./catalog.ts";
+import { buildAgyEnv, cleanCliOutput, resolveAgyInvocation, resolveEffectiveAntigravityProfile } from "./cli-binary.ts";
+import { getSelectedAntigravityProfile, resolveAgyModelFlags } from "./cli-catalog.ts";
 import { parseAgyStreamLine, type AgyStreamEvent, type AgyUsage } from "./cli-events.ts";
 import {
 	addLiveAgyProcess,
@@ -40,7 +40,7 @@ import {
 	type AgyToolBridge,
 	type PendingAgyToolCall,
 } from "./tool-bridge.ts";
-import { toAgyIncrementalUserInput, toAgyInput, toAgyStreamJsonInput } from "./transcript.ts";
+import { toAgyIncrementalUserInput, toAgyInput, toAgyStreamJsonInput } from "./cli-transcript.ts";
 
 export interface RunAgyOptions {
 	cwd: string;

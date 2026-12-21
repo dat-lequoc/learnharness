@@ -56,6 +56,7 @@ import {
 	noteSteersDurable,
 	discardChatDeliveries,
 	reconcileUserSteers,
+	readDispatchJobStatuses,
 	recoverStaleJobs,
 	registerLiveAgent,
 	setJobRespawn,
@@ -280,6 +281,22 @@ describe("job store", () => {
 		const byTool = jobStore.findJobByToolCallId("chat_storetest", "call-store");
 		assert.equal(byTool?.id, job.id);
 		assert.equal(jobStore.findJobByToolCallId("chat_storetest", "call-missing"), null);
+	});
+
+	it("seeds dispatch status for one chat without including worker payloads", () => {
+		const chatId = "chat_dispatch_seed";
+		const job = jobStore.createJob({
+			kind: "plugin", chatId, toolCallId: "call-seed", input: { prompt: "worker input" },
+			plugin: { pluginId: "fixture", workerId: "worker", requestId: "request", toolName: "check", label: "Source checker", input: { prompt: "plugin input" } },
+		});
+		trackJob(job.id);
+		jobStore.updateJob(job.id, { status: "done", activity: "complete", result: { text: "worker result" }, delivery: { kind: "result", status: "pending" } });
+		assert.deepEqual(readDispatchJobStatuses(chatId), [{
+			id: job.id, kind: "plugin", toolCallId: "call-seed", status: "done", activity: "complete", createdAt: job.createdAt,
+			error: undefined, plugin: { toolName: "check", label: "Source checker" },
+		}]);
+		assert.deepEqual(readDispatchJobStatuses("other_chat"), []);
+		assert.equal(jobStore.getJob(job.id)?.delivery?.status, "pending");
 	});
 
 	// ── push-architecture S4 (2026-10-02): every WRITE announces on the
@@ -1578,7 +1595,7 @@ describe("prompt composition", () => {
 		assert.ok(teacher.includes("Learner source files"), "the teacher carries the source-files section");
 		assert.ok(teacher.includes("brief with page citations"), "the pdf brief's citation duty is stated");
 		const prober = composeInstructions("prober");
-		assert.ok(prober.includes("the `read` tool can inspect it directly"), "the prober knows it can read learner files");
+		assert.ok(prober.includes("`read({ path, limit: 2 })`") && prober.includes("view_pdf_images"), "the prober knows it can read learner files");
 	});
 
 	it("the sources-v1 shared fragment composes into BOTH agents (find/ls/grep doctrine)", () => {
