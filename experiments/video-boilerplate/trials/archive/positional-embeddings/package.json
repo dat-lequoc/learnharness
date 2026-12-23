@@ -1,0 +1,36 @@
+{
+  "name": "learnharness-video-boilerplate",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "studio": "remotion studio src/index.ts --no-open",
+    "compositions": "node scripts/render.mjs --list",
+    "render": "node scripts/render.mjs",
+    "frames": "node scripts/frames.mjs",
+    "inspect": "node scripts/inspect.mjs",
+    "audio": "node scripts/audio.mjs",
+    "captions": "node scripts/captions.mjs",
+    "serve": "node scripts/serve.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@react-three/fiber": "9.8.2",
+    "@remotion/bundler": "4.0.551",
+    "@remotion/cli": "4.0.551",
+    "@remotion/media": "4.0.551",
+    "@remotion/renderer": "4.0.551",
+    "@remotion/three": "4.0.551",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "remotion": "4.0.551",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.4",
+    "@types/three": "0.180.0",
+    "typescript": "5.9.3"
+  }
+}

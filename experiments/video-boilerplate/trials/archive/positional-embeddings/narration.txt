@@ -1,0 +1,19 @@
+Today, cats chase dogs.
+Today, dogs chase cats.
+Same words. Very different day for the cat.
+Let's treat each word as one token. Watch the word cats.
+Its token embedding is a list of numbers. Let's use just two, so we can see them.
+Move the word, and those same numbers go with it.
+So how can we tell the model where the word landed?
+In G P T two, each spot gets its own list of numbers, learned during training.
+That's a positional embedding.
+We count from zero, so this is position one.
+One is just the label. The numbers stored here might be zero point one and zero point three.
+Now add the matching numbers together.
+One becomes one point one. Two becomes two point three.
+Watch what happens when the chase reverses.
+The orange numbers move with the word. The green ones stay with the spot.
+So the same word now gives the model a different input.
+In your batch, token two fifty-seven shows up in two different spots.
+It's the same idea, just with two hundred and fifty-six numbers instead of two.
+One vector carries both clues. Which token, and where it sits.

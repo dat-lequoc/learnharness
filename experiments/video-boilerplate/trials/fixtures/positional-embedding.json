@@ -1,0 +1,155 @@
+{
+  "id": "positional-embedding",
+  "label": "Same token, different position",
+  "sourceChat": "chat_mxndlj9h_f89a13d5",
+  "sourceStatus": "in-progress",
+  "sourceSha256": "a92335e4ee10a4418f10188ccc58cc9305fe79062dc9f71353567e3834b66891",
+  "cut": 123,
+  "facts": {
+    "topic": "Learned absolute positional embeddings as used in this lesson; not sinusoidal encoding or rotary embeddings.",
+    "currentExercise": "The three lookup/addition lines are unfilled. Preserve them as ellipses in all displayed code; do not reveal their implementation in narration or the final reply.",
+    "vocabularySize": 50257,
+    "embeddingWidth": 256,
+    "batchSize": 8,
+    "contextLength": 4,
+    "positionIds": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "sampleA": {
+      "batchIndex": 2,
+      "tokens": [
+        10899,
+        2138,
+        257,
+        7026
+      ],
+      "token257Position": 2
+    },
+    "sampleB": {
+      "batchIndex": 3,
+      "tokens": [
+        15632,
+        438,
+        2016,
+        257
+      ],
+      "token257Position": 3
+    },
+    "teachingClaims": [
+      "Both token occurrences select token-table row 257, so their token vectors match.",
+      "They select learned position rows 2 and 3; adding these gives different input vectors in the checked initialization.",
+      "Position index 0 does not mean a zero vector. Position rows are learned vectors, not literal position numbers.",
+      "Addition combines corresponding components and keeps width 256; it does not concatenate into width 512.",
+      "The same four position rows are reused for every sample; batch size 8 does not require eight position rows.",
+      "The [1,2] + [0.1,0.3] example is an explicitly simplified two-component example already supplied in the exercise, not actual values of token 257.",
+      "Symbolic labels such as E257, P2 and P3 stand for full 256-component vectors; explain that if used."
+    ]
+  },
+  "evidence": {
+    "actualBatch": [
+      [
+        40,
+        367,
+        2885,
+        1464
+      ],
+      [
+        1807,
+        3619,
+        402,
+        271
+      ],
+      [
+        10899,
+        2138,
+        257,
+        7026
+      ],
+      [
+        15632,
+        438,
+        2016,
+        257
+      ],
+      [
+        922,
+        5891,
+        1576,
+        438
+      ],
+      [
+        568,
+        340,
+        373,
+        645
+      ],
+      [
+        1049,
+        5975,
+        284,
+        502
+      ],
+      [
+        284,
+        3285,
+        326,
+        11
+      ]
+    ],
+    "tokenShape": [
+      8,
+      4,
+      256
+    ],
+    "positionShape": [
+      4,
+      256
+    ],
+    "outputShape": [
+      8,
+      4,
+      256
+    ],
+    "tokenTableShape": [
+      50257,
+      256
+    ],
+    "positionTableShape": [
+      4,
+      256
+    ],
+    "token257Indices": [
+      [
+        2,
+        2
+      ],
+      [
+        3,
+        3
+      ]
+    ],
+    "sameTokenVectors": true,
+    "sameCombinedVectors": false,
+    "positionsSharedAcrossEightSamples": true,
+    "toyAlreadyGivenInExercise": {
+      "token": [
+        1,
+        2
+      ],
+      "position": [
+        0.1,
+        0.3
+      ],
+      "sum": [
+        1.1,
+        2.3
+      ]
+    },
+    "torchVersion": "2.16.0+cu132",
+    "executed": true
+  },
+  "sourcePath": "data/chats/chat_mxndlj9h_f89a13d5.json"
+}

@@ -1,0 +1,156 @@
+{
+  "date": "2026-12-23",
+  "model": {
+    "provider": "openai-codex",
+    "id": "gpt-6.3-astra"
+  },
+  "thinkingLevel": "xhigh",
+  "durationSeconds": 71.467,
+  "resolution": [
+    1920,
+    1080
+  ],
+  "frameRate": "30/1",
+  "runs": [
+    {
+      "kind": "initial",
+      "modelCalls": 31,
+      "endToEndSeconds": 1266.05673475,
+      "inspections": 2,
+      "sourceUnchanged": true,
+      "scaffoldUnchanged": true,
+      "usage": {
+        "input": 172083,
+        "output": 25683,
+        "cacheRead": 3652352
+      }
+    },
+    {
+      "kind": "3d-revision",
+      "modelCalls": 34,
+      "endToEndSeconds": 1882.274262207,
+      "inspections": 2,
+      "sourceUnchanged": true,
+      "scaffoldUnchanged": true,
+      "usage": {
+        "input": 92189,
+        "output": 24696,
+        "cacheRead": 7263616
+      }
+    }
+  ],
+  "integrity": {
+    "originalSourceUnchanged": true,
+    "starterCompositionStillEmpty": true,
+    "bothLiveRunsPreservedBoilerplate": true,
+    "reviewedVideoMatchesServedVideo": true,
+    "reviewedVideoSha256": "299afb1049c9328616bf90328973b6586d05ae1cf9a8e6312c4e897161c2bafc",
+    "archiveMatchesServedFiles": {
+      "video.mp4": true,
+      "video.webm": true,
+      "captions.vtt": true,
+      "index.html": true,
+      "poster.jpg": true
+    },
+    "appTypecheck": true,
+    "boilerplateTypecheck": true,
+    "authoredProjectTypecheck": true,
+    "authoredProjectTestsPassed": 5
+  },
+  "browser": [
+    {
+      "viewport": {
+        "name": "desktop",
+        "width": 1440,
+        "height": 1000
+      },
+      "playback": {
+        "ended": true,
+        "currentTime": 71.474,
+        "elapsedSeconds": 71.56390000000596,
+        "stalls": 1,
+        "error": null
+      },
+      "captionsLoaded": 36,
+      "controls": {
+        "chapter": {
+          "target": 57.07,
+          "label": "0:57Token 257",
+          "passed": true
+        },
+        "slowReplay": {
+          "rate": 0.65,
+          "time": 48.53
+        },
+        "automaticNormalSpeedRestored": true
+      },
+      "pageErrors": [],
+      "byteRanges": true,
+      "overflow": false
+    },
+    {
+      "viewport": {
+        "name": "mobile",
+        "width": 390,
+        "height": 844
+      },
+      "playback": {
+        "ended": true,
+        "currentTime": 71.474,
+        "elapsedSeconds": 3.087300000011921,
+        "stalls": 1,
+        "error": null
+      },
+      "captionsLoaded": 36,
+      "controls": {
+        "chapter": {
+          "target": 57.07,
+          "label": "0:57Token 257",
+          "passed": true
+        },
+        "slowReplay": {
+          "rate": 0.65,
+          "time": 48.53
+        },
+        "automaticNormalSpeedRestored": true
+      },
+      "pageErrors": [],
+      "byteRanges": true,
+      "overflow": false
+    }
+  ],
+  "audio": {
+    "integratedLufs": -18.25,
+    "truePeakDbtp": -5.97,
+    "listeningReview": false
+  },
+  "mediaHashes": {
+    "video.mp4": "299afb1049c9328616bf90328973b6586d05ae1cf9a8e6312c4e897161c2bafc",
+    "video.webm": "252da7d65debcbde6dcb049366c7fa889b32a71da592642e8a49428278e37fa7",
+    "captions.vtt": "11027651507bc20766a1de78e343cc8a9a59daf5aa16d986f129e4c3c622eb72",
+    "index.html": "a25057126ea3f8acffb43b4098153c079b860c2b2e032becacbde22087e3b259",
+    "poster.jpg": "a27a083421ca687786faea38bbed87f07de7f0e47ea4accf5356fc6b58fd02ca"
+  },
+  "publicationValidation": {
+    "appTypecheck": true,
+    "boilerplateTypecheck": true,
+    "boilerplateTests": 3,
+    "archivedProjectTypecheck": true,
+    "archivedProjectTests": 5,
+    "replayApiImport": true,
+    "fixtureFactsUnchanged": true,
+    "archiveMediaHashesMatchReviewedExports": true,
+    "rerenderedFrames": {
+      "15": {
+        "structuralSimilarityToReviewedExport": 0.982722,
+        "threshold": 0.98
+      },
+      "1500": {
+        "structuralSimilarityToReviewedExport": 0.996086,
+        "threshold": 0.98
+      }
+    },
+    "stagedFiles": 73,
+    "rawChatsLogsDependenciesAndCachesExcluded": true
+  }
+}

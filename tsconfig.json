@@ -45,6 +45,7 @@
     "node_modules",
     "dist",
     ".next",
-    ".deploy"
+    ".deploy",
+    "experiments/video-boilerplate"
   ]
 }

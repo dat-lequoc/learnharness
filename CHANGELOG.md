@@ -117,3 +117,7 @@ Concise log of custom change requests and fixes layered on top of upstream `dat-
 ## 2026-12-21
 
 - Add learner-controlled, nested Roadmaps with linked lessons, reviewed AI and playlist drafts, and versioned Android sync in `plugins/roadmaps/`. Register the core plugin in `core-plugins.json`, test it in `.github/workflows/ci.yml`, and cover the plugin plus required lesson assets in `tests/desktop-payload.test.ts`.
+
+## 2026-12-23 — Freeform video authoring
+
+- Versioned the unrestricted Remotion authoring boilerplate and real Astra replay/verification tools, plus the approved positional-embedding example with exact source, narration, reviewed MP4/WebM, captions and player. Added `experiments/video-boilerplate/` and its isolated TypeScript exclusion; retained the requested approval-gate removal in `AGENTS.md`. Raw chats, model event logs and generated caches remain local.

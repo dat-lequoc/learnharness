@@ -1,0 +1,182 @@
+[
+  {
+    "start": 0.24,
+    "end": 2.205,
+    "text": "Today, cats chase dogs."
+  },
+  {
+    "start": 2.48,
+    "end": 4.397,
+    "text": "Today, dogs chase cats."
+  },
+  {
+    "start": 4.652,
+    "end": 5.602,
+    "text": "Same words."
+  },
+  {
+    "start": 5.602,
+    "end": 7.337,
+    "text": "Very different day for the cat."
+  },
+  {
+    "start": 7.732,
+    "end": 9.902,
+    "text": "Let's treat each word as one token."
+  },
+  {
+    "start": 9.902,
+    "end": 11.521,
+    "text": "Watch the word cats."
+  },
+  {
+    "start": 11.726,
+    "end": 14.156,
+    "text": "Its token embedding is a list of numbers."
+  },
+  {
+    "start": 14.156,
+    "end": 16.835,
+    "text": "Let's use just two, so we can see them."
+  },
+  {
+    "start": 17.06,
+    "end": 18.03,
+    "text": "Move the word,"
+  },
+  {
+    "start": 18.03,
+    "end": 19.865,
+    "text": "and those same numbers go with it."
+  },
+  {
+    "start": 20.1,
+    "end": 21.61,
+    "text": "So how can we tell the model"
+  },
+  {
+    "start": 21.61,
+    "end": 22.953,
+    "text": "where the word landed?"
+  },
+  {
+    "start": 23.208,
+    "end": 24.698,
+    "text": "In GPT-2,"
+  },
+  {
+    "start": 24.698,
+    "end": 27.038,
+    "text": "each spot gets its own list of numbers,"
+  },
+  {
+    "start": 27.038,
+    "end": 28.605,
+    "text": "learned during training."
+  },
+  {
+    "start": 28.75,
+    "end": 30.619,
+    "text": "That's a positional embedding."
+  },
+  {
+    "start": 30.814,
+    "end": 32.084,
+    "text": "We count from zero,"
+  },
+  {
+    "start": 32.084,
+    "end": 33.787,
+    "text": "so this is position one."
+  },
+  {
+    "start": 33.962,
+    "end": 35.452,
+    "text": "One is just the label."
+  },
+  {
+    "start": 35.452,
+    "end": 37.142,
+    "text": "The numbers stored here might be"
+  },
+  {
+    "start": 37.142,
+    "end": 39.815,
+    "text": "zero point one and zero point three."
+  },
+  {
+    "start": 40.06,
+    "end": 42.361,
+    "text": "Now add the matching numbers together."
+  },
+  {
+    "start": 42.506,
+    "end": 44.226,
+    "text": "One becomes one point one."
+  },
+  {
+    "start": 44.226,
+    "end": 46.031,
+    "text": "Two becomes two point three."
+  },
+  {
+    "start": 46.436,
+    "end": 49.073,
+    "text": "Watch what happens when the chase reverses."
+  },
+  {
+    "start": 49.208,
+    "end": 51.388,
+    "text": "The orange numbers move with the word."
+  },
+  {
+    "start": 51.388,
+    "end": 53.357,
+    "text": "The green ones stay with the spot."
+  },
+  {
+    "start": 53.512,
+    "end": 54.862,
+    "text": "So the same word now"
+  },
+  {
+    "start": 54.862,
+    "end": 56.725,
+    "text": "gives the model a different input."
+  },
+  {
+    "start": 57.11,
+    "end": 59.21,
+    "text": "In your batch, token 257"
+  },
+  {
+    "start": 59.21,
+    "end": 61.067,
+    "text": "shows up in two different spots."
+  },
+  {
+    "start": 61.312,
+    "end": 62.742,
+    "text": "It's the same idea,"
+  },
+  {
+    "start": 62.742,
+    "end": 65.042,
+    "text": "just with 256 numbers"
+  },
+  {
+    "start": 65.042,
+    "end": 66.205,
+    "text": "instead of two."
+  },
+  {
+    "start": 66.4,
+    "end": 68.4,
+    "text": "One vector carries both clues."
+  },
+  {
+    "start": 68.4,
+    "end": 70.477,
+    "text": "Which token, and where it sits."
+  }
+]
