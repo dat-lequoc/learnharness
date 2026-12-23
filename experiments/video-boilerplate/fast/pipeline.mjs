@@ -5,11 +5,13 @@ import {openBrowser,selectComposition,renderStill,renderMedia} from '@remotion/r
 import {mergeSubmission,cueFrames} from './contract.mjs';
 import {makeMedia,run,probe,hash} from './media.mjs';
 import {player} from './player.mjs';
+import {captureReview} from './capture.mjs';
 
 const root=path.resolve(import.meta.dirname,'..');
 export class FastProduction {
-  constructor({directory,publicDirectory,url,socketPath,voiceKey,onProgress=()=>{}}){
-    Object.assign(this,{directory,publicDirectory,url,socketPath,voiceKey,onProgress});
+  constructor({directory,publicDirectory,url,socketPath,voiceKey,reviewMode='renderer',renderScale=1,onProgress=()=>{}}){
+    Object.assign(this,{directory,publicDirectory,url,socketPath,voiceKey,reviewMode,renderScale,onProgress});
+    if(![1,2/3,.5].includes(renderScale))throw new Error('Supported export scales: 1, 2/3, 1/2.');
     this.revisions=[];this.submission=null;this.started=performance.now();this.current=null;this.phase='created';
   }
   elapsed(){return (performance.now()-this.started)/1000}
@@ -31,7 +33,7 @@ export class FastProduction {
       for(const [name,content] of Object.entries(submission.files)){const target=path.join(workspace,name);await fs.mkdir(path.dirname(target),{recursive:true});await fs.writeFile(target,content)}
       const placeholder={media:{fps:30,durationInFrames:30,duration:1,cues:{}},preview:false};
       await fs.writeFile(path.join(workspace,'src/media.json'),JSON.stringify(placeholder));
-      await fs.writeFile(path.join(workspace,'src/Root.tsx'),`import {Composition} from 'remotion';\nimport {Main} from './Main';\nimport {Narration,type FilmProps} from './runtime';\nimport data from './media.json';\nexport const Film=(props:FilmProps)=><><Main {...props}/><Narration/></>;\nexport const Root=()=> <Composition id="Film" component={Film} width={1920} height={1080} fps={30} durationInFrames={data.media.durationInFrames} defaultProps={data as FilmProps}/>;\n`);
+      await fs.writeFile(path.join(workspace,'src/Root.tsx'),`import {Composition} from 'remotion';\nimport {Main} from './Main';\nimport {Narration,RenderScale,type FilmProps} from './runtime';\nimport data from './media.json';\nexport const Film=(props:FilmProps)=><RenderScale.Provider value={props.renderScale??1}><Main {...props}/><Narration/></RenderScale.Provider>;\nexport const Root=()=> <Composition id="Film" component={Film} width={1920} height={1080} fps={30} durationInFrames={data.media.durationInFrames} defaultProps={data as FilmProps}/>;\n`);
       await fs.writeFile(path.join(workspace,'src/index.ts'),`import {registerRoot} from 'remotion';\nimport {Root} from './Root';\nregisterRoot(Root);\n`);
       await fs.writeFile(path.join(workspace,'submission.json'),JSON.stringify(submission,null,2));
       record.workspace=workspace;record.sourceHash=hash(JSON.stringify(submission.files));
@@ -46,13 +48,22 @@ export class FastProduction {
       if(results[1].status==='fulfilled'){record.speechRequests=results[1].value.speechRequests;record.speechCacheHits=results[1].value.cacheHits}
       if(failures.length)throw new Error(failures.map(f=>f.reason.stderr||f.reason.stdout||String(f.reason)).join('\n'));
       const {media,captions}=results[1].value;
-      const props={media,preview:false};await fs.writeFile(path.join(workspace,'src/media.json'),JSON.stringify(props,null,2));
+      const props={media,preview:false,renderScale:this.renderScale};await fs.writeFile(path.join(workspace,'src/media.json'),JSON.stringify(props,null,2));
       record.media=media;record.durationSeconds=media.duration;
       const buildStarted=performance.now();
       await player(workspace,this.publicDirectory,{title:submission.title,media,captions,revision});
       record.previewReadyAtSeconds=this.elapsed();
       this.current={revision,workspace,props,media,captions,submission};
       await this.status('reviewing','Preview · checking visuals',{revision});
+      if(this.reviewMode==='player'){
+        record.phases.buildSeconds=(performance.now()-buildStarted)/1000;
+        const reviewStarted=performance.now();
+        const review=await captureReview({url:this.url,directory:path.join(workspace,'review'),media,inspect:submission.inspect});
+        record.phases.reviewRenderSeconds=(performance.now()-reviewStarted)/1000;
+        this.current={...this.current,...review};
+        Object.assign(record,{ok:true,previewUrl:this.url,images:review.images,motionImages:review.motionImages,motionWindows:review.motionWindows,reviewFps:review.sampleFps,reviewRenderer:review.renderer});
+        return {ok:true,revision,previewUrl:this.url,durationSeconds:media.duration,technicalChecks:{typecheck:true,overviewFrames:review.images.length,encodedMotionWindows:review.motionWindows,reviewFps:review.sampleFps},media,images:review.images,motionImages:review.motionImages,limitation:'Review proxies are 10 FPS; final video is 30 FPS. No listening review.'};
+      }
       const serveUrl=await bundle({entryPoint:path.join(workspace,'src/index.ts'),publicDir:path.join(workspace,'public'),outDir:path.join(workspace,'.bundle')});
       record.phases.buildSeconds=(performance.now()-buildStarted)/1000;
       const chromiumOptions={gl:'swangle'};
@@ -95,16 +106,20 @@ export class FastProduction {
   }
   async export(){
     if(!this.current||!this.revisions.at(-1)?.ok)throw new Error('No technically valid revision to export.');
-    const started=performance.now(),{workspace,serveUrl,composition,props,chromiumOptions}=this.current;
+    const started=performance.now();
+    const {workspace,props}=this.current;
+    const chromiumOptions=this.current.chromiumOptions??{gl:'swangle'};
+    const serveUrl=this.current.serveUrl??await bundle({entryPoint:path.join(workspace,'src/index.ts'),publicDir:path.join(workspace,'public'),outDir:path.join(workspace,'.bundle')});
+    const composition=this.current.composition??await selectComposition({serveUrl,id:'Film',inputProps:props,chromiumOptions});
     await this.status('exporting','Ready to watch · preparing MP4 download');
     const output=path.join(workspace,'video.mp4');let last=-1;
-    await renderMedia({serveUrl,composition,inputProps:props,outputLocation:output,codec:'h264',concurrency:3,chromiumOptions,logLevel:'error',licenseKey:process.env.REMOTION_LICENSE_KEY??'free-license',isProduction:false,onProgress:({progress})=>{const step=Math.floor(progress*10);if(step!==last){last=step;this.onProgress({phase:'export-progress',progress:step/10,seconds:this.elapsed()})}}});
+    await renderMedia({serveUrl,composition,inputProps:props,outputLocation:output,codec:'h264',scale:this.renderScale,concurrency:3,chromiumOptions,logLevel:'error',licenseKey:process.env.REMOTION_LICENSE_KEY??'free-license',isProduction:false,onProgress:({progress})=>{const step=Math.floor(progress*10);if(step!==last){last=step;this.onProgress({phase:'export-progress',progress:step/10,seconds:this.elapsed()})}}});
     await run('ffmpeg',['-v','error','-i',output,'-f','null','-'],{timeout:120000,maxBuffer:2**20});
     const metadata=await probe(output);
     if(!metadata.streams.some(s=>s.codec_type==='audio'))throw new Error('Export has no narration track.');
     await fs.copyFile(output,path.join(this.publicDirectory,'video.mp4'));
-    const report={seconds:(performance.now()-started)/1000,readyAtSeconds:this.elapsed(),durationSeconds:Number(metadata.format.duration),bytes:(await fs.stat(output)).size,decoded:true,audio:true,sourceHash:this.revisions.at(-1).sourceHash};
+    const report={seconds:(performance.now()-started)/1000,readyAtSeconds:this.elapsed(),durationSeconds:Number(metadata.format.duration),bytes:(await fs.stat(output)).size,decoded:true,audio:true,width:metadata.streams.find(s=>s.codec_type==='video').width,height:metadata.streams.find(s=>s.codec_type==='video').height,renderScale:this.renderScale,sourceHash:this.revisions.at(-1).sourceHash};
     await fs.writeFile(path.join(this.directory,'export.json'),JSON.stringify(report,null,2));
-    await this.status('ready','Ready',{video:'video.mp4'});return report;
+    await this.status('ready',`Ready · ${report.height}p`,{video:'video.mp4',height:report.height});return report;
   }
 }

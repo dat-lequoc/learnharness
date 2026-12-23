@@ -1,0 +1,105 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:03.001
+Look for token two fifty-seven in these two
+
+2
+00:00:03.001 --> 00:00:06.003
+samples. It’s in position two here, but position
+
+3
+00:00:06.003 --> 00:00:07.128
+three down below.
+
+4
+00:00:07.528 --> 00:00:10.308
+Both copies point to the very same row
+
+5
+00:00:10.308 --> 00:00:13.088
+in the token table. Looking at those identical
+
+6
+00:00:13.088 --> 00:00:15.520
+vectors, could you tell which came later?
+
+7
+00:00:16.070 --> 00:00:18.566
+You need a clue about where each token
+
+8
+00:00:18.566 --> 00:00:21.062
+sits. So let the model learn a separate
+
+9
+00:00:21.062 --> 00:00:22.310
+vector for each position.
+
+10
+00:00:22.560 --> 00:00:25.786
+Even position zero gets one. Zero just names
+
+11
+00:00:25.786 --> 00:00:26.592
+the row.
+
+12
+00:00:26.822 --> 00:00:29.962
+Every sample starts counting from zero again. So
+
+13
+00:00:29.962 --> 00:00:33.102
+the same four position vectors serve all eight
+
+14
+00:00:33.102 --> 00:00:33.494
+samples.
+
+15
+00:00:33.834 --> 00:00:36.398
+How do we combine what and where? Try
+
+16
+00:00:36.398 --> 00:00:38.962
+adding two tiny vectors, one column at a
+
+17
+00:00:38.962 --> 00:00:39.282
+time.
+
+18
+00:00:39.482 --> 00:00:42.338
+One plus point one gives one point one.
+
+19
+00:00:42.518 --> 00:00:45.174
+Two plus point three gives two point three.
+
+20
+00:00:45.174 --> 00:00:46.502
+Still just two numbers.
+
+21
+00:00:46.772 --> 00:00:49.713
+The real vectors have two hundred fifty-six components.
+
+22
+00:00:49.713 --> 00:00:52.653
+Each pair gives one sum, so the width
+
+23
+00:00:52.653 --> 00:00:53.756
+stays the same.
+
+24
+00:00:54.006 --> 00:00:57.206
+Now watch what happens to two fifty-seven. Positions
+
+25
+00:00:57.206 --> 00:01:00.406
+two and three contribute different vectors, so the
+
+26
+00:01:00.406 --> 00:01:02.406
+model gets two distinct inputs.

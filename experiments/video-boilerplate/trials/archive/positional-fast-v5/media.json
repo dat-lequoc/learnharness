@@ -1,0 +1,67 @@
+{
+  "fps": 30,
+  "duration": 64.27600000000001,
+  "durationInFrames": 1929,
+  "cues": {
+    "find": {
+      "start": 0,
+      "speechEnd": 7.128,
+      "end": 7.5280000000000005,
+      "text": "Look for token two fifty-seven in these two samples. It\u2019s in position two here, but position three down below."
+    },
+    "lookup": {
+      "start": 7.5280000000000005,
+      "speechEnd": 15.52,
+      "end": 16.07,
+      "text": "Both copies point to the very same row in the token table. Looking at those identical vectors, could you tell which came later?"
+    },
+    "slot": {
+      "start": 16.07,
+      "speechEnd": 22.310000000000002,
+      "end": 22.560000000000002,
+      "text": "You need a clue about where each token sits. So let the model learn a separate vector for each position."
+    },
+    "zero": {
+      "start": 22.560000000000002,
+      "speechEnd": 26.592000000000002,
+      "end": 26.822000000000003,
+      "text": "Even position zero gets one. Zero just names the row."
+    },
+    "reuse": {
+      "start": 26.822000000000003,
+      "speechEnd": 33.494,
+      "end": 33.834,
+      "text": "Every sample starts counting from zero again. So the same four position vectors serve all eight samples."
+    },
+    "small": {
+      "start": 33.834,
+      "speechEnd": 39.282000000000004,
+      "end": 39.482000000000006,
+      "text": "How do we combine what and where? Try adding two tiny vectors, one column at a time."
+    },
+    "first": {
+      "start": 39.482000000000006,
+      "speechEnd": 42.33800000000001,
+      "end": 42.51800000000001,
+      "text": "One plus point one gives one point one."
+    },
+    "second": {
+      "start": 42.51800000000001,
+      "speechEnd": 46.50200000000001,
+      "end": 46.77200000000001,
+      "text": "Two plus point three gives two point three. Still just two numbers."
+    },
+    "real": {
+      "start": 46.77200000000001,
+      "speechEnd": 53.756000000000014,
+      "end": 54.006000000000014,
+      "text": "The real vectors have two hundred fifty-six components. Each pair gives one sum, so the width stays the same."
+    },
+    "finish": {
+      "start": 54.006000000000014,
+      "speechEnd": 62.40600000000001,
+      "end": 63.27600000000001,
+      "text": "Now watch what happens to two fifty-seven. Positions two and three contribute different vectors, so the model gets two distinct inputs."
+    }
+  }
+}

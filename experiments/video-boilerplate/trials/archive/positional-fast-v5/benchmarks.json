@@ -1,0 +1,148 @@
+{
+  "baseline": {
+    "firstPreviewSeconds": 326.329293711,
+    "approvedPreviewSeconds": 635.722259581,
+    "completedSeconds": 1064.538885555,
+    "modelCalls": 3,
+    "export": {
+      "seconds": 428.790145981,
+      "readyAtSeconds": 1064.5353677399999,
+      "durationSeconds": 69.035,
+      "bytes": 13730347,
+      "decoded": true,
+      "audio": true,
+      "sourceHash": "1e34be17bb2460884a553102bbdad7479da2b8bac83c379519d2edbdb42f5e05"
+    }
+  },
+  "failedAttempts": [
+    {
+      "trial": "positional-fast-v3",
+      "budgetClaims": 1,
+      "dispatchedInferenceRequests": 1,
+      "elapsedSeconds": 22.915624467,
+      "usage": [
+        {
+          "input": 2886,
+          "output": 739,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 154,
+          "totalTokens": 3625,
+          "cost": {
+            "input": 0.023087999999999997,
+            "output": 0.02956,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.052648,
+            "totalFromProvider": false
+          }
+        }
+      ],
+      "approved": false,
+      "sourceUnchanged": true,
+      "failure": "Context filter removed SDK system/tool declarations; model returned an outline, no submission."
+    },
+    {
+      "trial": "positional-fast-v4",
+      "budgetClaims": 1,
+      "dispatchedInferenceRequests": 0,
+      "elapsedSeconds": 0.523881605,
+      "usage": [
+        {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 0,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        }
+      ],
+      "approved": false,
+      "sourceUnchanged": true,
+      "failure": "Guard checked only top-level tools and blocked inline additional_tools before dispatch."
+    }
+  ],
+  "actualInferenceRequestsAcrossV3V4V5": 4,
+  "meshBatching": {
+    "accepted": false,
+    "results": [
+      {
+        "mode": "baseline",
+        "seconds": 30.395208657999994,
+        "frames": 90
+      },
+      {
+        "mode": "batched",
+        "seconds": 32.480362744,
+        "frames": 90
+      }
+    ]
+  },
+  "persistentReviewSameRobotFilm": {
+    "secondsIncludingBuild": 52.604176068,
+    "sampleFps": 30,
+    "motionWindows": [
+      [
+        19.6,
+        20.8
+      ],
+      [
+        38,
+        39.2
+      ],
+      [
+        57.3,
+        58.5
+      ]
+    ],
+    "errors": []
+  },
+  "robot720": {
+    "seconds": 529.320716347,
+    "readyAtSeconds": 560.299992589,
+    "durationSeconds": 69.035,
+    "bytes": 9352964,
+    "decoded": true,
+    "audio": true,
+    "width": 1280,
+    "height": 720,
+    "renderScale": 0.6666666666666666,
+    "sourceHash": "1e34be17bb2460884a553102bbdad7479da2b8bac83c379519d2edbdb42f5e05",
+    "modelCalls": 0,
+    "creativeSourceMatchesV2": true,
+    "videoSha256": "f4f49446a4e91558c2944fae572885f5308d4c1ba2c3268f24116e92a237c896",
+    "encodedReview": {
+      "window": [
+        7.3,
+        8.7
+      ],
+      "sampleFps": 5,
+      "finalStateSeconds": 67.5,
+      "listeningReview": false
+    }
+  },
+  "technicalSmoke": {
+    "seconds": 28.979902916000004,
+    "readyAtSeconds": 34.030788151,
+    "durationSeconds": 5.013,
+    "bytes": 335139,
+    "decoded": true,
+    "audio": true,
+    "width": 1280,
+    "height": 720,
+    "renderScale": 0.6666666666666666,
+    "sourceHash": "f0de5903b363222d8c375030e9d03b629006a865bb3ce4dc764ef7d1b762eaa1"
+  },
+  "limits": [
+    "Single observed runs, not controlled averages.",
+    "V5 changes several settings and visual complexity together.",
+    "Lower resolution did not demonstrate faster 3D export.",
+    "Hardware acceleration was not benchmarked."
+  ]
+}

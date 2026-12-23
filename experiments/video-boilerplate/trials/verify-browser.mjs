@@ -5,7 +5,7 @@ import {parseArgs} from 'node:util';
 import {execFileSync} from 'node:child_process';
 import puppeteer from 'puppeteer-core';
 
-const {values}=parseArgs({options:{project:{type:'string'},url:{type:'string'},out:{type:'string'}}});
+const {values}=parseArgs({options:{project:{type:'string'},url:{type:'string'},out:{type:'string'},width:{type:'string'},height:{type:'string'}}});
 if(!values.project||!values.url||!process.env.CHROME_PATH)throw new Error('Supply --project, --url and CHROME_PATH.');
 const project=path.resolve(values.project),output=path.resolve(values.out??path.join(project,'out/browser-check'));
 await fs.mkdir(output,{recursive:true});
@@ -13,7 +13,7 @@ const mp4=path.join(project,'out/video.mp4');
 const probe=JSON.parse(execFileSync('ffprobe',['-v','error','-show_format','-show_streams','-of','json',mp4],{encoding:'utf8'}));
 const videoStream=probe.streams.find(s=>s.codec_type==='video'),audioStream=probe.streams.find(s=>s.codec_type==='audio');
 assert.ok(videoStream&&audioStream,'A narrated export needs video and audio');
-assert.equal(videoStream.width,1920);assert.equal(videoStream.height,1080);
+assert.equal(videoStream.width,Number(values.width??1920));assert.equal(videoStream.height,Number(values.height??1080));
 const duration=Number(probe.format.duration);assert.ok(duration>5);
 execFileSync('ffmpeg',['-v','error','-i',mp4,'-f','null','-'],{timeout:120000,maxBuffer:1024*1024});
 // FFmpeg's measurement report is on stderr.
@@ -35,7 +35,7 @@ try {
     const initial=await page.evaluate(()=>{
       const video=document.querySelector('video');return {error:video.error?.message??null,width:video.videoWidth,height:video.videoHeight,duration:video.duration,currentSrc:video.currentSrc,overflow:document.documentElement.scrollWidth>innerWidth+1,sources:[...video.querySelectorAll('source')].map(s=>({src:s.src,type:s.type}))};
     });
-    assert.equal(initial.error,null);assert.equal(initial.width,1920);assert.equal(initial.height,1080);assert.ok(Math.abs(initial.duration-duration)<.25);assert.equal(initial.overflow,false);
+    assert.equal(initial.error,null);assert.equal(initial.width,videoStream.width);assert.equal(initial.height,videoStream.height);assert.ok(Math.abs(initial.duration-duration)<.25);assert.equal(initial.overflow,false);
     const seekTimes=[duration*.1,duration*.45,duration*.8];
     const seeks=[];
     for(const time of seekTimes) {

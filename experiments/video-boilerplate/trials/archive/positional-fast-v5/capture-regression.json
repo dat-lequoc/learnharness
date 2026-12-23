@@ -1,0 +1,34 @@
+[
+  {
+    "name": "v5",
+    "captured": {
+      "visible": {
+        "main": true,
+        "heading": true,
+        "footer": true
+      },
+      "shellTitleHidden": true,
+      "width": 1920,
+      "height": 1080,
+      "frame": 988
+    },
+    "normalTitleVisible": true,
+    "pageErrors": []
+  },
+  {
+    "name": "robots720",
+    "captured": {
+      "visible": {
+        "main": true,
+        "heading": true,
+        "footer": true
+      },
+      "shellTitleHidden": true,
+      "width": 1920,
+      "height": 1080,
+      "frame": 240
+    },
+    "normalTitleVisible": true,
+    "pageErrors": []
+  }
+]

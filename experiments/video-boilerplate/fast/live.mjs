@@ -3,6 +3,7 @@ import {appendFileSync} from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {Type} from 'typebox';
+import {normalizeContext,getCurrentTools,getCurrentSystemPrompt} from '@earendil-works/pi-ai';
 import {handleChatRequest} from '../../../src/server/chat-handler.ts';
 import {createTeacherAgent} from '../../../src/agent/teacher-agent.ts';
 import {stores} from '../../../src/server/stores.ts';
@@ -14,6 +15,7 @@ import {FastProduction} from './pipeline.mjs';
 import {ModelBudget} from './contract.mjs';
 import {hash} from './media.mjs';
 import {fastGuide} from './guide.mjs';
+import {videoMessages} from './context.mjs';
 
 const root=path.resolve(import.meta.dirname,'..'),repo=path.resolve(root,'../..');
 const id=process.argv[2]??'positional-fast-v1';
@@ -29,7 +31,15 @@ const fixture=JSON.parse(await fs.readFile(path.join(root,'trials/fixtures/posit
 const sourcePath=path.resolve(repo,fixture.sourcePath),sourceRaw=await fs.readFile(sourcePath,'utf8');
 if(hash(sourceRaw)!==fixture.sourceSha256)throw new Error('Source changed; refresh the verified lesson evidence.');
 const original=JSON.parse(sourceRaw),chatId='chat_fast_'+id.replaceAll('-','_')+'_'+randomUUID().slice(0,8);
-const record={...original,id:chatId,title:'Bounded video trial · '+id,messages:original.messages.slice(0,fixture.cut),turns:[],extractions:[],sideChats:[]};
+const thinkingLevel=process.env.VIDEO_THINKING??original.settings.thinkingLevel;
+if(!['off','minimal','low','medium','high','xhigh'].includes(thinkingLevel))throw new Error('Invalid VIDEO_THINKING.');
+const contextMode=process.env.VIDEO_CONTEXT??'full';
+if(!['full','lesson'].includes(contextMode))throw new Error('Invalid VIDEO_CONTEXT.');
+const reviewMode=process.env.VIDEO_REVIEW_MODE??'renderer';
+if(!['renderer','player'].includes(reviewMode))throw new Error('Invalid VIDEO_REVIEW_MODE.');
+if(!['1080','720','540'].includes(process.env.VIDEO_RENDER_HEIGHT??'1080'))throw new Error('Invalid VIDEO_RENDER_HEIGHT.');
+const renderScale=process.env.VIDEO_RENDER_HEIGHT==='720'?2/3:process.env.VIDEO_RENDER_HEIGHT==='540'?.5:1;
+const record={...original,settings:{...original.settings,thinkingLevel},id:chatId,title:'Bounded video trial · '+id,messages:original.messages.slice(0,fixture.cut),turns:[],extractions:[],sideChats:[]};
 await fs.mkdir(PATHS.chats,{recursive:true});
 await fs.writeFile(path.join(PATHS.chats,chatId+'.json'),JSON.stringify(record));
 const model=original.settings.model;
@@ -38,11 +48,11 @@ const pending=pendingPluginQuestionOf(record.messages);
 if(pending){const additions=preparePluginQuestionDismissal(record,{type:'dismiss-plugin-question',questionId:pending.questionId,occurrence:pending.occurrence});stores.chatStore.saveMessages(chatId,[...record.messages,...additions])}
 const guide=fastGuide(fixture,await fs.readFile(path.join(import.meta.dirname,'runtime.tsx'),'utf8'));
 const started=performance.now(),budget=new ModelBudget(3),requests=[],events=[];
-const receipt={id,chatId,sourceChat:original.id,sourceSha256:fixture.sourceSha256,model,thinkingLevel:original.settings.thinkingLevel,normalChatHandler:true,normalTeacherPrompt:true,explicitVideoOnlyToolRegistry:true,callBudget:3,previewUrl:url,startedAt:new Date().toISOString()};
+const receipt={id,chatId,sourceChat:original.id,sourceSha256:fixture.sourceSha256,model,thinkingLevel,contextMode,reviewMode,renderScale,normalChatHandler:true,normalTeacherPrompt:true,explicitVideoOnlyToolRegistry:true,callBudget:3,previewUrl:url,startedAt:new Date().toISOString()};
 await fs.writeFile(path.join(directory,'started.json'),JSON.stringify(receipt,null,2));
 await fs.writeFile(path.join(directory,'guide.txt'),guide);
 const progress=event=>{const data={...event,seconds:(performance.now()-started)/1000};appendFileSync(path.join(directory,'progress.jsonl'),JSON.stringify(data)+'\n');console.log(JSON.stringify(data))};
-const production=new FastProduction({directory:path.join(directory,'production'),publicDirectory:path.join(publicRoot,'fast',id),url,socketPath:process.env.KOKORO_SOCKET,voiceKey:process.env.KOKORO_CACHE_KEY,onProgress:progress});
+const production=new FastProduction({directory:path.join(directory,'production'),publicDirectory:path.join(publicRoot,'fast',id),url,socketPath:process.env.KOKORO_SOCKET,voiceKey:process.env.KOKORO_CACHE_KEY,reviewMode,renderScale,onProgress:progress});
 const schema=Type.Object({
   title:Type.Optional(Type.String()),
   files:Type.Array(Type.Object({path:Type.String(),content:Type.Union([Type.String(),Type.Null()])},{additionalProperties:false})),
@@ -64,9 +74,18 @@ try {
   const ack=await handleChatRequest(new Request('http://localhost/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chatId,input:{type:'text',text:request}})}),opts=>{
     const base=opts.engine;
     const engine={...base,streamFn:(activeModel,context,options)=>{
-      const call=budget.claim();const sent={...context,systemPrompt:context.systemPrompt+'\n\n---\n\n'+guide};
-      requests.push({call,atSeconds:(performance.now()-started)/1000,model:{provider:activeModel.provider,id:activeModel.id},messageCount:sent.messages.length,systemCharacters:sent.systemPrompt.length});
-      console.log('Astra request',call);return base.streamFn(activeModel,sent,{...options,maxTokens:20000,maxRetries:0});
+      const call=budget.claim();const sent=normalizeContext({messages:contextMode==='lesson'?videoMessages(context.messages,request):context.messages,systemPrompt:guide});
+      const names=getCurrentTools(sent.messages).map(t=>t.name);
+      if(!names.includes('submit_video'))throw new Error('Video production tool missing from normalized context.');
+      requests.push({call,atSeconds:(performance.now()-started)/1000,model:{provider:activeModel.provider,id:activeModel.id},reasoning:base.level,toolNames:names,originalMessageCount:context.messages.length,messageCount:sent.messages.length,systemCharacters:getCurrentSystemPrompt(sent.messages).length});
+      console.log('Astra request',call);return base.streamFn(activeModel,sent,{...options,maxTokens:20000,maxRetries:0,onPayload:async(payload,target)=>{
+        const outgoing=await options?.onPayload?.(payload,target)??payload;
+        const declarations=[...(outgoing.tools??[]),...(outgoing.input??[]).filter(item=>item.type==='additional_tools').flatMap(item=>item.tools??[])];
+        const names=declarations.map(t=>t.name??t.function?.name);
+        progress({phase:'request-tools',call,toolNames:names});
+        if(!names.includes('submit_video')){requests.at(-1).blockedBeforeDispatch=true;throw new Error('Video production tool missing from provider payload.')}
+        return outgoing;
+      }});
     }};
     instance=createTeacherAgent({chatId,chatStore:stores.chatStore,jobStore:stores.jobStore,spawn:()=>{throw new Error('Unexpected extra agent job')},searchAvailable:false,accessMode:'read-only'},{...opts,engine,tools:{submit_video:tool}});
     instance.subscribe(event=>{if(event.type==='message_end'){

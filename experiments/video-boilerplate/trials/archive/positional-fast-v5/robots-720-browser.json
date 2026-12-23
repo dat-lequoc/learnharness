@@ -1,0 +1,484 @@
+{
+  "actualMP4FullyDecoded": true,
+  "duration": 69.035,
+  "width": 1280,
+  "height": 720,
+  "frameRate": "30/1",
+  "videoCodec": "h264",
+  "audioCodec": "aac",
+  "measuredLoudness": {
+    "input_i": "-18.34",
+    "input_tp": "-5.98",
+    "input_lra": "2.70",
+    "input_thresh": "-28.70",
+    "output_i": "-18.11",
+    "output_tp": "-5.69",
+    "output_lra": "2.50",
+    "output_thresh": "-28.46",
+    "normalization_type": "dynamic",
+    "target_offset": "0.11"
+  },
+  "browser": [
+    {
+      "viewport": {
+        "name": "desktop",
+        "width": 1440,
+        "height": 1000
+      },
+      "initial": {
+        "error": null,
+        "width": 1280,
+        "height": 720,
+        "duration": 69.035,
+        "currentSrc": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+        "overflow": false,
+        "sources": []
+      },
+      "seeks": [
+        {
+          "time": 6.9035,
+          "readyState": 4
+        },
+        {
+          "time": 31.065749,
+          "readyState": 4
+        },
+        {
+          "time": 55.228,
+          "readyState": 4
+        }
+      ],
+      "captions": {
+        "readyState": 2,
+        "cues": [
+          {
+            "start": 0,
+            "end": 2.731,
+            "text": "Look at token two fifty-seven in your batch."
+          },
+          {
+            "start": 2.731,
+            "end": 5.461,
+            "text": "In one sample, it’s third. In the other,"
+          },
+          {
+            "start": 5.461,
+            "end": 6.144,
+            "text": "it’s last."
+          },
+          {
+            "start": 6.434,
+            "end": 9.17,
+            "text": "Now hide the other tokens. From the token"
+          },
+          {
+            "start": 9.17,
+            "end": 11.906,
+            "text": "vectors alone, could you tell which came last?"
+          },
+          {
+            "start": 12.456,
+            "end": 15.822,
+            "text": "No. Both copies read row two fifty-seven from"
+          },
+          {
+            "start": 15.822,
+            "end": 19.187,
+            "text": "the token table. All two hundred fifty-six numbers"
+          },
+          {
+            "start": 19.187,
+            "end": 19.608,
+            "text": "match."
+          },
+          {
+            "start": 19.988,
+            "end": 23.08,
+            "text": "So give each position its own vector, too."
+          },
+          {
+            "start": 23.08,
+            "end": 26.172,
+            "text": "That’s a positional embedding. The model learns those"
+          },
+          {
+            "start": 26.172,
+            "end": 27.332,
+            "text": "numbers during training."
+          },
+          {
+            "start": 27.552,
+            "end": 30.831,
+            "text": "Counting from zero, one copy gets position two."
+          },
+          {
+            "start": 30.831,
+            "end": 32.88,
+            "text": "The other gets position three."
+          },
+          {
+            "start": 33.13,
+            "end": 35.983,
+            "text": "The count restarts for each sample, so all"
+          },
+          {
+            "start": 35.983,
+            "end": 38.122,
+            "text": "eight share those four position vectors."
+          },
+          {
+            "start": 38.392,
+            "end": 41.405,
+            "text": "How can we include position without making the"
+          },
+          {
+            "start": 41.405,
+            "end": 43.288,
+            "text": "vector wider? Add matching numbers."
+          },
+          {
+            "start": 43.448,
+            "end": 46.52,
+            "text": "Try just two components. One plus zero point"
+          },
+          {
+            "start": 46.52,
+            "end": 48.44,
+            "text": "one gives one point one."
+          },
+          {
+            "start": 48.62,
+            "end": 51.436,
+            "text": "Two plus zero point three gives two point"
+          },
+          {
+            "start": 51.436,
+            "end": 51.788,
+            "text": "three."
+          },
+          {
+            "start": 52.078,
+            "end": 54.945,
+            "text": "Each pair gives one number. So the real"
+          },
+          {
+            "start": 54.945,
+            "end": 57.454,
+            "text": "vectors stay two hundred fifty-six numbers wide."
+          },
+          {
+            "start": 57.704,
+            "end": 60.466,
+            "text": "Back in your batch, the token vectors match,"
+          },
+          {
+            "start": 60.466,
+            "end": 62.192,
+            "text": "but the position vectors differ."
+          },
+          {
+            "start": 62.342,
+            "end": 65.311,
+            "text": "That’s how the same token reaches the transformer"
+          },
+          {
+            "start": 65.311,
+            "end": 67.166,
+            "text": "with two different input vectors."
+          }
+        ]
+      },
+      "controls": {},
+      "playback": {
+        "ended": true,
+        "currentTime": 69.035,
+        "elapsedSeconds": 69.10729999998212,
+        "stalls": 1,
+        "error": null,
+        "decodedFrames": 2631,
+        "droppedFrames": 0
+      },
+      "pageErrors": [],
+      "networkErrors": [
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        }
+      ],
+      "byteRanges": true
+    },
+    {
+      "viewport": {
+        "name": "mobile",
+        "width": 390,
+        "height": 844
+      },
+      "initial": {
+        "error": null,
+        "width": 1280,
+        "height": 720,
+        "duration": 69.035,
+        "currentSrc": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+        "overflow": false,
+        "sources": []
+      },
+      "seeks": [
+        {
+          "time": 6.9035,
+          "readyState": 4
+        },
+        {
+          "time": 31.065749,
+          "readyState": 4
+        },
+        {
+          "time": 55.228,
+          "readyState": 4
+        }
+      ],
+      "captions": {
+        "readyState": 2,
+        "cues": [
+          {
+            "start": 0,
+            "end": 2.731,
+            "text": "Look at token two fifty-seven in your batch."
+          },
+          {
+            "start": 2.731,
+            "end": 5.461,
+            "text": "In one sample, it’s third. In the other,"
+          },
+          {
+            "start": 5.461,
+            "end": 6.144,
+            "text": "it’s last."
+          },
+          {
+            "start": 6.434,
+            "end": 9.17,
+            "text": "Now hide the other tokens. From the token"
+          },
+          {
+            "start": 9.17,
+            "end": 11.906,
+            "text": "vectors alone, could you tell which came last?"
+          },
+          {
+            "start": 12.456,
+            "end": 15.822,
+            "text": "No. Both copies read row two fifty-seven from"
+          },
+          {
+            "start": 15.822,
+            "end": 19.187,
+            "text": "the token table. All two hundred fifty-six numbers"
+          },
+          {
+            "start": 19.187,
+            "end": 19.608,
+            "text": "match."
+          },
+          {
+            "start": 19.988,
+            "end": 23.08,
+            "text": "So give each position its own vector, too."
+          },
+          {
+            "start": 23.08,
+            "end": 26.172,
+            "text": "That’s a positional embedding. The model learns those"
+          },
+          {
+            "start": 26.172,
+            "end": 27.332,
+            "text": "numbers during training."
+          },
+          {
+            "start": 27.552,
+            "end": 30.831,
+            "text": "Counting from zero, one copy gets position two."
+          },
+          {
+            "start": 30.831,
+            "end": 32.88,
+            "text": "The other gets position three."
+          },
+          {
+            "start": 33.13,
+            "end": 35.983,
+            "text": "The count restarts for each sample, so all"
+          },
+          {
+            "start": 35.983,
+            "end": 38.122,
+            "text": "eight share those four position vectors."
+          },
+          {
+            "start": 38.392,
+            "end": 41.405,
+            "text": "How can we include position without making the"
+          },
+          {
+            "start": 41.405,
+            "end": 43.288,
+            "text": "vector wider? Add matching numbers."
+          },
+          {
+            "start": 43.448,
+            "end": 46.52,
+            "text": "Try just two components. One plus zero point"
+          },
+          {
+            "start": 46.52,
+            "end": 48.44,
+            "text": "one gives one point one."
+          },
+          {
+            "start": 48.62,
+            "end": 51.436,
+            "text": "Two plus zero point three gives two point"
+          },
+          {
+            "start": 51.436,
+            "end": 51.788,
+            "text": "three."
+          },
+          {
+            "start": 52.078,
+            "end": 54.945,
+            "text": "Each pair gives one number. So the real"
+          },
+          {
+            "start": 54.945,
+            "end": 57.454,
+            "text": "vectors stay two hundred fifty-six numbers wide."
+          },
+          {
+            "start": 57.704,
+            "end": 60.466,
+            "text": "Back in your batch, the token vectors match,"
+          },
+          {
+            "start": 60.466,
+            "end": 62.192,
+            "text": "but the position vectors differ."
+          },
+          {
+            "start": 62.342,
+            "end": 65.311,
+            "text": "That’s how the same token reaches the transformer"
+          },
+          {
+            "start": 65.311,
+            "end": 67.166,
+            "text": "with two different input vectors."
+          }
+        ]
+      },
+      "controls": {},
+      "playback": {
+        "ended": true,
+        "currentTime": 69.035,
+        "elapsedSeconds": 3.3270999999940396,
+        "stalls": 1,
+        "error": null,
+        "decodedFrames": 881,
+        "droppedFrames": 0
+      },
+      "pageErrors": [],
+      "networkErrors": [
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-robots-720/video.mp4",
+          "error": "net::ERR_ABORTED"
+        }
+      ],
+      "byteRanges": true
+    }
+  ],
+  "listeningReview": false
+}

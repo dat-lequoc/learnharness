@@ -1,0 +1,438 @@
+{
+  "actualMP4FullyDecoded": true,
+  "duration": 64.32,
+  "width": 1280,
+  "height": 720,
+  "frameRate": "30/1",
+  "videoCodec": "h264",
+  "audioCodec": "aac",
+  "measuredLoudness": {
+    "input_i": "-18.13",
+    "input_tp": "-5.98",
+    "input_lra": "2.60",
+    "input_thresh": "-28.49",
+    "output_i": "-18.02",
+    "output_tp": "-5.51",
+    "output_lra": "1.80",
+    "output_thresh": "-28.37",
+    "normalization_type": "dynamic",
+    "target_offset": "0.02"
+  },
+  "browser": [
+    {
+      "viewport": {
+        "name": "desktop",
+        "width": 1440,
+        "height": 1000
+      },
+      "initial": {
+        "error": null,
+        "width": 1280,
+        "height": 720,
+        "duration": 64.32,
+        "currentSrc": "http://localhost:44762/fast/positional-fast-v5/video.mp4",
+        "overflow": false,
+        "sources": []
+      },
+      "seeks": [
+        {
+          "time": 6.431999,
+          "readyState": 4
+        },
+        {
+          "time": 28.944,
+          "readyState": 4
+        },
+        {
+          "time": 51.455999,
+          "readyState": 4
+        }
+      ],
+      "captions": {
+        "readyState": 2,
+        "cues": [
+          {
+            "start": 0,
+            "end": 3.001,
+            "text": "Look for token two fifty-seven in these two"
+          },
+          {
+            "start": 3.001,
+            "end": 6.003,
+            "text": "samples. It’s in position two here, but position"
+          },
+          {
+            "start": 6.003,
+            "end": 7.128,
+            "text": "three down below."
+          },
+          {
+            "start": 7.528,
+            "end": 10.308,
+            "text": "Both copies point to the very same row"
+          },
+          {
+            "start": 10.308,
+            "end": 13.088,
+            "text": "in the token table. Looking at those identical"
+          },
+          {
+            "start": 13.088,
+            "end": 15.52,
+            "text": "vectors, could you tell which came later?"
+          },
+          {
+            "start": 16.07,
+            "end": 18.566,
+            "text": "You need a clue about where each token"
+          },
+          {
+            "start": 18.566,
+            "end": 21.062,
+            "text": "sits. So let the model learn a separate"
+          },
+          {
+            "start": 21.062,
+            "end": 22.31,
+            "text": "vector for each position."
+          },
+          {
+            "start": 22.56,
+            "end": 25.786,
+            "text": "Even position zero gets one. Zero just names"
+          },
+          {
+            "start": 25.786,
+            "end": 26.592,
+            "text": "the row."
+          },
+          {
+            "start": 26.822,
+            "end": 29.962,
+            "text": "Every sample starts counting from zero again. So"
+          },
+          {
+            "start": 29.962,
+            "end": 33.102,
+            "text": "the same four position vectors serve all eight"
+          },
+          {
+            "start": 33.102,
+            "end": 33.494,
+            "text": "samples."
+          },
+          {
+            "start": 33.834,
+            "end": 36.398,
+            "text": "How do we combine what and where? Try"
+          },
+          {
+            "start": 36.398,
+            "end": 38.962,
+            "text": "adding two tiny vectors, one column at a"
+          },
+          {
+            "start": 38.962,
+            "end": 39.282,
+            "text": "time."
+          },
+          {
+            "start": 39.482,
+            "end": 42.338,
+            "text": "One plus point one gives one point one."
+          },
+          {
+            "start": 42.518,
+            "end": 45.174,
+            "text": "Two plus point three gives two point three."
+          },
+          {
+            "start": 45.174,
+            "end": 46.502,
+            "text": "Still just two numbers."
+          },
+          {
+            "start": 46.772,
+            "end": 49.713,
+            "text": "The real vectors have two hundred fifty-six components."
+          },
+          {
+            "start": 49.713,
+            "end": 52.653,
+            "text": "Each pair gives one sum, so the width"
+          },
+          {
+            "start": 52.653,
+            "end": 53.756,
+            "text": "stays the same."
+          },
+          {
+            "start": 54.006,
+            "end": 57.206,
+            "text": "Now watch what happens to two fifty-seven. Positions"
+          },
+          {
+            "start": 57.206,
+            "end": 60.406,
+            "text": "two and three contribute different vectors, so the"
+          },
+          {
+            "start": 60.406,
+            "end": 62.406,
+            "text": "model gets two distinct inputs."
+          }
+        ]
+      },
+      "controls": {},
+      "playback": {
+        "ended": true,
+        "currentTime": 64.32,
+        "elapsedSeconds": 64.39559999999403,
+        "stalls": 1,
+        "error": null,
+        "decodedFrames": 2394,
+        "droppedFrames": 0
+      },
+      "pageErrors": [],
+      "networkErrors": [
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v5/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v5/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v5/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v5/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v5/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v5/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v5/video.mp4",
+          "error": "net::ERR_ABORTED"
+        }
+      ],
+      "byteRanges": true
+    },
+    {
+      "viewport": {
+        "name": "mobile",
+        "width": 390,
+        "height": 844
+      },
+      "initial": {
+        "error": null,
+        "width": 1280,
+        "height": 720,
+        "duration": 64.32,
+        "currentSrc": "http://localhost:44762/fast/positional-fast-v5/video.mp4",
+        "overflow": false,
+        "sources": []
+      },
+      "seeks": [
+        {
+          "time": 6.431999,
+          "readyState": 4
+        },
+        {
+          "time": 28.944,
+          "readyState": 4
+        },
+        {
+          "time": 51.455999,
+          "readyState": 4
+        }
+      ],
+      "captions": {
+        "readyState": 2,
+        "cues": [
+          {
+            "start": 0,
+            "end": 3.001,
+            "text": "Look for token two fifty-seven in these two"
+          },
+          {
+            "start": 3.001,
+            "end": 6.003,
+            "text": "samples. It’s in position two here, but position"
+          },
+          {
+            "start": 6.003,
+            "end": 7.128,
+            "text": "three down below."
+          },
+          {
+            "start": 7.528,
+            "end": 10.308,
+            "text": "Both copies point to the very same row"
+          },
+          {
+            "start": 10.308,
+            "end": 13.088,
+            "text": "in the token table. Looking at those identical"
+          },
+          {
+            "start": 13.088,
+            "end": 15.52,
+            "text": "vectors, could you tell which came later?"
+          },
+          {
+            "start": 16.07,
+            "end": 18.566,
+            "text": "You need a clue about where each token"
+          },
+          {
+            "start": 18.566,
+            "end": 21.062,
+            "text": "sits. So let the model learn a separate"
+          },
+          {
+            "start": 21.062,
+            "end": 22.31,
+            "text": "vector for each position."
+          },
+          {
+            "start": 22.56,
+            "end": 25.786,
+            "text": "Even position zero gets one. Zero just names"
+          },
+          {
+            "start": 25.786,
+            "end": 26.592,
+            "text": "the row."
+          },
+          {
+            "start": 26.822,
+            "end": 29.962,
+            "text": "Every sample starts counting from zero again. So"
+          },
+          {
+            "start": 29.962,
+            "end": 33.102,
+            "text": "the same four position vectors serve all eight"
+          },
+          {
+            "start": 33.102,
+            "end": 33.494,
+            "text": "samples."
+          },
+          {
+            "start": 33.834,
+            "end": 36.398,
+            "text": "How do we combine what and where? Try"
+          },
+          {
+            "start": 36.398,
+            "end": 38.962,
+            "text": "adding two tiny vectors, one column at a"
+          },
+          {
+            "start": 38.962,
+            "end": 39.282,
+            "text": "time."
+          },
+          {
+            "start": 39.482,
+            "end": 42.338,
+            "text": "One plus point one gives one point one."
+          },
+          {
+            "start": 42.518,
+            "end": 45.174,
+            "text": "Two plus point three gives two point three."
+          },
+          {
+            "start": 45.174,
+            "end": 46.502,
+            "text": "Still just two numbers."
+          },
+          {
+            "start": 46.772,
+            "end": 49.713,
+            "text": "The real vectors have two hundred fifty-six components."
+          },
+          {
+            "start": 49.713,
+            "end": 52.653,
+            "text": "Each pair gives one sum, so the width"
+          },
+          {
+            "start": 52.653,
+            "end": 53.756,
+            "text": "stays the same."
+          },
+          {
+            "start": 54.006,
+            "end": 57.206,
+            "text": "Now watch what happens to two fifty-seven. Positions"
+          },
+          {
+            "start": 57.206,
+            "end": 60.406,
+            "text": "two and three contribute different vectors, so the"
+          },
+          {
+            "start": 60.406,
+            "end": 62.406,
+            "text": "model gets two distinct inputs."
+          }
+        ]
+      },
+      "controls": {},
+      "playback": {
+        "ended": true,
+        "currentTime": 64.32,
+        "elapsedSeconds": 3.3992000000178813,
+        "stalls": 1,
+        "error": null,
+        "decodedFrames": 740,
+        "droppedFrames": 0
+      },
+      "pageErrors": [],
+      "networkErrors": [
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v5/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v5/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v5/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v5/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v5/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v5/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v5/video.mp4",
+          "error": "net::ERR_ABORTED"
+        }
+      ],
+      "byteRanges": true
+    }
+  ],
+  "listeningReview": false
+}

@@ -1,0 +1,92 @@
+{
+  "title": "One token, two places • Learned positional embeddings",
+  "files": {
+    "src/Main.tsx": "import React from 'react';\nimport {useCurrentFrame} from 'remotion';\nimport type {FilmProps} from './runtime';\nconst ink='#202339',paper='#faf6eb',red='#cf4025',blue='#165ac8',purple='#7041bc',grey='#646578',rule='#d7d3c9';\nconst batch=[[40,367,2885,1464],[1807,3619,402,271],[10899,2138,257,7026],[15632,438,2016,257],[922,5891,1576,438],[568,340,373,645],[1049,5975,284,502],[284,3285,326,11]];\nconst ix=(n:number)=>Array.from({length:n},(_,i)=>i);\nconst ease=(x:number)=>{let a=Math.min(1,Math.max(0,x));return a*a*(3-2*a)};\nconst mix=(a:number,b:number,p:number)=>a+(b-a)*p;\nconst val=(i:number,k:number)=>{const a=Math.sin((i+1)*13.351+(k+7)*55.3)*13467;return a-Math.floor(a)};\nfunction txt(x:number,y:number,label:React.ReactNode,size=44,color=ink,anchor:'middle'|'start'|'end'='middle',weight=700){return <text x={x} y={y} fill={color} fontSize={size} fontWeight={weight} textAnchor={anchor} dy='.345em'>{label}</text>}\nfunction tag(x:number,y:number,s:string,color=grey,anchor:'middle'|'start'|'end'='middle'){return <g letterSpacing='3'>{txt(x,y,s,28,color,anchor,800)}</g>}\nconst plates=ix(7).map(k=><g id={'plate'+k} key={k}><rect width='256' height='256' rx='10' fill={paper}/>{ix(256).map(i=>{const a=k<5?val(i,k):(val(i,4)+val(i,k-3))/2;return <rect key={i} x={i%16*16+1} y={Math.floor(i/16)*16+1} width='14.5' height='14.5' rx='2.7' opacity={.1+.9*a} fill={k===4?red:k<4?blue:purple}/>})}</g>);\nfunction mat(x:number,y:number,k:number,w:number,o=1){return <use href={'#plate'+k} transform={`translate(${x-w/2} ${y-w/2}) scale(${w/256})`} opacity={o}/>}\nfunction token(x:number,y:number,n:number,s:number){return <g transform={`translate(${x} ${y}) scale(${s})`}><rect x={-147} y={-68} width={294} height={136} rx={68} fill={n===257?red:'#eae6dc'}/>{txt(0,-2,n,64,n===257?'white':ink)}</g>}\nexport function Main({media}:FilmProps){const t=useCurrentFrame()/media.fps,c=media.cues;\nconst p=(id:string,a=0,b=1)=>{let q=c[id];return ease(((t-q.start)/(q.end-q.start)-a)/(b-a))};\nconst after=(id:string)=>t>=c[id].start;\nconst toy=after('small'),end=after('real'),pos=after('slot');\nconst morph=p('lookup',0,.33)-p('slot',0,.27),grid=p('slot',0,.27),many=p('reuse',0,.32),pull=p('lookup',.24,.62)*(1-grid);\nconst title=(s:string,o=1)=><g opacity={o}>{txt(106,174,s,78,ink,'start',900)}</g>;\nconst marks=[red,blue,purple];\nreturn <svg width={1920} height={1080} style={{background:paper,fontFamily:'Lato, sans-serif',fontVariantNumeric:'tabular-nums'}}><defs>{plates}</defs>\n<g>{marks.map((col,i)=><circle key={i} cx={120+i*25} cy={64} r={12} fill={col}/>)}{tag(203,64,'LEARNED POSITIONAL EMBEDDINGS',ink,'start')}{tag(1814,64,end?'THE RESULT':toy?'THE ARITHMETIC':pos?'THE POSITION':'THE TOKEN',grey,'end')}<path d='M106 106H1814' stroke={rule} strokeWidth={2}/><path d={`M106 106H${106+1708*t/media.duration}`} stroke={end?purple:toy?ink:pos?blue:red} strokeWidth={4}/></g>\n{!toy&&<g opacity={1-p('reuse',.93,1)}>\n{title('Where did token 257 appear?',1-p('lookup',0,.1))}\n{title('Same row, same token vector.',p('lookup',.1,.26)-p('slot',0,.1))}\n{title('Give each slot its own learned vector.',p('slot',.1,.29)-p('reuse',0,.1))}\n{title('Four positions serve all eight samples.',p('reuse',.1,.27))}\n{ix(4).map(j=>{const x=510+360*j,q=p('slot',.28+j*.1,.57+j*.1);return <g key={j} opacity={1-morph}>\n<g transform={`translate(${x} ${310-40*grid})`}>{txt(0,0,'Position '+j,41,pos?blue:grey)}<path d='M-137 43H137' stroke={pos?blue:rule} strokeWidth={3}/></g>\n{mat(x,399-18*many,j,(150-40*many)*q,q)}\n</g>})}\n{batch.map((row,i)=>{const focus=i===2||i===3;const y=mix(470+(i-2)*265+110*grid-(i-2)*55*grid,495+i*59,many);return <g key={i} opacity={focus?1:p('reuse',.25,.41)}>\n<g opacity={1-morph}>{txt(109,y,'Sample '+i,44-10*many,grey,'start',600)}</g>\n{row.map((v,j)=>{const x=510+360*j,hot=v===257,fall=p('reuse',.38+i*.049,.615+i*.049);return <g key={j} opacity={hot?1:(1-morph)*(1-.54*(p('find',.35,.68)-grid)*(1-many))}>\n{token(mix(x-43*many,530,morph),y,v,mix(1-.15*grid,.37,many))}\n{fall>0&&mat(x+54+7*fall,mix(381,y,j>=0?fall:0),j,mix(80,50,fall),fall)}\n</g>})}\n{focus&&<g opacity={pull}><path d={`M701 ${y}h${192*pull}m-20 -16l20 16 -20 16`} stroke={red} strokeWidth={5} fill='none' strokeLinecap='round'/>{mat(780+270*pull,y,4,216,pull)}</g>}\n</g>})}\n<g opacity={pull}>{tag(530,303,'TOKEN TABLE  /  ROW',red)}{tag(1050,303,'256 COMPONENTS',red)}<path d='M1210 371h26v469h-26M1236 605h45' stroke={ink} strokeWidth='4' fill='none'/>{txt(1320,566,'Identical',61,ink,'start',900)}{txt(1320,638,'in every slot',45,grey,'start',500)}</g>\n<g opacity={(1-posNum(pos))*(1-p('lookup',0,.16))}>{txt(960,928,'Same ID. Two different positions.',48,red)}</g>\n<g opacity={pull}>{txt(960,935,'Vector patterns are schematic.',33,grey,'middle',500)}</g>\n<g opacity={p('zero',0,.18)*(1-p('reuse',0,.14))}><rect x='426' y='319' width='168' height='161' rx='15' stroke={blue} strokeWidth='4' fill='none'/>{txt(960,945,'0 is a row number, not a vector of zeros.',48,blue)}</g>\n<g opacity={p('reuse',.4,.62)}>{txt(960,1001,'Position table: 4 rows × 256 components',39,blue)}</g>\n</g>}\n{toy&&!end&&<g opacity={1-p('second',.93,1)}>{title('Add matching components.')}{txt(110,264,'Two-component example  /  illustrative values only',39,grey,'start',500)}\n{['Token','Position','Input'].map((label,r)=><g key={r} opacity={r===0?1:r===1?p('small',.19,.46):p('first',.45,.62)}>{txt(505,425+r*204,label,54,marks[r],'end')}{r===1&&txt(612,629,'+',79,ink)}{[698,1550].map((x,h)=><path key={h} d={`M${x} ${425+r*204-68}h${h?22:-22}v136h${h?-22:22}`} fill='none' stroke={marks[r]} strokeWidth='6'/>)}</g>)}\n{[0,1].map(j=>{const x=905+442*j,id=j?'second':'first',a=p(id,0,.24),b=p(id,.29,.65);return <g key={j}><rect x={x-150} y='334' width='300' height={390+208*b} fill={purple} opacity={.08*a} rx='60'/>{txt(x,425,j+1,93,red)}<g opacity={p('small',.19,.46)}>{txt(x,629,j?'0.3':'0.1',93,blue)}</g><g opacity={a*(1-b)}>{txt(x,523,'+',54,ink)}<path d={`M${x} 690v${130*b}`} stroke={purple} strokeWidth='7'/></g><g opacity={b}>{txt(x,785+48*b,j?'2.3':'1.1',100,purple)}</g></g>})}\n<path d='M566 725H1600' stroke={ink} strokeWidth='4'/><g opacity={p('second',.64,.81)}>{txt(960,986,'Two numbers in each vector. Two numbers out.',42,purple)}</g></g>}\n{end&&<g>{title('The values change. The width stays 256.',1-p('finish',0,.1))}{title('Same token, different inputs.',p('finish',.1,.26))}\n{[0,1].map(i=>{const y=475+i*316,k=i+2,a=p('real',.04,.27),b=p('real',.24+i*.1,.5+i*.1),join=p('finish',.03+i*.08,.41+i*.08);return <g key={i}>\n{txt(107,y-29,'Sample '+k,43,ink,'start')}{txt(107,y+32,'Position '+k,40,blue,'start')}\n{mat(567,y,4,240,a)}<g opacity={b}>{txt(810,y,'+',79)}{mat(1050,y,k,240)}{txt(1291,y,'=',75)}</g>\n{join>0&&<g>{mat(mix(567,1540,join),y,4,240,.5*(1-join))}{mat(mix(1050,1540,join),y,k,240,.6*(1-join))}{mat(1540,y,5+i,240,join)}</g>}\n</g>})}\n{tag(567,287,'TOKEN 257',red)}{tag(1050,287,'POSITION',blue)}{tag(1540,287,'INPUT',purple)}\n{!after('finish')?<g>{txt(960,986,'256 matched pairs  →  256 sums, not 512 entries',43,ink)}</g>:<g>{txt(960,986,'Schematic vectors  •  In this run, the two inputs differ.',38,grey)}</g>}\n</g>}\n</svg>}\nfunction posNum(x:boolean){return x?1:0}\n"
+  },
+  "narration": [
+    {
+      "id": "find",
+      "text": "Look for token two fifty-seven in these two samples. It’s in position two here, but position three down below.",
+      "pauseAfter": 0.4
+    },
+    {
+      "id": "lookup",
+      "text": "Both copies point to the very same row in the token table. Looking at those identical vectors, could you tell which came later?",
+      "pauseAfter": 0.55
+    },
+    {
+      "id": "slot",
+      "text": "You need a clue about where each token sits. So let the model learn a separate vector for each position.",
+      "pauseAfter": 0.25
+    },
+    {
+      "id": "zero",
+      "text": "Even position zero gets one. Zero just names the row.",
+      "pauseAfter": 0.23
+    },
+    {
+      "id": "reuse",
+      "text": "Every sample starts counting from zero again. So the same four position vectors serve all eight samples.",
+      "pauseAfter": 0.34
+    },
+    {
+      "id": "small",
+      "text": "How do we combine what and where? Try adding two tiny vectors, one column at a time.",
+      "pauseAfter": 0.2
+    },
+    {
+      "id": "first",
+      "text": "One plus point one gives one point one.",
+      "pauseAfter": 0.18
+    },
+    {
+      "id": "second",
+      "text": "Two plus point three gives two point three. Still just two numbers.",
+      "pauseAfter": 0.27
+    },
+    {
+      "id": "real",
+      "text": "The real vectors have two hundred fifty-six components. Each pair gives one sum, so the width stays the same.",
+      "pauseAfter": 0.25
+    },
+    {
+      "id": "finish",
+      "text": "Now watch what happens to two fifty-seven. Positions two and three contribute different vectors, so the model gets two distinct inputs.",
+      "pauseAfter": 0.87
+    }
+  ],
+  "inspect": [
+    {
+      "cue": "find",
+      "at": 0.76
+    },
+    {
+      "cue": "lookup",
+      "at": 0.83
+    },
+    {
+      "cue": "zero",
+      "at": 0.48
+    },
+    {
+      "cue": "reuse",
+      "at": 0.8
+    },
+    {
+      "cue": "first",
+      "at": 0.8
+    },
+    {
+      "cue": "second",
+      "at": 0.88
+    },
+    {
+      "cue": "real",
+      "at": 0.8
+    },
+    {
+      "cue": "finish",
+      "at": 0.83
+    }
+  ]
+}

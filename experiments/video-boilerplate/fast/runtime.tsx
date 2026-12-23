@@ -1,8 +1,9 @@
-import {useLayoutEffect,useRef,type CSSProperties} from 'react';
+import {createContext,useContext,useLayoutEffect,useRef,type CSSProperties} from 'react';
 import {Audio,staticFile,useCurrentFrame,useVideoConfig} from 'remotion';
 import * as THREE from 'three';
 
-export type FilmProps={media:{fps:number;durationInFrames:number;duration:number;cues:Record<string,{start:number;end:number;speechEnd:number;text:string}>};preview:boolean};
+export type FilmProps={media:{fps:number;durationInFrames:number;duration:number;cues:Record<string,{start:number;end:number;speechEnd:number;text:string}>};preview:boolean;renderScale?:number};
+export const RenderScale=createContext(1);
 export function Narration(){return <Audio src={staticFile('narration.wav')}/>}
 export type SceneFactory=(options:{renderer:THREE.WebGLRenderer;width:number;height:number})=>{scene:THREE.Scene;camera:THREE.Camera;update:(seconds:number)=>void;dispose?:()=>void};
 
@@ -11,11 +12,12 @@ export function FrameCanvas({create,width,height,preview=false,style}:{create:Sc
   const canvas=useRef<HTMLCanvasElement>(null);
   const active=useRef<ReturnType<SceneFactory>&{renderer:THREE.WebGLRenderer}|null>(null);
   const frame=useCurrentFrame(),{fps}=useVideoConfig();
+  const renderScale=useContext(RenderScale);
   useLayoutEffect(()=>{
     const renderer=new THREE.WebGLRenderer({canvas:canvas.current!,alpha:true,antialias:true,preserveDrawingBuffer:true});
     const resize=()=>{
       const displayed=canvas.current!.getBoundingClientRect().width;
-      renderer.setPixelRatio(preview?Math.min(.6,Math.max(.15,displayed/width*window.devicePixelRatio)):1);
+      renderer.setPixelRatio(preview?Math.min(.6,Math.max(.15,displayed/width*window.devicePixelRatio)):renderScale);
       renderer.setSize(width,height,false);
       const view=active.current;if(view)renderer.render(view.scene,view.camera);
     };
@@ -34,7 +36,7 @@ export function FrameCanvas({create,width,height,preview=false,style}:{create:Sc
       }
       observer.disconnect();cancelAnimationFrame(resizeFrame);window.removeEventListener('resize',scheduleResize);renderer.dispose();active.current=null;
     };
-  },[create,width,height,preview]);
+  },[create,width,height,preview,renderScale]);
   useLayoutEffect(()=>{const view=active.current;if(view){view.update(frame/fps);view.renderer.render(view.scene,view.camera)}},[frame,fps,create,width,height,preview]);
   return <canvas ref={canvas} style={{width,height,...style}}/>;
 }
