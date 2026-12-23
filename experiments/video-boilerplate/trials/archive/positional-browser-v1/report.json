@@ -1,0 +1,118 @@
+{
+  "id": "positional-browser-v1",
+  "chatId": "chat_animation_positional_browser_v1_10050fbe",
+  "model": {
+    "provider": "openai-codex",
+    "id": "gpt-6.3-astra"
+  },
+  "thinkingLevel": "high",
+  "normalChatHandler": true,
+  "normalTeacherPrompt": true,
+  "sourceSha256": "a92335e4ee10a4418f10188ccc58cc9305fe79062dc9f71353567e3834b66891",
+  "sourceUnchanged": true,
+  "modelCalls": 2,
+  "requests": [
+    {
+      "call": 1,
+      "seconds": 0.37581744500000014,
+      "messageCount": 3,
+      "reasoning": "high"
+    },
+    {
+      "call": 2,
+      "seconds": 51.43895672199999,
+      "messageCount": 5,
+      "reasoning": "high"
+    }
+  ],
+  "attempts": [
+    {
+      "revision": 1,
+      "startedAtSeconds": 48.47310676199999,
+      "ok": true,
+      "readyAtSeconds": 51.318498846999994,
+      "seconds": 2.843920597999997,
+      "bytes": 6592,
+      "scriptCount": 1,
+      "sha256": "2c09a626c8961962a2705dcadc3430af7bc4fe8490ed1188508bfc1dfb6d483d",
+      "views": [
+        {
+          "viewport": {
+            "name": "phone",
+            "width": 390,
+            "height": 760,
+            "isMobile": true,
+            "hasTouch": true
+          },
+          "display": {
+            "text": "LEARNED POSITIONAL EMBEDDINGS\nSame token, different places\nPos.\n0\n1\n2\n3\nA\n10899\n2138\n257\n7026\nB\n15632\n438\n2016\n257\nA\nToken 257\n+\nPosition 2\n=\nInput\nB\nToken 257\n+\nPosition 3\n=\nInput\nEach strip sketches a 256-component vector.\nBar heights are illustrative, not measured values.\nFind 257 in each row.\nCounting from 0, it sits at position 2 in A and position 3 in B.\nPause\nReplay\n1 / 4",
+            "graphics": 0,
+            "overflow": false,
+            "width": 390,
+            "height": 653.390625
+          },
+          "interaction": true,
+          "visualChangeObserved": true,
+          "errors": []
+        },
+        {
+          "viewport": {
+            "name": "desktop",
+            "width": 1100,
+            "height": 760
+          },
+          "display": {
+            "text": "LEARNED POSITIONAL EMBEDDINGS\nSame token, different places\nPos.\n0\n1\n2\n3\nA\n10899\n2138\n257\n7026\nB\n15632\n438\n2016\n257\nA\nToken 257\n+\nPosition 2\n=\nInput\nB\nToken 257\n+\nPosition 3\n=\nInput\nEach strip sketches a 256-component vector.\nBar heights are illustrative, not measured values.\nFind 257 in each row.\nCounting from 0, it sits at position 2 in A and position 3 in B.\nPause\nReplay\n1 / 4",
+            "graphics": 0,
+            "overflow": false,
+            "width": 1100,
+            "height": 701.15625
+          },
+          "interaction": true,
+          "visualChangeObserved": true,
+          "errors": []
+        }
+      ],
+      "mp4Required": false,
+      "androidDeviceTested": false
+    }
+  ],
+  "displayReadySeconds": 51.318498846999994,
+  "completedSeconds": 57.182699199999995,
+  "usage": [
+    {
+      "input": 16902,
+      "output": 1693,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 18595,
+      "cost": {
+        "input": 0.135216,
+        "output": 0.06772,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0.202936,
+        "totalFromProvider": false
+      }
+    },
+    {
+      "input": 2106,
+      "output": 84,
+      "cacheRead": 16896,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 19086,
+      "cost": {
+        "input": 0.016848,
+        "output": 0.00336,
+        "cacheRead": 0.0067584,
+        "cacheWrite": 0,
+        "total": 0.026966399999999998,
+        "totalFromProvider": false
+      }
+    }
+  ],
+  "delivered": true,
+  "error": null
+}

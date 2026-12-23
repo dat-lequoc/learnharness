@@ -68,3 +68,5 @@ See [verification results](VERIFICATION.md) for the actual rendering, playback, 
 The [fast production adapter](fast/README.md) bundles source submission, measured narration, compilation and rendered review into one tool operation. It targets two or three model requests while preserving freeform source authoring. Interactive playback becomes available before the final MP4 render. See [the benchmark report](FAST-TRIAL.md) for measured performance and quality limits; this is not yet a deployed chat feature.
 
 The [latency follow-up](SPEED-TRIAL.md) measures optional context reduction, persistent-player review and export settings. A three-call trial finished in six minutes with simpler visuals; unchanged-source experiments did not establish a 3D export speedup.
+
+For immediate in-app display, the [lightweight browser path](browser/README.md) produces self-contained HTML demo artifacts. The [real two-call trial](BROWSER-TRIAL.md) finished in 57 seconds and its exact output passed Evolve Brain Android 17 playback and touch checks.

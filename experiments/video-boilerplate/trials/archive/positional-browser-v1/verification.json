@@ -1,0 +1,46 @@
+{
+  "seconds": 2.843920597999997,
+  "bytes": 6592,
+  "scriptCount": 1,
+  "sha256": "2c09a626c8961962a2705dcadc3430af7bc4fe8490ed1188508bfc1dfb6d483d",
+  "views": [
+    {
+      "viewport": {
+        "name": "phone",
+        "width": 390,
+        "height": 760,
+        "isMobile": true,
+        "hasTouch": true
+      },
+      "display": {
+        "text": "LEARNED POSITIONAL EMBEDDINGS\nSame token, different places\nPos.\n0\n1\n2\n3\nA\n10899\n2138\n257\n7026\nB\n15632\n438\n2016\n257\nA\nToken 257\n+\nPosition 2\n=\nInput\nB\nToken 257\n+\nPosition 3\n=\nInput\nEach strip sketches a 256-component vector.\nBar heights are illustrative, not measured values.\nFind 257 in each row.\nCounting from 0, it sits at position 2 in A and position 3 in B.\nPause\nReplay\n1 / 4",
+        "graphics": 0,
+        "overflow": false,
+        "width": 390,
+        "height": 653.390625
+      },
+      "interaction": true,
+      "visualChangeObserved": true,
+      "errors": []
+    },
+    {
+      "viewport": {
+        "name": "desktop",
+        "width": 1100,
+        "height": 760
+      },
+      "display": {
+        "text": "LEARNED POSITIONAL EMBEDDINGS\nSame token, different places\nPos.\n0\n1\n2\n3\nA\n10899\n2138\n257\n7026\nB\n15632\n438\n2016\n257\nA\nToken 257\n+\nPosition 2\n=\nInput\nB\nToken 257\n+\nPosition 3\n=\nInput\nEach strip sketches a 256-component vector.\nBar heights are illustrative, not measured values.\nFind 257 in each row.\nCounting from 0, it sits at position 2 in A and position 3 in B.\nPause\nReplay\n1 / 4",
+        "graphics": 0,
+        "overflow": false,
+        "width": 1100,
+        "height": 701.15625
+      },
+      "interaction": true,
+      "visualChangeObserved": true,
+      "errors": []
+    }
+  ],
+  "mp4Required": false,
+  "androidDeviceTested": false
+}

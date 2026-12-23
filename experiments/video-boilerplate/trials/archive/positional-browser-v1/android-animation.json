@@ -1,0 +1,9 @@
+{
+  "artifactSha256": "2c09a626c8961962a2705dcadc3430af7bc4fe8490ed1188508bfc1dfb6d483d",
+  "passed": true,
+  "fullPlayback": true,
+  "pauseResume": true,
+  "restart": true,
+  "reopen": true,
+  "fixtureCleanedUp": true
+}

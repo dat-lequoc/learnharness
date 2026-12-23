@@ -1,0 +1,8 @@
+{
+  "passed": true,
+  "test_class": "dev.evolvingbrain.app.BrowserAnimationTest",
+  "device": "model=MediumPhone_ps16k.arm,version=37,locale=en,orientation=portrait",
+  "app_sha256": "5692d51664ccef73f761c3c234fcf0532eca1a7598afde504b2b66b188f9c9cc",
+  "initial_app_sha256": "5692d51664ccef73f761c3c234fcf0532eca1a7598afde504b2b66b188f9c9cc",
+  "test_apk_sha256": "15820dcef5e4a3ee0470683109615f701d25b2319c31f7c6e23595a12034e42b"
+}
