@@ -1,0 +1,82 @@
+{
+  "media": {
+    "fps": 30,
+    "duration": 63.284,
+    "durationInFrames": 1899,
+    "cues": {
+      "find": {
+        "start": 0,
+        "speechEnd": 4.968,
+        "end": 5.318,
+        "text": "Find token two fifty-seven in your batch. Here, it’s third. Here, it’s last."
+      },
+      "hide": {
+        "start": 5.318,
+        "speechEnd": 10.117999999999999,
+        "end": 10.668,
+        "text": "Hide the positions. Can you tell which came last from the token vectors alone?"
+      },
+      "same": {
+        "start": 10.668,
+        "speechEnd": 15.948,
+        "end": 16.268,
+        "text": "No. Both read the very same row. All two hundred and fifty-six numbers match."
+      },
+      "learn": {
+        "start": 16.268,
+        "speechEnd": 21.62,
+        "end": 21.92,
+        "text": "So give each position its own vector. The model learns those numbers during training."
+      },
+      "zero": {
+        "start": 21.92,
+        "speechEnd": 26.984,
+        "end": 27.264000000000003,
+        "text": "Even position zero has a vector. Zero is the address, not what’s stored there."
+      },
+      "share": {
+        "start": 27.264000000000003,
+        "speechEnd": 32.160000000000004,
+        "end": 32.42,
+        "text": "Each sample starts at zero, so all eight share the same four position vectors."
+      },
+      "pick": {
+        "start": 32.42,
+        "speechEnd": 36.836,
+        "end": 37.166,
+        "text": "Our token gets the vector for position two here, and position three here."
+      },
+      "pair": {
+        "start": 37.166,
+        "speechEnd": 41.029999999999994,
+        "end": 41.269999999999996,
+        "text": "To combine the token and its position, add matching numbers."
+      },
+      "tiny": {
+        "start": 41.269999999999996,
+        "speechEnd": 46.166,
+        "end": 46.436,
+        "text": "Here’s a tiny example. One plus zero point one gives one point one."
+      },
+      "next": {
+        "start": 46.436,
+        "speechEnd": 49.604,
+        "end": 49.984,
+        "text": "Two plus zero point three gives two point three."
+      },
+      "width": {
+        "start": 49.984,
+        "speechEnd": 55.552,
+        "end": 55.742,
+        "text": "Each pair gives one result. So the full vector still has two hundred and fifty-six numbers."
+      },
+      "end": {
+        "start": 55.742,
+        "speechEnd": 61.333999999999996,
+        "end": 62.284,
+        "text": "Same token, different positions. Now the transformer gets two different input vectors."
+      }
+    }
+  },
+  "preview": false
+}

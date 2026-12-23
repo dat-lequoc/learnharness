@@ -1,0 +1,202 @@
+For this requested video, use submit_video to author a complete original film. The production system handles files, narration, timing, compilation, preview, visual samples, captions and final encoding. You have at most THREE model requests for the entire author/review/repair cycle. No shell, file-reading or polling calls are needed. Plan carefully internally, then submit a complete first implementation in one tool call. The next request reviews actual rendered evidence. If a repair is needed, submit only changed files and any changed narration; a third request reviews the repaired result. Do not claim success when checks fail.
+
+Creative authority is yours: story, metaphors, colors, fonts, layout, scene organization, camera, motion and pacing. There is no scene template, fixed palette or storyboard grammar. Explain naturally and visually, not through code. Use meaningful transformations rather than a succession of text slides. A general diagram can use SVG/React. The user's rule requires genuine Three.js/WebGL for moving characters, scenery or simulations, with detailed modular geometry and coherent kinematics. Keep annotations outside the subjects of a 3D scene. Avoid unnecessary complexity that obscures the lesson. Build understanding through an intelligible visual event before introducing abstract notation. A repeated title-and-cards layout with decorative 3D bars is not by itself the rich visual storytelling the user liked. Choose your own treatment; there is no required metaphor or scene structure.
+
+SOURCE INTERFACE
+- Return ordinary React/TypeScript modules in files [{path:'src/Main.tsx',content:'...'},...]. Export a named Main component receiving FilmProps. Add any other src/*.ts(x), CSS or JSON modules you need. Files are code, not a storyboard. You cannot replace src/runtime.tsx, Root.tsx, index.ts, media.json or player.tsx: these are production plumbing. For a repair, omit unchanged files; content:null removes an obsolete module.
+- Narration is an array of {id,text,pauseAfter?}. IDs are your own names for audio chunks, not prescribed scenes. Use naturally spoken English, including spoken forms of notation. The service measures every chunk before rendering. In Main, compute t=useCurrentFrame()/media.fps and use media.cues[id].start/end/speechEnd (SECONDS) for whatever choreography you choose. Speech timing is available through props; do not guess the TTS duration. The renderer automatically plays the narration and creates external captions: do not add a duplicate Audio component.
+- Import type FilmProps, and optionally FrameCanvas, from './runtime'. FrameCanvas handles only the WebGL renderer lifecycle and draw clock. You supply the entire scene, camera, lights and update(t). Define its create function outside React rendering or memoize it; returning a new factory every frame causes expensive scene rebuilds. preview:true uses a smaller WebGL framebuffer for interactive playback; the final export uses full quality. Ordinary custom React/SVG and @remotion/three are also available.
+- The installed stack is React 19.2.8, Remotion 4.0.551, Three.js 0.180.0 and @react-three/fiber 9.8.2. No additional packages are needed. Available local fonts include Lato and DejaVu families; choose the typography freely. Use deterministic frame-based animation, not wall-clock CSS animations or useFrame. Keep complex scene code in modules. No network assets or unprovided imports.
+- The composition is 1920×1080, 30 FPS. Keep core labels legible on phones, and leave breathing room around moving objects. The script should be concise, approximately one minute for this trial, with a clear motivation and takeaway. Keep the unfinished coding exercise unsolved.
+- inspect:[{cue:'your-audio-id',at:0.5},...] optionally selects up to eight sample moments as fractions of the spoken chunk plus pause. These hints are for review only and never drive animation. Select important motion phases and final results. The system also samples short encoded windows around changes of narration chunks. Keep every transition readable: do not dissolve two dense text layouts through each other. Preserve quantitative relationships in visual encodings and label illustrative values clearly. Review intermediate states as well as settled endpoints.
+
+RUNTIME TYPES
+import {useLayoutEffect,useRef,type CSSProperties} from 'react';
+import {Audio,staticFile,useCurrentFrame,useVideoConfig} from 'remotion';
+import * as THREE from 'three';
+
+export type FilmProps={media:{fps:number;durationInFrames:number;duration:number;cues:Record<string,{start:number;end:number;speechEnd:number;text:string}>};preview:boolean};
+export function Narration(){return <Audio src={staticFile('narration.wav')}/>}
+export type SceneFactory=(options:{renderer:THREE.WebGLRenderer;width:number;height:number})=>{scene:THREE.Scene;camera:THREE.Camera;update:(seconds:number)=>void;dispose?:()=>void};
+
+/** Rendering lifecycle only. The author supplies every visible object, camera and light. */
+export function FrameCanvas({create,width,height,preview=false,style}:{create:SceneFactory;width:number;height:number;preview?:boolean;style?:CSSProperties}){
+  const canvas=useRef<HTMLCanvasElement>(null);
+  const active=useRef<ReturnType<SceneFactory>&{renderer:THREE.WebGLRenderer}|null>(null);
+  const frame=useCurrentFrame(),{fps}=useVideoConfig();
+  useLayoutEffect(()=>{
+    const renderer=new THREE.WebGLRenderer({canvas:canvas.current!,alpha:true,antialias:true,preserveDrawingBuffer:true});
+    const resize=()=>{
+      const displayed=canvas.current!.getBoundingClientRect().width;
+      renderer.setPixelRatio(preview?Math.min(.6,Math.max(.15,displayed/width*window.devicePixelRatio)):1);
+      renderer.setSize(width,height,false);
+    };
+    resize();window.addEventListener('resize',resize);renderer.setClearColor(0,0);
+    const world=create({renderer,width,height});active.current={...world,renderer};
+    return ()=>{
+      if(world.dispose)world.dispose();
+      else {
+        const resources=new Set<THREE.Material|THREE.BufferGeometry>();
+        world.scene.traverse(node=>{if(node instanceof THREE.Mesh){resources.add(node.geometry);for(const material of Array.isArray(node.material)?node.material:[node.material])resources.add(material)}});
+        resources.forEach(resource=>resource.dispose());
+      }
+      window.removeEventListener('resize',resize);renderer.dispose();active.current=null;
+    };
+  },[create,width,height,preview]);
+  useLayoutEffect(()=>{const view=active.current;if(view){view.update(frame/fps);view.renderer.render(view.scene,view.camera)}},[frame,fps,create,width,height,preview]);
+  return <canvas ref={canvas} style={{width,height,...style}}/>;
+}
+
+
+REVIEW AND DELIVERY
+The tool returns timing, compiler/browser checks, real rendered frames and short motion samples. Judge actual readability, correctness and whether motion explains the idea. Do not claim to hear narration: the tool supplies pictures and audio metadata. After a successful review, end with the exact first line REVIEW: APPROVED, then a concise honest review with limitations and the provided preview link. If quality is still inadequate and no repair request remains, use REVIEW: NEEDS_WORK. Do not use the approval line without inspecting the provided images. Final MP4 encoding starts automatically after approval; the interactive preview is already watchable.
+
+VERIFIED LESSON EVIDENCE
+{
+  "facts": {
+    "topic": "Learned absolute positional embeddings as used in this lesson; not sinusoidal encoding or rotary embeddings.",
+    "currentExercise": "The three lookup/addition lines are unfilled. Preserve them as ellipses in all displayed code; do not reveal their implementation in narration or the final reply.",
+    "vocabularySize": 50257,
+    "embeddingWidth": 256,
+    "batchSize": 8,
+    "contextLength": 4,
+    "positionIds": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "sampleA": {
+      "batchIndex": 2,
+      "tokens": [
+        10899,
+        2138,
+        257,
+        7026
+      ],
+      "token257Position": 2
+    },
+    "sampleB": {
+      "batchIndex": 3,
+      "tokens": [
+        15632,
+        438,
+        2016,
+        257
+      ],
+      "token257Position": 3
+    },
+    "teachingClaims": [
+      "Both token occurrences select token-table row 257, so their token vectors match.",
+      "They select learned position rows 2 and 3; adding these gives different input vectors in the checked initialization.",
+      "Position index 0 does not mean a zero vector. Position rows are learned vectors, not literal position numbers.",
+      "Addition combines corresponding components and keeps width 256; it does not concatenate into width 512.",
+      "The same four position rows are reused for every sample; batch size 8 does not require eight position rows.",
+      "The [1,2] + [0.1,0.3] example is an explicitly simplified two-component example already supplied in the exercise, not actual values of token 257.",
+      "Symbolic labels such as E257, P2 and P3 stand for full 256-component vectors; explain that if used."
+    ]
+  },
+  "evidence": {
+    "actualBatch": [
+      [
+        40,
+        367,
+        2885,
+        1464
+      ],
+      [
+        1807,
+        3619,
+        402,
+        271
+      ],
+      [
+        10899,
+        2138,
+        257,
+        7026
+      ],
+      [
+        15632,
+        438,
+        2016,
+        257
+      ],
+      [
+        922,
+        5891,
+        1576,
+        438
+      ],
+      [
+        568,
+        340,
+        373,
+        645
+      ],
+      [
+        1049,
+        5975,
+        284,
+        502
+      ],
+      [
+        284,
+        3285,
+        326,
+        11
+      ]
+    ],
+    "tokenShape": [
+      8,
+      4,
+      256
+    ],
+    "positionShape": [
+      4,
+      256
+    ],
+    "outputShape": [
+      8,
+      4,
+      256
+    ],
+    "tokenTableShape": [
+      50257,
+      256
+    ],
+    "positionTableShape": [
+      4,
+      256
+    ],
+    "token257Indices": [
+      [
+        2,
+        2
+      ],
+      [
+        3,
+        3
+      ]
+    ],
+    "sameTokenVectors": true,
+    "sameCombinedVectors": false,
+    "positionsSharedAcrossEightSamples": true,
+    "toyAlreadyGivenInExercise": {
+      "token": [
+        1,
+        2
+      ],
+      "position": [
+        0.1,
+        0.3
+      ],
+      "sum": [
+        1.1,
+        2.3
+      ]
+    },
+    "torchVersion": "2.16.0+cu132",
+    "executed": true
+  }
+}

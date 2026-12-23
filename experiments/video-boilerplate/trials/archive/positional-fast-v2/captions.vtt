@@ -1,0 +1,109 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:02.731
+Look at token two fifty-seven in your batch.
+
+2
+00:00:02.731 --> 00:00:05.461
+In one sample, it’s third. In the other,
+
+3
+00:00:05.461 --> 00:00:06.144
+it’s last.
+
+4
+00:00:06.434 --> 00:00:09.170
+Now hide the other tokens. From the token
+
+5
+00:00:09.170 --> 00:00:11.906
+vectors alone, could you tell which came last?
+
+6
+00:00:12.456 --> 00:00:15.822
+No. Both copies read row two fifty-seven from
+
+7
+00:00:15.822 --> 00:00:19.187
+the token table. All two hundred fifty-six numbers
+
+8
+00:00:19.187 --> 00:00:19.608
+match.
+
+9
+00:00:19.988 --> 00:00:23.080
+So give each position its own vector, too.
+
+10
+00:00:23.080 --> 00:00:26.172
+That’s a positional embedding. The model learns those
+
+11
+00:00:26.172 --> 00:00:27.332
+numbers during training.
+
+12
+00:00:27.552 --> 00:00:30.831
+Counting from zero, one copy gets position two.
+
+13
+00:00:30.831 --> 00:00:32.880
+The other gets position three.
+
+14
+00:00:33.130 --> 00:00:35.983
+The count restarts for each sample, so all
+
+15
+00:00:35.983 --> 00:00:38.122
+eight share those four position vectors.
+
+16
+00:00:38.392 --> 00:00:41.405
+How can we include position without making the
+
+17
+00:00:41.405 --> 00:00:43.288
+vector wider? Add matching numbers.
+
+18
+00:00:43.448 --> 00:00:46.520
+Try just two components. One plus zero point
+
+19
+00:00:46.520 --> 00:00:48.440
+one gives one point one.
+
+20
+00:00:48.620 --> 00:00:51.436
+Two plus zero point three gives two point
+
+21
+00:00:51.436 --> 00:00:51.788
+three.
+
+22
+00:00:52.078 --> 00:00:54.945
+Each pair gives one number. So the real
+
+23
+00:00:54.945 --> 00:00:57.454
+vectors stay two hundred fifty-six numbers wide.
+
+24
+00:00:57.704 --> 00:01:00.466
+Back in your batch, the token vectors match,
+
+25
+00:01:00.466 --> 00:01:02.192
+but the position vectors differ.
+
+26
+00:01:02.342 --> 00:01:05.311
+That’s how the same token reaches the transformer
+
+27
+00:01:05.311 --> 00:01:07.166
+with two different input vectors.

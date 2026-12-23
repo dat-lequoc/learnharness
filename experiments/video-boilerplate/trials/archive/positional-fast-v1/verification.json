@@ -1,0 +1,121 @@
+{
+  "id": "positional-fast-v1",
+  "model": {
+    "provider": "openai-codex",
+    "id": "gpt-6.3-astra"
+  },
+  "thinkingLevel": "xhigh",
+  "modelCalls": 2,
+  "approved": true,
+  "firstPreviewSeconds": 339.21730314,
+  "approvedPreviewSeconds": 406.803230821,
+  "completedSeconds": 612.811282937,
+  "speechRequests": 12,
+  "speechCacheHits": 0,
+  "sourceUnchanged": true,
+  "usage": [
+    {
+      "input": 79984,
+      "output": 11938,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "reasoning": 7085,
+      "totalTokens": 91922,
+      "cost": {
+        "input": 0.639872,
+        "output": 0.47752,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 1.117392,
+        "totalFromProvider": false
+      }
+    },
+    {
+      "input": 27224,
+      "output": 538,
+      "cacheRead": 79872,
+      "cacheWrite": 0,
+      "reasoning": 412,
+      "totalTokens": 107634,
+      "cost": {
+        "input": 0.21779199999999999,
+        "output": 0.02152,
+        "cacheRead": 0.0319488,
+        "cacheWrite": 0,
+        "total": 0.27126079999999997,
+        "totalFromProvider": false
+      }
+    }
+  ],
+  "durationSeconds": 63.317,
+  "export": {
+    "seconds": 205.976486508,
+    "readyAtSeconds": 612.8072425189999,
+    "durationSeconds": 63.317,
+    "bytes": 7372572,
+    "decoded": true,
+    "audio": true,
+    "sourceHash": "b5367baff988d6ba423dd5643e121af4a987a0bb60fc824770d10507a668c28d"
+  },
+  "authorSeconds": 310.31411673,
+  "productionPhases": {
+    "preflightSeconds": 28.695467660999974,
+    "buildSeconds": 21.691169951000017,
+    "reviewRenderSeconds": 11.788800384000002
+  },
+  "desktopWithConcurrentRender": {
+    "ended": true,
+    "elapsedSeconds": 63.39339999997616,
+    "frame": 0,
+    "lastPlayedFrame": 1897,
+    "samples": 1166,
+    "p95FrameGapMs": 90.89999997615814,
+    "maxFrameGapMs": 165.90000000596046
+  },
+  "desktopAfterRender": {
+    "ended": true,
+    "elapsedSeconds": 63.33969999998808,
+    "frame": 0,
+    "lastPlayedFrame": 1898,
+    "samples": 1812,
+    "p95FrameGapMs": 65.2000000178814,
+    "maxFrameGapMs": 131.09999999403954
+  },
+  "mobileAfterRender": {
+    "ended": true,
+    "elapsedSeconds": 3.0614000000059605,
+    "frame": 0,
+    "lastPlayedFrame": 1898,
+    "samples": 76,
+    "p95FrameGapMs": 62,
+    "maxFrameGapMs": 100
+  },
+  "independentVisualAssessment": "Clear settled diagrams and correct worked addition. Needs improvement: repeated infographic layout and briefly overlapping labels during several dissolves. This does not establish the previously approved cinematic quality.",
+  "listeningReview": false,
+  "independentInspection": {
+    "overviewSeconds": [
+      2,
+      9.7,
+      17.4,
+      25.1,
+      32.8,
+      40.47,
+      48.17,
+      55.87
+    ],
+    "denseAdditionWindow": [
+      44,
+      45.4
+    ],
+    "fps": 5
+  },
+  "measuredAudio": {
+    "integratedLUFS": -18.38,
+    "truePeakDBTP": -5.95
+  },
+  "sha256": {
+    "video.mp4": "a3958b3c3bcdaa8818564f91538a186690d532a797765281454252efa9754f9f",
+    "src/Main.tsx": "c11d811842b319f1df10d78d52e767ee7ad5e5cef756a7cb19ca6ea462183693",
+    "submission.json": "5ed1131b9f977dd3ce63c612f17bf0e339a246e17931108edd718d5f5cc50ced"
+  }
+}

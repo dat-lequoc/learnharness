@@ -1,0 +1,105 @@
+{
+  "title": "Same token, different places · Learned positional embeddings",
+  "files": {
+    "src/Studio.ts": "import * as THREE from 'three';\nimport {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';\nimport type {SceneFactory} from './runtime';\nexport type Block={x:number;y:number;w:number;h:number;d:number;color:string;a:number};\n// Telecentric view. The shallow cabinet projection keeps corresponding components aligned.\nexport const studio=(get:(t:number)=>Block[]):SceneFactory=>()=>{\n const scene=new THREE.Scene();const camera=new THREE.OrthographicCamera(-960,960,540,-540,.1,4000);camera.position.z=1800;\n const rack=new THREE.Group();rack.matrixAutoUpdate=false;rack.matrix.makeShear(0,0,0,0,.37,-.61);scene.add(rack);\n const ambient=new THREE.HemisphereLight(0xfffdf8,0xe8e8f0,1.64);scene.add(ambient);\n const sun=new THREE.DirectionalLight(0xfffcf4,2.34);sun.position.set(3,6,4);scene.add(sun);\n const edge=new THREE.DirectionalLight(0xe5f3ff,.65);edge.position.set(-2,3,-1);scene.add(edge);\n const cube=new RoundedBoxGeometry(1,1,1,2,.105),rod=new RoundedBoxGeometry(1,1,1,2,.055);\n const pool:THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>[]=[];\n function update(t:number){const pieces=get(t);for(let i=0;i<Math.max(pool.length,pieces.length);i++){\n  if(i>=pieces.length){pool[i].visible=false;continue}const p=pieces[i];\n  if(i===pool.length){const m=new THREE.Mesh(cube,new THREE.MeshStandardMaterial({roughness:.65,metalness:.035,transparent:true,depthWrite:false}));rack.add(m);pool.push(m)}\n  const o=pool[i];o.visible=true;o.geometry=p.w>p.h*1.5?rod:cube;o.position.set(p.x-960,540-p.y,0);o.scale.set(p.w,p.h,p.d);o.material.color.set(p.color);o.material.opacity=p.a;o.renderOrder=i;\n }}\n return {scene,camera,update,dispose(){cube.dispose();rod.dispose();pool.forEach(o=>o.material.dispose())}};\n};",
+    "src/Ink.tsx": "import React from 'react';\nimport type {Block} from './Studio';\nexport const ink='#162537',slate='#526377',jade='#00786F',amber='#BA4C12',violet='#6545B3',paper='#F7F6F0',line='#D2D8D8';\nexport const green3='#00A394',orange3='#FF863D',purple3='#9165ED';\nexport const clamp=(v:number)=>Math.max(0,Math.min(1,v));\nexport function ease(v:number){v=clamp(v);return v*v*(3-2*v)}\nexport const mix=(a:number,b:number,u:number)=>a+(b-a)*u;\nexport const values=(k:number)=>Array.from({length:16},(_,j)=>{\n const waves=[[.68,.4,.86,.57,.31,.52,.77,.96,.48,.61,.42,.81,.56,.27,.74,.47], [.49,.92,.74,.45,.6,.34,.88,.46,.57,.71,.35,.43,.69,.93,.59,.8], [.91,.69,.35,.65,.89,.57,.49,.87,.58,.31,.42,.7,.38,.73,.53,.67], [.35,.62,.95,.75,.42,.85,.57,.29,.49,.86,.94,.51,.34,.77,.95,.56], [.88,.53,.31,.62,.91,.47,.81,.67,.96,.57,.31,.85,.93,.43,.34,.79]];\n if(k>=0&&k<5)return waves[k][j];if(k===5||k===6)return (waves[0][j]+waves[k-2][j])*.5;\n return .3+.64*Math.abs(Math.cos(j*7.78+k*1.43));\n});\nexport class Ink {\n svg:React.ReactNode[]=[]; blocks:Block[]=[];\n put(v:React.ReactNode){this.svg.push(<React.Fragment key={this.svg.length}>{v}</React.Fragment>)}\n text(x:number,y:number,str:string|number,size:number=40,fill=ink,weight=700,a=1,anchor:'start'|'middle'|'end'='middle',space=0){if(a<.002)return;this.put(<text x={x} y={y} dominantBaseline='central' textAnchor={anchor} style={{fontVariantNumeric:'tabular-nums',letterSpacing:space}} fill={fill} fontSize={size} fontWeight={weight} opacity={a}>{str}</text>)}\n box(x:number,y:number,w:number,h:number,fill='#fff',stroke=line,a=1,r=22,sw=2,drop=0){if(a<.002||h<.1||w<.1)return;this.put(<g opacity={a}>{drop>0&&<rect x={x-w/2} y={y-h/2+drop} width={w} height={h} fill='#142F42' opacity={.075} rx={r}/>}<rect x={x-w/2} y={y-h/2} width={w} height={h} fill={fill} stroke={stroke} rx={r} strokeWidth={sw}/></g>)}\n path(d:string,c:string,a=1,w=3,p=1,dash=''){if(a<.002||p<=.001)return;this.put(<path d={d} strokeLinecap='round' strokeLinejoin='round' fill='none' strokeWidth={w} stroke={c} opacity={a} pathLength={1} strokeDasharray={dash||(p<1?`${p} 1`:'none')}/>)}\n block(x:number,y:number,w:number,h:number,d:number,color:string,a:number){if(a>.003&&w>0.2&&h>0.2)this.blocks.push({x,y,w,h,d,color,a})}\n // Each little relief is a schematic fingerprint of one entire vector, not a plot of measured weights.\n bars(x:number,y:number,w:number,h:number,k:number,c:string,a=1,unfold=1,tune=0){if(a<.002)return;const q=w/16;const depth=Math.min(q*.56,h*.16);const base=y+h*.49;this.path(`M${x-w/2} ${base+depth*.37}h${w}`,'#37465D',a*.14,2);\n values(k).forEach((v,i)=>{const u=ease((unfold-i*.036)/.45);const height=h*(v+tune*.14*Math.sin(i*3.54+k))*u;this.block(x-w/2+q*(i+.5),base-height/2,q*.715,height,depth,c,a*u)});\n }\n title(s:string,alpha=1,dy=0){this.text(115,191+dy,s,76,ink,900,alpha,'start',-1.7)}\n note(s:string,alpha=1,c=slate){this.text(960,958,s,43,c,700,alpha)}\n}\nexport function head(g:Ink,t:number,duration:number){\n g.put(<rect width='1920' height='1080' fill={paper}/>);\n [14,29,20,35].forEach((h,i)=>g.box(121+i*13,97-h/2,9,h,[jade,jade,'#EA763C',violet][i],'none',1,3,0));\n g.text(194,81,'LEARNED ABSOLUTE POSITIONAL EMBEDDINGS',28,slate,900,1,'start',3.3);\n g.path('M1080 83H1800','#D8DCDA',1,5);g.path('M1080 83H1800',ink,1,5,clamp(t/duration));g.put(<circle cx={1080+720*clamp(t/duration)} cy={83} r={8} fill={ink}/>);\n g.path('M115 889H1805',line,1,2);\n}\n",
+    "src/Film.tsx": "import React from 'react';\nimport type {FilmProps} from './runtime';\nimport {Ink,head,ink,jade,amber,violet,slate,line,green3,orange3,purple3,ease,mix,values,clamp} from './Ink';\nconst batch=[[40,367,2885,1464],[1807,3619,402,271],[10899,2138,257,7026],[15632,438,2016,257],[922,5891,1576,438],[568,340,373,645],[1049,5975,284,502],[284,3285,326,11]];\nconst col=(j:number)=>542+j*354;\nexport function film(media:FilmProps['media'],t:number){\n const g=new Ink(),C=media.cues;head(g,t,media.duration);\n const pct=(id:string)=>{const a=C[id];return (t-a.start)/Math.max(.01,a.speechEnd-a.start)};\n const r=(id:string,from=0,to=.2)=>ease((pct(id)-from)/(to-from));\n const at=(id:string,dt=0,span=.68)=>ease((t-C[id].start-dt)/span);\n const look=at('hide',-.12,.97),back=at('learn',-.18,1.05),table=look-back;\n const grow=at('share',-.1,1.16),shrink=at('pick',-.15,.87),all=grow-shrink;\n const pair=at('pair',-.17,1.08),toy=at('tiny',-.28,.8),ret=at('width',.25,.95),close=at('end',-.16,.69);\n const vectorPhase=back*(1-pair),zero=r('zero',0,.2)*(1-at('share',-.22,.6));\n const layout=1-table-pair;\n const first=r('find',.35,.51),second=r('find',.69,.85);\n const p2=r('pick',.17,.45),p3=r('pick',.61,.83);\n function title(id:string,next:string,s:string){const b=id==='find'?1:at(id,-.13,.41),e=next?at(next,-.31,.36):0;g.title(s,b*(1-e),(1-b)*14-e*12)}\n title('find','hide','One token in two places');title('hide','same','Which one came last?');title('same','learn','Both read the same row');title('learn','zero','A learned vector for each position');title('zero','share','Zero is a row number');title('share','pick','Four positions, shared by eight samples');title('pick','pair','Which position goes with each token?');title('pair','tiny','Combine the token and its position');title('tiny','width','Add matching numbers');title('width','end','One result per pair');title('end','','Same token, different inputs');\n // The two green IDs persist from the batch to the lookup, then back into their cells.\n if(layout>.001){\n  const yHead=mix(325,310,back)-all*18;\n  g.text(118,yHead,'Position',42,amber,800,layout,'start');\n  g.text(118,430-all*52,'Vector',42,amber,800,vectorPhase,'start');\n  for(let j=0;j<4;j++){\n   const x=col(j),lit=(j===2?first:j===3?second:0)*(1-back),pick=j===2?p2:j===3?p3:0;\n   const dim=1-(j===0?0:zero*.58);const on=layout*dim;\n   g.box(x,yHead,88,66,j===0&&zero>.5?'#FFD4AC':'#FDE7D5','none',on,24,0);g.text(x,yHead,j,45,amber,900,on);\n   if(lit>.001){g.path(`M${x} 374v37`,amber,lit*(1-table),5);g.path(`M${x-10} 402l10 11 10 -11`,amber,lit*(1-table),5)}\n   const lag=r('learn',.09+j*.055,.34+j*.055),height=130-all*38,yy=430-all*52;\n   const opacity=vectorPhase*lag*dim*(j<2?1-.53*p2:1);\n   const light=(j===0?zero:pick);\n   g.box(x,yy,322,height,'#FFF9F1',light>.1?'#EF853B':'#F2C8A3',opacity,19,2+light*3,5);\n   const tuning=(r('learn',.39,.68)-r('learn',.86,1.04))*Math.sin((t-C.learn.start)*5.5);\n   g.bars(x,yy,268,height-40,j+1,orange3,opacity,lag,tuning);\n   if(pick>.001){const bottom=j===2?521:701;g.path(`M${x} 507V${bottom+5}`,amber,pick*layout,5);g.path(`M${x-11} ${bottom-3}l11 12 11 -12`,amber,pick*layout,5)}\n  }\n  if(all>.001){g.text(119,648,'8 samples',41,ink,800,all,'start');g.path('M363 442h-21v420h21',slate,all,3.5)}\n }\n if(pair<1){\n  for(let i=0;i<8;i++){\n   const hero=i===2||i===3,z=i-2,baseY=mix(511+z*219,600+z*180,back);\n   const y=mix(baseY,460+54*i,all);\n   if(hero){g.text(118,y,'Sample '+(z===0?'A':'B'),42,ink,800,(1-all)*(1-table)*(1-pair),'start')}\n   for(let j=0;j<4;j++){\n    const hit=batch[i][j]===257;\n    const flood=hero?1:r('share',.04+i*.012,.21+i*.012)*(1-r('pick',-.02,.12));\n    const opacity=hit?(1-pair):layout*(hero?1:all*flood)*(1-zero*.55)*(i===2&&j===3?1-p3:1);\n    if(opacity<.002)continue;\n    const mark=hit?(z===0?first:second):0;\n    const x=hit?mix(col(j),317,table):col(j);\n    const h=mix(mix(165,132,back),47,all),w=322;\n    const yy=hit?mix(y,474+z*260,table):y;\n    const a=mix(1,.68,back*(1-all))*(1-hitAsNumber(!hit)*p2*.32);\n    const b=mark*(1-clamp((pct('find')-(z===0?.51:.85))/.18));\n    const zoom=1+b*.055;\n    const wid=mix(w,242,hit?table:0)*zoom,high=mix(h,136,hit?table:0)*zoom;\n    const selected=mark>.12;\n    g.box(x,yy,wid,high,selected?jade:'#FFFFFF',selected?'#006A63':line,opacity,22-12*all,selected?3:2,all>.75?0:6);\n    if(mark>.001&&b>.01)g.box(x,yy,wid+28*b,high+28*b,'none','#20AD9A',b*.6,25,4);\n    const s=mix(64,32,all); const fan=r('share',.16+i*.061,.29+i*.061)*(1-at('pick',-.13,.48));\n    g.text(x-76*fan,yy,batch[i][j],s*zoom,selected?'#FFFFFF':ink,selected?900:700,opacity*(hit?1:a));\n    if(fan>.005){const x0=col(j)+4;g.put(<g opacity={fan*opacity} transform={`translate(${x0},${yy+15-42*(1-fan)})`}>{values(j+1).map((v,k)=><rect key={k} x={k*8.4} y={-v*32} height={v*32} width={6.2} rx={1.4} fill={selected?'#FFCA91':'#EA7431'}/>)}</g>)}\n   }\n  }\n }\n function hitAsNumber(f:boolean){return f?1:0}\n // A single source feeds both output fingerprints. The labels sit above or beside the solids.\n if(table>0){\n  const show=at('hide',.67,.46)*(1-at('learn',-.2,.46));\n  const fork=r('hide',.23,.57),match=r('same',.06,.26);\n  g.text(317,305,'Token ID',42,jade,800,show);g.text(892,305,'Token table',42,ink,800,show);g.text(1585,305,'Token vectors',42,jade,800,show);\n  for(let i=0;i<2;i++){\n   const y=474+i*260;\n   g.text(130,y,i===0?'A':'B',42,slate,800,show);\n   g.path(`M453 ${y}C531 ${y} 493 604 580 604`,jade,show,5,r('hide',.11,.31));\n   g.path(`M1208 604C1300 604 1262 ${y} 1361 ${y}`,jade,show,5,fork);\n   g.path(`M1349 ${y-10}l13 10 -13 10`,jade,show*ease((fork-.8)*5),5);\n   const out=show*r('hide',.34,.56);\n   g.box(1585,y,419,156,'#F1FAF7','#A4DAD0',out,24,2+match*2,6);\n   g.bars(1585,y,362,103,0,green3,out,r('hide',.36,.67));\n  }\n  g.box(892,604,624,502,'#E9EEEA','none',show,28,0);\n  for(let i=0;i<3;i++){\n   const y=446+158*i, main=i===1;const a=show*(main?1:.64);\n   g.box(892,y,main?634:586,main?158:130,main?'#FFFFFF':'#F9FBF9',main?jade:'none',a,20,main?4:0,main?7:0);\n   g.text(692,y,256+i,main?53:41,main?jade:slate,800,a);\n   g.bars(972,y,main?370:345,main?103:77,main?0:8+i,main?green3:'#9DAFAD',a,r('hide',.13,.35));\n  }\n  g.text(1585,600,'=',78,jade,900,show*match);\n  const sweep=r('same',.37,.93);if(sweep>0&&sweep<1){const x=1405+sweep*360;g.path(`M${x} 381V558M${x} 646V829`,jade,show*.52,4)}\n }\n // Lower margin follows the diagram rather than duplicating the voiceover.\n if(pct('learn')<0){\n  const vis=1-at('hide',-.15,.49);\n  g.text(653,956,'Third  ·  position 2',43,amber,800,vis*first);g.text(1267,956,'Last  ·  position 3',43,amber,800,vis*second);\n  g.note('Two samples from your data loader',vis*(1-first));\n  g.note('Each strip represents a vector of 256 numbers.',at('hide',.55,.55)*(1-at('learn',-.48,.45)),slate);\n }\n g.note('The model learns what to store in each row.',at('learn',.49,.57)*(1-at('zero',-.35,.48)),amber);\n g.note('Position 0 selects the first vector.',at('zero',.16,.5)*(1-at('share',-.37,.46)),amber);\n g.note('Every sample uses positions 0, 1, 2 and 3.',at('share',.47,.53)*(1-at('pick',-.29,.43)),amber);\n g.note('Same token row, different position rows.',at('pick',.41,.47)*(1-at('pair',-.37,.46)),ink);\n // Two parallel equations. Their coordinate-wise sums share the same output width.\n const math=pair-toy+ret;\n if(math>.001){\n  const draw=at('pair',.27,.64)*(1-at('tiny',-.26,.49))+ret;\n  const sum=r('width',.24,.8);\n  g.text(405,312,'Token',46,jade,900,draw);g.text(976,312,'Position',46,amber,900,draw);g.text(1560,312,'Input',46,violet,900,draw);\n  for(let i=0;i<2;i++){\n   const y=475+i*258,alpha=draw;\n   g.text(131,y,i===0?'A':'B',42,slate,800,alpha);\n   g.box(405,y,435,171,'#F2FAF7','#A1D6CF',alpha,23,2.5,7);\n   g.text(262,y,'257',47,jade,900,alpha);\n   g.bars(472,y,252,100,0,green3,alpha,at('pair',.27,.85));\n   g.text(687,y,'+',71,ink,700,alpha);\n   g.box(976,y,435,171,'#FFF7ED','#F3BE96',alpha,23,2.5,7);\n   g.text(825,y,i+2,53,amber,900,alpha);g.bars(1029,y,270,100,i+3,orange3,alpha,at('pair',.33,.85));\n   g.text(1269,y,'=',71,ink,700,alpha);\n   g.box(1560,y,435,171,'#F7F3FF','#CCBCEC',alpha,23,2.5,7);\n   g.text(1560,y,'?',65,violet,900,alpha*(1-ret));\n   g.bars(1560,y,368,115,i+5,purple3,alpha*ret,sum);\n  }\n  g.text(1560,600,'≠',66,violet,900,draw*close);\n  if(ret>0){const k=at('width',1.32,.68)*(1-close);[405,976,1560].forEach((x,i)=>{g.path(`M${x-194} 842v12h388v-12`,[jade,amber,violet][i],k,3);g.box(x,850,115,54,'#F7F6F0','none',k,0,0);g.text(x,849,'256',39,[jade,amber,violet][i],900,k)})}\n  g.note('Both vectors have 256 numbers.',draw*(1-ret),slate);\n  g.note('The width stays 256.',ret*(1-close),violet);\n  g.note('8 samples   ×   4 tokens   ×   256 numbers',close,violet);\n }\n if(toy-ret>.001)example(g,toy-ret,r('tiny',.26,.41),r('tiny',.56,.85),r('next',0,.19),r('next',.37,.75));\n return g;\n}\nfunction example(g:Ink,a:number,h1:number,m1:number,h2:number,m2:number){\n const ys=[395,562,780];\n ['Token','Position','Input'].forEach((s,i)=>g.text(120,ys[i],s,50,[jade,amber,violet][i],900,a,'start'));\n g.text(466,562,'+',72,ink,800,a);g.text(466,780,'=',72,ink,800,a);g.path('M116 673H1803','#BDC5C7',a,3);\n for(let j=0;j<2;j++){\n  const active=j===0?h1*(1-h2):h2,m=j===0?m1:m2,ln=141*(j+1),inc=141*(j===0?.1:.3),cx=840+645*j,x=cx-88;\n  g.text(cx,276,j===0?'First pair':'Second pair',37,active>.2?ink:slate,800,a);\n  g.box(cx,574,608,546,'#E8E5F8','none',active*a*.58,27,0);\n  const n=[j===0?'1':'2',j===0?'0.1':'0.3',j===0?'1.1':'2.3'];\n  for(let k=0;k<3;k++){\n   const y=ys[k],col=[jade,amber,violet][k];\n   g.box(cx,y,568,137,k===2?'#FAF8FF':'#FFFFFF',k===2?'#D6CCF4':line,a,18,2,5);\n   g.text(cx-197,y,n[k],59,col,900,a*(k===2?ease((m-.59)/.41):1));\n   g.path(`M${x-24} ${y-38}v76`,'#D1D9DC',a,2);\n  }\n  function rod(xx:number,yy:number,width:number,color:string,alpha:number){g.block(xx+width/2,yy,width,51,15,color,a*alpha)}\n  rod(x,ys[0],ln,green3,1);rod(x,ys[1],inc,orange3,1);\n  const together=ease((m-.72)/.28),bounce=ease(m/.77),trail=ease((m-.1)/.69);\n  if(m>.001){rod(x,mix(ys[0],ys[2],bounce),ln,green3,(1-together)*ease(m/.12));rod(x+ln*ease(m/.48),mix(ys[1],ys[2],trail),inc,orange3,(1-together)*ease(m/.12));rod(x,ys[2],ln+inc,purple3,together)}\n }\n g.note('Simplified example with two numbers per vector',a,slate);\n}\n",
+    "src/Main.tsx": "import React,{useMemo} from 'react';\nimport {useCurrentFrame} from 'remotion';\nimport {FrameCanvas,type FilmProps} from './runtime';\nimport {studio} from './Studio';\nimport {film} from './Film';\nexport function Main({media,preview}:FilmProps){\n const time=useCurrentFrame()/media.fps;\n const {get,create}=useMemo(()=>{let prev=-100,cached:ReturnType<typeof film>;const get=(t:number)=>{if(t!==prev){cached=film(media,t);prev=t}return cached};return {get,create:studio(t=>get(t).blocks)}},[media]);\n return <div style={{width:1920,height:1080,position:'relative',background:'#F7F6F0'}}>\n <svg width='1920' height='1080' viewBox='0 0 1920 1080' style={{position:'absolute',inset:0,fontFamily:'Lato, sans-serif'}}>{get(time).svg}</svg>\n <FrameCanvas create={create} preview={preview} width={1920} height={1080} style={{position:'absolute',inset:0,pointerEvents:'none'}}/>\n </div>\n}\n"
+  },
+  "narration": [
+    {
+      "id": "find",
+      "text": "Find token two fifty-seven in your batch. Here, it’s third. Here, it’s last.",
+      "pauseAfter": 0.35
+    },
+    {
+      "id": "hide",
+      "text": "Hide the positions. Can you tell which came last from the token vectors alone?",
+      "pauseAfter": 0.55
+    },
+    {
+      "id": "same",
+      "text": "No. Both read the very same row. All two hundred and fifty-six numbers match.",
+      "pauseAfter": 0.32
+    },
+    {
+      "id": "learn",
+      "text": "So give each position its own vector. The model learns those numbers during training.",
+      "pauseAfter": 0.3
+    },
+    {
+      "id": "zero",
+      "text": "Even position zero has a vector. Zero is the address, not what’s stored there.",
+      "pauseAfter": 0.28
+    },
+    {
+      "id": "share",
+      "text": "Each sample starts at zero, so all eight share the same four position vectors.",
+      "pauseAfter": 0.26
+    },
+    {
+      "id": "pick",
+      "text": "Our token gets the vector for position two here, and position three here.",
+      "pauseAfter": 0.33
+    },
+    {
+      "id": "pair",
+      "text": "To combine the token and its position, add matching numbers.",
+      "pauseAfter": 0.24
+    },
+    {
+      "id": "tiny",
+      "text": "Here’s a tiny example. One plus zero point one gives one point one.",
+      "pauseAfter": 0.27
+    },
+    {
+      "id": "next",
+      "text": "Two plus zero point three gives two point three.",
+      "pauseAfter": 0.38
+    },
+    {
+      "id": "width",
+      "text": "Each pair gives one result. So the full vector still has two hundred and fifty-six numbers.",
+      "pauseAfter": 0.19
+    },
+    {
+      "id": "end",
+      "text": "Same token, different positions. Now the transformer gets two different input vectors.",
+      "pauseAfter": 0.95
+    }
+  ],
+  "inspect": [
+    {
+      "cue": "find",
+      "at": 0.93
+    },
+    {
+      "cue": "same",
+      "at": 0.69
+    },
+    {
+      "cue": "zero",
+      "at": 0.6
+    },
+    {
+      "cue": "share",
+      "at": 0.86
+    },
+    {
+      "cue": "pick",
+      "at": 0.93
+    },
+    {
+      "cue": "pair",
+      "at": 0.61
+    },
+    {
+      "cue": "next",
+      "at": 0.88
+    },
+    {
+      "cue": "end",
+      "at": 0.72
+    }
+  ]
+}

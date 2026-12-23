@@ -1,0 +1,82 @@
+{
+  "media": {
+    "fps": 30,
+    "duration": 69.016,
+    "durationInFrames": 2071,
+    "cues": {
+      "look": {
+        "start": 0,
+        "speechEnd": 6.144,
+        "end": 6.434,
+        "text": "Look at token two fifty-seven in your batch. In one sample, it’s third. In the other, it’s last."
+      },
+      "hide": {
+        "start": 6.434,
+        "speechEnd": 11.906,
+        "end": 12.456000000000001,
+        "text": "Now hide the other tokens. From the token vectors alone, could you tell which came last?"
+      },
+      "row": {
+        "start": 12.456000000000001,
+        "speechEnd": 19.608,
+        "end": 19.988,
+        "text": "No. Both copies read row two fifty-seven from the token table. All two hundred fifty-six numbers match."
+      },
+      "learn": {
+        "start": 19.988,
+        "speechEnd": 27.332,
+        "end": 27.552,
+        "text": "So give each position its own vector, too. That’s a positional embedding. The model learns those numbers during training."
+      },
+      "pick": {
+        "start": 27.552,
+        "speechEnd": 32.88,
+        "end": 33.13,
+        "text": "Counting from zero, one copy gets position two. The other gets position three."
+      },
+      "share": {
+        "start": 33.13,
+        "speechEnd": 38.122,
+        "end": 38.392,
+        "text": "The count restarts for each sample, so all eight share those four position vectors."
+      },
+      "why": {
+        "start": 38.392,
+        "speechEnd": 43.288000000000004,
+        "end": 43.448,
+        "text": "How can we include position without making the vector wider? Add matching numbers."
+      },
+      "one": {
+        "start": 43.448,
+        "speechEnd": 48.44,
+        "end": 48.62,
+        "text": "Try just two components. One plus zero point one gives one point one."
+      },
+      "two": {
+        "start": 48.62,
+        "speechEnd": 51.788,
+        "end": 52.077999999999996,
+        "text": "Two plus zero point three gives two point three."
+      },
+      "width": {
+        "start": 52.077999999999996,
+        "speechEnd": 57.45399999999999,
+        "end": 57.70399999999999,
+        "text": "Each pair gives one number. So the real vectors stay two hundred fifty-six numbers wide."
+      },
+      "return": {
+        "start": 57.70399999999999,
+        "speechEnd": 62.19199999999999,
+        "end": 62.34199999999999,
+        "text": "Back in your batch, the token vectors match, but the position vectors differ."
+      },
+      "last": {
+        "start": 62.34199999999999,
+        "speechEnd": 67.166,
+        "end": 68.01599999999999,
+        "text": "That’s how the same token reaches the transformer with two different input vectors."
+      }
+    }
+  },
+  "preview": false
+}

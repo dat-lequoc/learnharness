@@ -1,0 +1,429 @@
+{
+  "id": "positional-fast-v2",
+  "model": {
+    "provider": "openai-codex",
+    "id": "gpt-6.3-astra"
+  },
+  "thinkingLevel": "xhigh",
+  "modelCalls": 3,
+  "approved": true,
+  "firstPreviewSeconds": 326.329293711,
+  "approvedPreviewSeconds": 635.722259581,
+  "completedSeconds": 1064.538885555,
+  "speechRequests": 11,
+  "speechCacheHits": 13,
+  "sourceUnchanged": true,
+  "usage": [
+    {
+      "input": 80206,
+      "output": 10116,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "reasoning": 4753,
+      "totalTokens": 90322,
+      "cost": {
+        "input": 0.641648,
+        "output": 0.40464,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 1.046288,
+        "totalFromProvider": false
+      }
+    },
+    {
+      "input": 31380,
+      "output": 5535,
+      "cacheRead": 80128,
+      "cacheWrite": 0,
+      "reasoning": 2303,
+      "totalTokens": 117043,
+      "cost": {
+        "input": 0.25104,
+        "output": 0.2214,
+        "cacheRead": 0.0320512,
+        "cacheWrite": 0,
+        "total": 0.5044911999999999,
+        "totalFromProvider": false
+      }
+    },
+    {
+      "input": 25404,
+      "output": 320,
+      "cacheRead": 111488,
+      "cacheWrite": 0,
+      "reasoning": 164,
+      "totalTokens": 137212,
+      "cost": {
+        "input": 0.203232,
+        "output": 0.0128,
+        "cacheRead": 0.0445952,
+        "cacheWrite": 0,
+        "total": 0.2606272,
+        "totalFromProvider": false
+      }
+    }
+  ],
+  "durationSeconds": 69.035,
+  "export": {
+    "seconds": 428.790145981,
+    "readyAtSeconds": 1064.5353677399999,
+    "durationSeconds": 69.035,
+    "bytes": 13730347,
+    "decoded": true,
+    "audio": true,
+    "sourceHash": "1e34be17bb2460884a553102bbdad7479da2b8bac83c379519d2edbdb42f5e05"
+  },
+  "revisions": [
+    {
+      "revision": 1,
+      "startedAtSeconds": 295.72712207000006,
+      "phases": {
+        "preflightSeconds": 30.350416581000026,
+        "buildSeconds": 21.738296381999973,
+        "reviewRenderSeconds": 53.55348091500002
+      },
+      "ok": true,
+      "sourceHash": "8dfb2e4b196eca2cd118697c891ef1ef60ef2f4288637240cbb1625444a725f1",
+      "speechRequests": 11,
+      "speechCacheHits": 1,
+      "motionWindows": [
+        [
+          19.6,
+          20.8
+        ],
+        [
+          38,
+          39.2
+        ],
+        [
+          57.3,
+          58.5
+        ]
+      ],
+      "seconds": 106.27908972200001
+    },
+    {
+      "revision": 2,
+      "startedAtSeconds": 540.5544813859999,
+      "phases": {
+        "preflightSeconds": 4.168154026999953,
+        "buildSeconds": 21.380840693000007,
+        "reviewRenderSeconds": 54.22858620200004
+      },
+      "ok": true,
+      "sourceHash": "1e34be17bb2460884a553102bbdad7479da2b8bac83c379519d2edbdb42f5e05",
+      "speechRequests": 0,
+      "speechCacheHits": 12,
+      "motionWindows": [
+        [
+          19.6,
+          20.8
+        ],
+        [
+          38,
+          39.2
+        ],
+        [
+          57.3,
+          58.5
+        ]
+      ],
+      "seconds": 80.44968681300001
+    }
+  ],
+  "independentVisualAssessment": "Detailed articulated Three.js robots establish identical tokens at different locations. Moving tokens and position bands make the distinction visible; the worked two-component addition and final 256-component result are clear in inspected media. The revised transition samples avoid the first trial\u2019s double text. Fine labels need landscape/fullscreen on phones. Quality equivalence to the earlier cat/dog film is not experimentally established.",
+  "independentInspection": {
+    "overviewSeconds": [
+      2,
+      10.7,
+      19.4,
+      28.1,
+      36.8,
+      45.5,
+      54.2,
+      62.9,
+      67.5
+    ],
+    "motionWindow": [
+      7.3,
+      8.7
+    ],
+    "motionFps": 5
+  },
+  "listeningReview": false,
+  "measuredAudio": {
+    "input_i": "-18.34",
+    "input_tp": "-5.98",
+    "input_lra": "2.70",
+    "input_thresh": "-28.70",
+    "output_i": "-18.11",
+    "output_tp": "-5.69",
+    "output_lra": "2.50",
+    "output_thresh": "-28.46",
+    "normalization_type": "dynamic",
+    "target_offset": "0.11"
+  },
+  "nativePlayback": [
+    {
+      "viewport": {
+        "name": "desktop",
+        "width": 1440,
+        "height": 1000
+      },
+      "playback": {
+        "ended": true,
+        "currentTime": 69.035,
+        "elapsedSeconds": 69.1345,
+        "stalls": 1,
+        "error": null,
+        "decodedFrames": 2631,
+        "droppedFrames": 0
+      },
+      "pageErrors": [],
+      "networkErrors": [
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v2/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v2/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v2/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v2/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v2/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v2/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v2/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v2/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v2/video.mp4",
+          "error": "net::ERR_ABORTED"
+        }
+      ],
+      "byteRanges": true
+    },
+    {
+      "viewport": {
+        "name": "mobile",
+        "width": 390,
+        "height": 844
+      },
+      "playback": {
+        "ended": true,
+        "currentTime": 69.035,
+        "elapsedSeconds": 3.813,
+        "stalls": 1,
+        "error": null,
+        "decodedFrames": 881,
+        "droppedFrames": 0
+      },
+      "pageErrors": [],
+      "networkErrors": [
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v2/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v2/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v2/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v2/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v2/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v2/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v2/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v2/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v2/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v2/video.mp4",
+          "error": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://localhost:44762/fast/positional-fast-v2/video.mp4",
+          "error": "net::ERR_ABORTED"
+        }
+      ],
+      "byteRanges": true
+    }
+  ],
+  "interactiveWithRender": [
+    {
+      "viewport": {
+        "name": "desktop",
+        "width": 1440,
+        "height": 1000
+      },
+      "resize": {
+        "before": {
+          "width": 1152,
+          "height": 648,
+          "displayWidth": 1280,
+          "alpha": 22423
+        },
+        "after": {
+          "width": 1152,
+          "height": 648,
+          "displayWidth": 366,
+          "alpha": 22423
+        }
+      },
+      "playback": {
+        "ended": true,
+        "elapsedSeconds": 69.14120000001788,
+        "frame": 0,
+        "lastPlayedFrame": 2069,
+        "samples": 864,
+        "p95FrameGapMs": 299.59999999403954,
+        "maxFrameGapMs": 663.2999999821186
+      },
+      "errors": []
+    },
+    {
+      "viewport": {
+        "name": "mobile",
+        "width": 390,
+        "height": 844
+      },
+      "resize": {
+        "before": {
+          "width": 366,
+          "height": 205,
+          "displayWidth": 366,
+          "alpha": 22683
+        },
+        "after": {
+          "width": 366,
+          "height": 205,
+          "displayWidth": 1280,
+          "alpha": 22683
+        }
+      },
+      "playback": {
+        "ended": true,
+        "elapsedSeconds": 3.2590999999940395,
+        "frame": 0,
+        "lastPlayedFrame": 2069,
+        "samples": 26,
+        "p95FrameGapMs": 199.7999999821186,
+        "maxFrameGapMs": 356.69999998807907
+      },
+      "errors": []
+    }
+  ],
+  "interactiveAfterRender": [
+    {
+      "viewport": {
+        "name": "desktop",
+        "width": 1440,
+        "height": 1000
+      },
+      "resize": {
+        "before": {
+          "width": 1152,
+          "height": 648,
+          "displayWidth": 1280,
+          "alpha": 22423
+        },
+        "after": {
+          "width": 366,
+          "height": 205,
+          "displayWidth": 366,
+          "alpha": 22683
+        }
+      },
+      "playback": {
+        "ended": true,
+        "elapsedSeconds": 69.10019999998808,
+        "frame": 0,
+        "lastPlayedFrame": 2070,
+        "samples": 1121,
+        "p95FrameGapMs": 152.60000002384186,
+        "maxFrameGapMs": 341.09999999403954
+      },
+      "errors": []
+    },
+    {
+      "viewport": {
+        "name": "mobile",
+        "width": 390,
+        "height": 844
+      },
+      "resize": {
+        "before": {
+          "width": 366,
+          "height": 205,
+          "displayWidth": 366,
+          "alpha": 22683
+        },
+        "after": {
+          "width": 1152,
+          "height": 648,
+          "displayWidth": 1280,
+          "alpha": 22423
+        }
+      },
+      "playback": {
+        "ended": true,
+        "elapsedSeconds": 3.0835999999940396,
+        "frame": 0,
+        "lastPlayedFrame": 2070,
+        "samples": 71,
+        "p95FrameGapMs": 60.69999998807907,
+        "maxFrameGapMs": 228.90000000596046
+      },
+      "errors": []
+    }
+  ],
+  "postGenerationPlumbingFixes": [
+    "Native MP4 playback after export, with interactive fallback.",
+    "Preview buffer follows container resizing and redraws while paused."
+  ],
+  "manualCreativeEdits": false,
+  "otherPilotAttempts": 1,
+  "totalAstraCallsAcrossBothPilots": 5,
+  "sha256": {
+    "video.mp4": "a23f50316262b6f8a4d1cef4bd4e86eb150dc974b0a386fa50999e03763f681b",
+    "submission.json": "964d52092a114108395b49de6cb4343ba8de570c6544aba52737aae51dbf5f33",
+    "public/narration.wav": "8ae2a0697cc9f65be538ab347c4884919d727733cf53e2fcd51435af8490a5c4",
+    "public/captions.vtt": "843e201d7fa80acc14352178928f3232e685ca5f408d77f0de62ae2587329923"
+  }
+}

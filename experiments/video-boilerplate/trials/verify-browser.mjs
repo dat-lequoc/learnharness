@@ -76,7 +76,8 @@ try {
       const v=document.querySelector('video');v.muted=true;v.currentTime=full?0:Math.max(0,duration-3);v.playbackRate=1;
       const start=performance.now();let stalls=0;v.addEventListener('waiting',()=>stalls++);
       await v.play();await new Promise((resolve,reject)=>{v.addEventListener('ended',resolve,{once:true});v.addEventListener('error',()=>reject(new Error(v.error?.message)),{once:true});setTimeout(()=>reject(new Error('Playback timeout')),(full?duration+30:35)*1000)});
-      return {ended:v.ended,currentTime:v.currentTime,elapsedSeconds:(performance.now()-start)/1000,stalls,error:v.error?.message??null};
+      const quality=v.getVideoPlaybackQuality();
+      return {ended:v.ended,currentTime:v.currentTime,elapsedSeconds:(performance.now()-start)/1000,stalls,error:v.error?.message??null,decodedFrames:quality.totalVideoFrames,droppedFrames:quality.droppedVideoFrames};
     },{duration,full:viewport.name==='desktop'});
     assert.equal(playback.ended,true);assert.equal(playback.error,null);assert.deepEqual(pageErrors,[]);
     const head=await fetch(initial.currentSrc,{method:'HEAD'});assert.equal(head.status,200);

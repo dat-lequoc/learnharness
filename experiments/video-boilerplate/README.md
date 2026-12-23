@@ -59,6 +59,10 @@ The timing may come from speech alignment, transcription, recording or authoring
 
 ## Scope
 
-This is a standalone authoring workspace, not a deployed LearnHarness video tool. No default tutor prompt, production tool registry or old lesson output was replaced. No new educational video is included. The previous experiments under `../tensor-lesson/` are retained as historical results.
+This is a standalone authoring workspace, not a deployed LearnHarness video tool. No default tutor prompt, production tool registry or old lesson output was replaced. Reviewed trial films are kept separately under `trials/archive/`; the reusable starter remains blank. The previous experiments under `../tensor-lesson/` are retained as historical results.
 
 See [verification results](VERIFICATION.md) for the actual rendering, playback, audio and caption checks and their limits.
+
+## Bounded production experiment
+
+The [fast production adapter](fast/README.md) bundles source submission, measured narration, compilation and rendered review into one tool operation. It targets two or three model requests while preserving freeform source authoring. Interactive playback becomes available before the final MP4 render. See [the benchmark report](FAST-TRIAL.md) for measured performance and quality limits; this is not yet a deployed chat feature.
