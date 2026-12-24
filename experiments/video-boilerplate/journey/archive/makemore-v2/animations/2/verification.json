@@ -1,0 +1,46 @@
+{
+  "seconds": 2.7215831470000555,
+  "bytes": 4888,
+  "scriptCount": 1,
+  "sha256": "09a6e9691b52b908e30f6657023ed0ff36413a609b1852df13226e6311deb15e",
+  "views": [
+    {
+      "viewport": {
+        "name": "phone",
+        "width": 390,
+        "height": 760,
+        "isMobile": true,
+        "hasTouch": true
+      },
+      "display": {
+        "text": "Training names: ava and amy\nTwo example runs · a drawn dot means stop\nFixed row\nav\nNext row: a\nBigram\nav\nNext row: v\na →\nv\n.\nm\nv →\na\nm →\ny\ny →\n.\nFixed →\n← Bigram\nBoth draw v. Its ticket stays in the a row. Only the bigram pointer moves to v.\nBack\nPause\nStep\nReset\nDraw 1 of 5",
+        "graphics": 0,
+        "overflow": false,
+        "width": 390,
+        "height": 580
+      },
+      "interaction": true,
+      "visualChangeObserved": true,
+      "errors": []
+    },
+    {
+      "viewport": {
+        "name": "desktop",
+        "width": 1100,
+        "height": 760
+      },
+      "display": {
+        "text": "Training names: ava and amy\nTwo example runs · a drawn dot means stop\nFixed row\nav\nNext row: a\nBigram\nav\nNext row: v\na →\nv\n.\nm\nv →\na\nm →\ny\ny →\n.\nFixed →\n← Bigram\nBoth draw v. Its ticket stays in the a row. Only the bigram pointer moves to v.\nBack\nPause\nStep\nReset\nDraw 1 of 5",
+        "graphics": 0,
+        "overflow": false,
+        "width": 1100,
+        "height": 580
+      },
+      "interaction": true,
+      "visualChangeObserved": true,
+      "errors": []
+    }
+  ],
+  "mp4Required": false,
+  "androidDeviceTested": false
+}

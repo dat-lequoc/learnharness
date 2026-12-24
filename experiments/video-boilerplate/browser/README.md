@@ -8,8 +8,9 @@ and interaction; there is no visual template, palette or storyboard grammar.
 `produceAnimation({title, html, probe}, {directory, executablePath})` checks inline
 JavaScript syntax without executing it on the server, then runs the document in
 an opaque-origin browser frame at phone and desktop sizes. It requires visible
-content, an observed pixel change during playback, no horizontal overflow or
-browser errors, and a real interaction probe returning true. It returns the
+content, no horizontal overflow or browser errors, and a real interaction probe
+returning true. Pixel changes during the short sample are recorded, but a quiet
+sample does not reject a working animation with a longer reading pause. It returns the
 existing `{title, html, tested: true, notes}` demo payload. Syntax validation is
 not TypeScript checking, a security proof or a learning-effectiveness test.
 
@@ -39,3 +40,8 @@ lesson. A host adapter can deliver the returned demo result using the existing
 The [first measured trial](../BROWSER-TRIAL.md) produced its artifact in 51.3 seconds
 and finished in 57.2 seconds using two Astra calls. It was then delivered into an
 actual LearnHarness session and checked in Evolve Brain on Android 17.
+
+The subsequent [Makemore journey](../JOURNEY-TRIAL.md) tests selective use inside
+a full learning sequence: ordinary text and diagrams first, with a new playable
+artifact only for a concrete sticking point or an explicit request. Its original
+slow draft exposed the short-motion-sample false rejection described above.

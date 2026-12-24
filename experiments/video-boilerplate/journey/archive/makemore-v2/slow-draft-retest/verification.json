@@ -1,0 +1,46 @@
+{
+  "seconds": 2.737799817,
+  "bytes": 4582,
+  "scriptCount": 1,
+  "sha256": "ce5d64602661d62a33d91480fa964123eda180fa32b414616cf1b15f1d7af30f",
+  "views": [
+    {
+      "viewport": {
+        "name": "phone",
+        "width": 390,
+        "height": 760,
+        "isMobile": true,
+        "hasTouch": true
+      },
+      "display": {
+        "text": "Training names: ava and amy\nTwo example runs · . means stop when drawn\nFixed row\na\nNext row: a\nBigram\na\nNext row: a\na →\nv\n.\nm\nv →\na\nm →\ny\ny →\n.\nFixed →\n← Next\nBoth have written a. Both will draw from the a row. Each ticket has a one-in-three chance.\nBack\nPause\nStep\nReset\nDraw 0 of 5",
+        "graphics": 0,
+        "overflow": false,
+        "width": 390,
+        "height": 554
+      },
+      "interaction": true,
+      "visualChangeObserved": false,
+      "errors": []
+    },
+    {
+      "viewport": {
+        "name": "desktop",
+        "width": 1100,
+        "height": 760
+      },
+      "display": {
+        "text": "Training names: ava and amy\nTwo example runs · . means stop when drawn\nFixed row\na\nNext row: a\nBigram\na\nNext row: a\na →\nv\n.\nm\nv →\na\nm →\ny\ny →\n.\nFixed →\n← Next\nBoth have written a. Both will draw from the a row. Each ticket has a one-in-three chance.\nBack\nPause\nStep\nReset\nDraw 0 of 5",
+        "graphics": 0,
+        "overflow": false,
+        "width": 1100,
+        "height": 554
+      },
+      "interaction": true,
+      "visualChangeObserved": false,
+      "errors": []
+    }
+  ],
+  "mp4Required": false,
+  "androidDeviceTested": false
+}

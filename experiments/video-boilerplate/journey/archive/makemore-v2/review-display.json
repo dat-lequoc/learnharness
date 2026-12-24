@@ -1,0 +1,58 @@
+{
+  "reviewUrl": "http://localhost:44762/journey/makemore-v2/",
+  "chatUrl": "http://localhost:3480/chat/chat_my0v19g0_134b3d3b",
+  "exactArtifactHTMLInAppAPI": true,
+  "androidDeviceTested": false,
+  "results": [
+    {
+      "surface": "standalone-review",
+      "viewport": "desktop",
+      "status": 200,
+      "samplingMotionAndControls": true,
+      "broadcastControlsAndArithmetic": true,
+      "noPageOverflow": true,
+      "pageErrors": []
+    },
+    {
+      "surface": "learnharness-chat",
+      "viewport": "desktop",
+      "artifact": 1,
+      "opened": true,
+      "controlsAndContentPassed": true,
+      "pageErrors": []
+    },
+    {
+      "surface": "learnharness-chat",
+      "viewport": "desktop",
+      "artifact": 2,
+      "opened": true,
+      "controlsAndContentPassed": true,
+      "pageErrors": []
+    },
+    {
+      "surface": "standalone-review",
+      "viewport": "phone",
+      "status": 200,
+      "samplingMotionAndControls": true,
+      "broadcastControlsAndArithmetic": true,
+      "noPageOverflow": true,
+      "pageErrors": []
+    },
+    {
+      "surface": "learnharness-chat",
+      "viewport": "phone",
+      "artifact": 1,
+      "opened": true,
+      "controlsAndContentPassed": true,
+      "pageErrors": []
+    },
+    {
+      "surface": "learnharness-chat",
+      "viewport": "phone",
+      "artifact": 2,
+      "opened": true,
+      "controlsAndContentPassed": true,
+      "pageErrors": []
+    }
+  ]
+}

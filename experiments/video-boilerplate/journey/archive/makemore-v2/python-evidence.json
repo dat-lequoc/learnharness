@@ -1,0 +1,51 @@
+{
+  "026": {
+    "status": "ok",
+    "stdout": "jo: (tensor([ 0, 10, 15]), tensor([10, 15,  0]))\nDecisions: 182666 22801\n0 2.4536149501800537 inf\n0.01 2.4536213874816895 2.458179473876953\n0.1 2.4536783695220947 2.457319974899292\n0.5 2.4539666175842285 2.45694637298584\n1 2.4543795585632324 2.457066774368286\n5 2.458465337753296 2.4605491161346436\n100 2.5547749996185303 2.5567448139190674\n",
+    "stderr": "",
+    "durationMs": 133.3,
+    "error": null
+  },
+  "029": {
+    "status": "ok",
+    "stdout": "Input and target IDs: [0, 5, 13, 13, 1] [5, 13, 13, 1, 0]\nShapes: torch.Size([5, 27]) torch.Size([5, 27])\nThe two m positions have equal logits: True\nOne-hot lookup agrees: True\n",
+    "stderr": "",
+    "durationMs": 1.2,
+    "error": null
+  },
+  "032": {
+    "status": "ok",
+    "stdout": "Sums: tensor([1.0000, 1.0000, 1.0000, 1.0000, 1.0000])\nTarget probabilities: tensor([0.0123, 0.0181, 0.0267, 0.0737, 0.0150])\nLoss: 3.7693049907684326\nShift by 1000: 3.769303560256958\nCross entropy: 3.7693049907684326\nLoss stays connected: True\n",
+    "stderr": "",
+    "durationMs": 3.3,
+    "error": null
+  },
+  "035": {
+    "status": "ok",
+    "stdout": "Before: 1.0532245635986328 3.7693049907684326\nSlope: -0.17052926123142242\nAfter: 1.070277452468872 3.7492129802703857\nLoss decreased: True\n",
+    "stderr": "",
+    "durationMs": 1.8,
+    "error": null
+  },
+  "037": {
+    "status": "ok",
+    "stdout": "Grouped and direct: 3.7586829662323 3.758683204650879\n  1 steps: 3.370522\n 10 steps: 2.688561\n100 steps: 2.472483\n250 steps: 2.460289\n500 steps: 2.456706\nTraining seconds: 0.07227771301404573\nNeural train/validation: 2.4567060470581055 2.458467483520508\nCount train/validation: 2.4539666175842285 2.45694637298584\nNames: ['anugeenvi', 's', 'mabian', 'dan', 'stan', 'silaylelaremah', 'li', 'le', 'epiachalen', 'diza', 'k', 'ach']\n",
+    "stderr": "",
+    "durationMs": 98.2,
+    "error": null
+  },
+  "040": {
+    "status": "ok",
+    "stdout": "lambda mean W2 validation NLL\n0.0 2.7338602542877197 2.458467483520508\n0.001 2.6216695308685303 2.458726406097412\n0.01 1.9653191566467285 2.462355136871338\n0.1 0.8311244249343872 2.5044496059417725\nSelected: 0.0\n",
+    "stderr": "",
+    "durationMs": 401.5,
+    "error": null
+  },
+  "042": {
+    "status": "ok",
+    "stdout": "Same counts? True\nGenerated: Counter({'dat': 255, 'dan': 253, 'cat': 246, 'can': 246})\nPrediction and estimate: 0.5 0.501\nTwo-letter contexts in A: {'ca': 't', 'da': 'n'}\nTwo-letter contexts in B: {'ca': 'n', 'da': 't'}\n",
+    "stderr": "",
+    "durationMs": 138.6,
+    "error": null
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "browserTests": {
+    "passed": 15,
+    "failed": 0,
+    "skipped": 0
+  },
+  "chatFlowAndPluginAgentTests": {
+    "passed": 64,
+    "failed": 0
+  },
+  "standaloneTypecheck": "passed",
+  "sourceChatSha256": "a92335e4ee10a4418f10188ccc58cc9305fe79062dc9f71353567e3834b66891",
+  "sourceChatUnchanged": true,
+  "metadataAllowlistCheck": "passed",
+  "nativeAndroidRetestedForTheseNewArtifacts": false,
+  "liveDisplayChecks": 6,
+  "publicationCheckoutDependencies": "Parent node_modules temporarily linked from tested source checkout; link removed afterward."
+}

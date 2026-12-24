@@ -70,3 +70,8 @@ The [fast production adapter](fast/README.md) bundles source submission, measure
 The [latency follow-up](SPEED-TRIAL.md) measures optional context reduction, persistent-player review and export settings. A three-call trial finished in six minutes with simpler visuals; unchanged-source experiments did not establish a 3D export speedup.
 
 For immediate in-app display, the [lightweight browser path](browser/README.md) produces self-contained HTML demo artifacts. The [real two-call trial](BROWSER-TRIAL.md) finished in 57 seconds and its exact output passed Evolve Brain Android 17 playback and touch checks.
+
+The [selective-visual Makemore journey](JOURNEY-TRIAL.md) exercises a fresh course
+through the real tutor and Python Code Lab, measures actual waiting and reserves
+animations for specific difficulties. Its [diagnostic harness](journey/README.md)
+keeps simulated learner progress isolated from the user's own lessons.

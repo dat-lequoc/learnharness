@@ -1,0 +1,433 @@
+[
+  {
+    "turn": 1,
+    "seconds": 62.385,
+    "modelCalls": 5,
+    "inputType": "text",
+    "learner": "Teach me to build the first Makemore character-level name generator from scratch, through the count model and then a trained bigram neural network. I know basic Python but am new to PyTorch and language models. Use text and compact diagrams for most of the lesson. Use a playable visual only when I request one or an important idea is genuinely hard to picture; reuse it instead of making animations each turn. Let me implement the important parts and check my reasoning. I want to finish with a working generator and understand its loss and limitations.",
+    "tutor": [
+      "### What can a generator learn from `emma`?\n\nImagine the generator has written `em`. To keep going, it needs to decide what comes next. The first name in `words`, our list of $32{,}033$ names, gives us one observed answer: another `m`.\n\nA **bigram** is a pair of consecutive symbols. Our bigram model will use only the most recent symbol to predict the next one. That means it sees the same input after `em` and `emm`, even though the next letters in `emma` differ.\n\n```text\nwritten so far    model sees    observed next\n(nothing)           <S>              e\ne                    e               m\nem                   m               m\nemm                  m               a\nemma                 a              <E>\n```\n\nThe first and last rows solve two problems. Before the first letter, there's no previous letter, so we give the model a start symbol, `<S>`. After the last letter, we want it to learn when to stop, so we record `<E>` as an outcome. Without that last row, `emma` would tell us how to reach `a` but not that the name ended there.\n\nEach row gives us one training example: `(current, next)`. Your first job is to extract those examples from any name using plain Python."
+    ],
+    "codingExercise": "Complete `bigrams(name)` so it returns a list of `(current, next)` tuples in order, including both boundaries. For example, `bigrams('jo')` should return `[('<S>', 'j'), ('j', 'o'), ('o', '<E>')]`. Before running, predict how many times `'a'` will appear as the **current** symbol in `bigrams('ava')` and what follows it each time.",
+    "questions": []
+  },
+  {
+    "turn": 2,
+    "seconds": 32.107,
+    "modelCalls": 2,
+    "inputType": "plugin-question-answer",
+    "learner": "def bigrams(name):\n    symbols = ['<S>'] + list(name) + ['<E>']\n    pairs = []\n    for i in range(len(symbols)-1):\n        pairs.append((symbols[i], symbols[i+1]))\n    return pairs\n\nfor name in ['jo','ava','emma']:\n    print(name, bigrams(name))",
+    "learnerExplanation": "In ava, a is the current symbol twice: once before v, and once before the end marker. The function keeps both observations and also includes the start-to-first-letter decision.",
+    "tutor": [
+      "Your loop stops at the last symbol that still has a neighbor to its right. That gives a name with $n$ letters exactly $n+1$ decisions: one per letter, plus the stop.\n\n### What tends to follow `a`?\n\nYou identified two different outcomes after `a` in `ava`. Add `emma` and look at just the decisions where `a` is current:\n\n```text\nava    a → v\nava    a → <E>\nemma   a → <E>\n```\n\nA dictionary like `{'a': '<E>'}` would lose the `v`. A set of possible outcomes would keep both `v` and `<E>` but lose the fact that stopping happened twice.\n\nInstead, use the **whole pair as the dictionary key** and its number of occurrences as the value. That preserves both which outcomes occurred and how often. The distinction matters when the generator has to choose between them."
+    ],
+    "codingExercise": "Implement `count_bigrams(names)` using your `bigrams` function. Return a dictionary counting every occurrence of each pair, so `count_bigrams(['ava', 'emma'])[('a', '<E>')]` is `2`. Before running, predict whether adding a second copy of `'ava'` changes the number of distinct keys, the sum of the counts, or both.",
+    "questions": []
+  },
+  {
+    "turn": 3,
+    "seconds": 40.169,
+    "modelCalls": 2,
+    "inputType": "plugin-question-answer",
+    "learner": "def count_bigrams(names):\n    counts = {}\n    for name in names:\n        for pair in bigrams(name):\n            counts[pair] = counts.get(pair, 0) + 1\n    return counts\n\nfor sample in [['ava','emma'],['ava','emma','ava']]:\n    result=count_bigrams(sample)\n    print(sample, len(result), sum(result.values()))\nB=count_bigrams(words)\nranked=sorted(B.items(),key=lambda item:item[1],reverse=True)\nprint('Most common:',ranked[:5])\nprint('After a:',[entry for entry in ranked if entry[0][0]=='a'][:5])",
+    "learnerExplanation": "A repeated ava adds four observations but no new distinct pair, because all its pair types were already present. A set would lose frequencies, whereas the dictionary increments each observation.",
+    "tutor": [
+      "Repeating `ava` took the total from $9$ to $13$ while the number of distinct pairs stayed at $8$, just as you predicted.\n\n### A table with one row per prediction\n\nLook at the last line of your code. To find what follows `a`, you searched the ranked list for pairs starting with `a`. The generator will need **all the counts for one current symbol** every time it picks a letter. Let's store them together.\n\nHere’s part of the table, using your counts:\n\n| Current ↓ / Next → | `n` | `<E>` |\n|---|---:|---:|\n| `a` | 5,438 | 6,640 |\n| `<S>` |  |  |\n \nThe two blank cells ask different questions: how many names start with `n`, and how many end before the first letter? Your code will fill both.\n\nA **tensor** is an array of numbers. A two-dimensional PyTorch tensor works like this:\n\n```python\nimport torch\n\nt = torch.zeros((2, 3), dtype=torch.int32)\nt[1, 0] = 7\nprint(t)\n```\n\n```text\ntensor([[0, 0, 0],\n        [7, 0, 0]], dtype=torch.int32)\n```\n\n- The **shape** `(2, 3)` means two rows and three columns.\n- `dtype=torch.int32` stores whole numbers. By default, `torch.zeros` uses floating-point numbers.\n- `t[1, 0]` selects one cell, counting from zero. `t[1]` selects the entire second row.\n\nThe remaining issue is that `'a'` isn't a row number. Give each symbol an integer ID and use the same IDs on both axes. The numbers are just addresses: the model doesn't care whether `a` lives at address $0$ or $12$, as long as we're consistent."
+    ],
+    "codingExercise": "Build `stoi`, a dictionary mapping each symbol to its position in `symbols`. Allocate a square `torch.int32` tensor `N` with one row and column per symbol, then fill it from your existing counts `B`. For example, `N[stoi['a'], stoi['n']]` should hold `5438`. Before running, predict which entire row and which entire column must be zero because of how you built `bigrams`.",
+    "questions": []
+  },
+  {
+    "turn": 4,
+    "seconds": 16.756,
+    "modelCalls": 1,
+    "inputType": "plugin-question-answer",
+    "learner": "import torch\nletters=sorted(set(''.join(words)))\nsymbols=letters+['<S>','<E>']\nstoi={s:i for i,s in enumerate(symbols)}\nN=torch.zeros((len(symbols),len(symbols)),dtype=torch.int32)\nfor (current,following),count in B.items():\n    N[stoi[current],stoi[following]]=count\nprint(N.shape, N.sum().item())\nprint('Starts n:',N[stoi['<S>'],stoi['n']].item())\nprint('Empty:',N[stoi['<S>'],stoi['<E>']].item())\nprint('Empty rows:',[s for s in symbols if N[stoi[s]].sum()==0])\nprint('Empty cols:',[s for s in symbols if N[:,stoi[s]].sum()==0])",
+    "learnerExplanation": "The end symbol row must be zero because no prediction is made after the name has ended. The start symbol column must be zero because start is never a next symbol. Each ID is an address, and I used current for row and following for column consistently.",
+    "tutor": [
+      "Your table contains $228{,}146$ decisions. The empty row and column you predicted tell us we can simplify it without losing any of them.\n\n### Can one symbol do both jobs?\n\nLook at where the useful counts live:\n\n```text\n                         NEXT\n                 letters     <S>      <E>\n              ┌───────────┬───────┬─────────┐\n      letters │  internal │   0   │ endings │\nCURRENT   <S> │  initials │   0   │    0    │\n          <E> │     0     │   0   │    0    │\n              └───────────┴───────┴─────────┘\n```\n\nSuppose we replace both markers with `.`. The **row** for `.` holds initials, and the **column** for `.` holds endings. That leaves one cell worth thinking through before we change the code."
+    ],
+    "questions": [
+      {
+        "tool": "quiz",
+        "question": "We still process each name separately. If the data were `['jo', '', 'ava']`, what count would the cell for `.` → `.` contain?",
+        "options": [
+          {
+            "label": "$0$",
+            "value": "zero"
+          },
+          {
+            "label": "$1$",
+            "value": "one"
+          },
+          {
+            "label": "$2$",
+            "value": "two"
+          },
+          {
+            "label": "$3$",
+            "value": "three"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "turn": 5,
+    "seconds": 38.176,
+    "modelCalls": 2,
+    "inputType": "answer",
+    "learner": {
+      "answers": [
+        {
+          "label": "$1$",
+          "value": "one",
+          "index": 4
+        }
+      ],
+      "dontKnow": false
+    },
+    "learnerExplanation": "The empty name contributes a start-to-end transition, so after merging the markers it contributes one dot-to-dot. The other names have letters between their boundaries, and processing names separately does not create boundary pairs between names.",
+    "tutor": [
+      "Exactly one `.` → `.` for that empty name. In your actual data, the old `<S>` → `<E>` count was zero, so the new `.` → `.` count should be zero too.\n\nThe merge works because **the position in the pair tells us which job the dot is doing**:\n\n```text\n. → a     start with a\na → .     stop after a\n. → .     start and immediately stop\n```\n\nWe'll give `.` ID $0$. That makes the first row the counts of initials and the first column the counts of endings. Each should sum to $32{,}033$: every name starts once and ends once.\n\nYou already know how to allocate and index a tensor. This time, build a reusable function that accepts any list of lowercase names. We'll need it later to train on some names and evaluate on others."
+    ],
+    "codingExercise": "Complete `count_table(names)` using your `count_bigrams(names)` and the new `stoi`. Keep the full $27\\times27$ vocabulary even for a tiny input. For `['jo', '', 'ava']`, the first row and first column should each sum to $3$, and the top-left cell should be $1$. Predict whether the grand total for `words` will change when the markers merge.",
+    "questions": []
+  },
+  {
+    "turn": 6,
+    "seconds": 15.306,
+    "modelCalls": 1,
+    "inputType": "plugin-question-answer",
+    "learner": "import torch\nitos=['.']+letters\nstoi={s:i for i,s in enumerate(itos)}\nV=len(itos)\ndef count_table(names):\n    table=torch.zeros((V,V),dtype=torch.int32)\n    for (current,following),count in count_bigrams(names).items():\n        if current in ('<S>','<E>'): current='.'\n        if following in ('<S>','<E>'): following='.'\n        table[stoi[current],stoi[following]] += count\n    return table\nfor dataset in [['jo','','ava'],words]:\n    N=count_table(dataset)\n    print('Starts:',N[0].sum().item(),'Ends:',N[:,0].sum().item(),'Empty:',N[0,0].item(),'Total:',N.sum().item())",
+    "learnerExplanation": "The total stays 228146 because merging the labels does not remove any transition. I translated both sides independently so an empty name maps to dot-to-dot. A full fixed vocabulary also keeps the table shape unchanged on a small dataset.",
+    "tutor": [
+      "Your new table kept all $228{,}146$ observations. The first row and first column each sum to $32{,}033$, and your empty-name test caught the one case where both positions need translating.\n\n### From counts to chances\n\nSuppose the generator starts a name. Your table says $4{,}410$ names start with `a`. We could always choose the most common initial, but then every generated name would start the same way.\n\nInstead, imagine putting one ticket in a bag for each name, with its first letter written on it. Drawing a ticket at random gives each letter a chance proportional to how often it starts a name.\n\nNow suppose the generator has written `a`. We need a different bag."
+    ],
+    "questions": [
+      {
+        "tool": "quiz",
+        "question": "You counted $5{,}438$ occurrences of `a → n`. Which denominator gives the chance of drawing `n` now that the current symbol is `a`?",
+        "options": [
+          {
+            "label": "The number of decisions with `a` as the current symbol",
+            "value": "row"
+          },
+          {
+            "label": "The number of decisions with `n` as the next symbol",
+            "value": "col"
+          },
+          {
+            "label": "The number of names containing `a`",
+            "value": "names"
+          },
+          {
+            "label": "The number of decisions in the entire table",
+            "value": "all"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "turn": 7,
+    "seconds": 37.409,
+    "modelCalls": 2,
+    "inputType": "answer",
+    "learner": {
+      "answers": [
+        {
+          "label": "The number of decisions with `a` as the current symbol",
+          "value": "row",
+          "index": 3
+        }
+      ],
+      "dontKnow": false
+    },
+    "learnerExplanation": "We already know the current symbol is a, so the relevant outcomes are all decisions from the a row. Repeated a occurrences in the same name count separately, including a followed by stop.",
+    "tutor": [
+      "You included the stop ticket and counted both occurrences in `ava`. That's exactly what the row sum does. In probability notation, the vertical bar means *given*:\n\n$$\nP(\\text{next}=n\\mid\\text{current}=a)\n=\\frac{5{,}438}{\\text{sum of the }a\\text{ row}}.\n$$\n\nThe same denominator works for every possible next symbol in that row. Divide all the counts by it and the probabilities sum to $1$, because the numerators together add up to the denominator. This is called **normalizing** the row.\n\n### Try drawing tickets\n\nPyTorch lets you divide a whole row by a single number. For example:\n\n```python\ntickets = torch.tensor([2, 6], dtype=torch.int32)\nprint(tickets.float() / 8)  # tensor([0.2500, 0.7500])\n```\n\n`.float()` converts counts to floating-point numbers so we can represent fractions. To draw from probabilities `p`, use:\n\n```python\ntorch.multinomial(p, num_samples=10, replacement=True, generator=g)\n```\n\nThis returns ten **indices**, not ten probabilities. `replacement=True` puts the ticket back after each draw, so the odds stay the same. A seeded generator `g` lets you replay the experiment. Reusing `g` advances the sequence; resetting it to the same seed restarts it.\n\nFor this experiment, keep drawing from the same row. We're testing what the model predicts **right after `a`**, not generating a whole name yet."
+    ],
+    "codingExercise": "Implement `next_probs(table, i)` for a row with a positive total. Return a one-dimensional floating-point tensor of next-symbol probabilities without changing `table`. For the `a` row of `count_table(['ava', 'emma'])`, the probability of stopping should be $2/3$. Before running on `N`, predict whether stopping or drawing `n` will be more common after `a`, and compare the sampled fractions with your probabilities.",
+    "questions": []
+  },
+  {
+    "turn": 8,
+    "seconds": 107.423,
+    "modelCalls": 4,
+    "inputType": "plugin-question-answer",
+    "learner": "def next_probs(table,i):\n    row=table[i].float()\n    return row/row.sum()\ntoy=count_table(['ava','emma'])\na=stoi['a']\nprint('Toy stop:',next_probs(toy,a)[0].item())\np=next_probs(N,a)\ng=torch.Generator().manual_seed(2147483647)\ndraws=torch.multinomial(p,num_samples=10000,replacement=True,generator=g)\nprint('Shape and sum:',p.shape,p.sum().item())\nprint('First20:',[itos[j] for j in draws[:20].tolist()])\nfor symbol in ['.','n']:\n    j=stoi[symbol]\n    print(symbol,p[j].item(),(draws==j).float().mean().item())",
+    "learnerExplanation": "Stopping should be more common than n because 6640 is greater than 5438 and both use the same denominator. I understand normalizing one row, but replacement says the odds stay the same, so I still cannot picture why a name generator would switch rows after a draw. It seems like I could just join those sampled letters into a name.",
+    "tutor": [
+      "You *could* join your first two draws, `n` and `s`, to make `ans`. But your code drew `s` using the odds after `a` ($3.30\\%$). Once you've written `an`, the odds of `s` after `n` are only $1.52\\%$.\n\n**Replacement keeps the tickets in each bag unchanged. It doesn't tell you which bag to reach into next.**\n\nWatch two possible runs trained on just `ava` and `amy`. Both start with `a` and draw `v`. Pause after that draw and compare the two pointers.",
+      "Press **Reset**, then **Step** twice. The bigram has written `ava`. Look at the tickets available now, especially the `v` it drew earlier.",
+      "Playable artifact: Same tickets, different next row"
+    ],
+    "questions": [
+      {
+        "tool": "quiz",
+        "question": "In this example, what could the bigram generator do immediately after writing `ava`?",
+        "options": [
+          {
+            "label": "Stop, write `v`, or write `m`",
+            "value": "all"
+          },
+          {
+            "label": "Stop or write `m`",
+            "value": "depleted"
+          },
+          {
+            "label": "Stop only",
+            "value": "memorized"
+          },
+          {
+            "label": "Write `a` only",
+            "value": "lag"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "turn": 9,
+    "seconds": 8.871,
+    "modelCalls": 1,
+    "inputType": "answer",
+    "learner": {
+      "answers": [
+        {
+          "label": "Stop, write `v`, or write `m`",
+          "value": "all",
+          "index": 2
+        }
+      ],
+      "dontKnow": false
+    },
+    "learnerExplanation": "After ava the current letter is a again, so the pointer uses the a row. Its v ticket was not removed by the earlier draw. The possible next symbols remain v, the stop marker, and m. Replacement preserves each row; the current letter decides which row to read.",
+    "tutor": [
+      "Press **Reset**, then **Step** twice. Watch the bigram pointer move from `a` to `v` and back to `a` while every ticket stays in place.\n\nThe model's probabilities haven't changed — **what has changed is which probability distribution we're asking it to use.**"
+    ],
+    "questions": []
+  },
+  {
+    "turn": 10,
+    "seconds": 41.037,
+    "modelCalls": 2,
+    "inputType": "text",
+    "learner": "I used the same visual and can now explain the distinction: sampling does not remove tickets, but the generated current letter selects the next row. I am ready to implement the name generator in Code Lab.",
+    "tutor": [
+      "### Generate one name\n\nYour function needs to keep track of two things: **the name so far**, which you'll return, and **the current symbol ID**, which is all the model gets to see.\n\nFor a table trained only on `jo`, every draw has just one possible outcome:\n\n```text\nCurrent ID    Drawn ID    Name so far\n  0  (.)       10  (j)    j\n 10  (j)       15  (o)    jo\n 15  (o)        0  (.)    jo   ← return\n```\n\nThe same ID, `0`, starts the process when you supply it and ends the process when you draw it. No name length is specified.\n\nI've supplied `draw_one` to turn a probability vector into a single Python integer. The starter creates `g` once, outside the function, so successive names use fresh draws rather than replaying the first name."
+    ],
+    "codingExercise": "Complete `generate(table, g)` using `next_probs`, `draw_one`, and `itos`. Return the letters as a string when you draw the stop symbol, without including the dot. For example, `generate(count_table(['jo']), g)` must return `'jo'`. Before running on `N`, predict whether the generator could produce a one-letter name even though the shortest training name has two letters.",
+    "questions": []
+  },
+  {
+    "turn": 11,
+    "seconds": 31.8,
+    "modelCalls": 2,
+    "inputType": "plugin-question-answer",
+    "learner": "def draw_one(p,g):\n    return torch.multinomial(p,num_samples=1,replacement=True,generator=g).item()\ndef generate(table,g):\n    out=[]\n    current=0\n    for _ in range(500):\n        following=draw_one(next_probs(table,current),g)\n        if following==0:\n            return ''.join(out)\n        out.append(itos[following])\n        current=following\n    raise RuntimeError('No stop in 500 draws')\ng=torch.Generator().manual_seed(2147483647)\nprint('Single:',generate(count_table(['jo']),g))\nprint('Toy:',[generate(count_table(['ava','amy']),g) for _ in range(6)])\nprint('Full:',[generate(N,g) for _ in range(20)])",
+    "learnerExplanation": "A one-letter name is possible if a letter can start a name and can also end a name. The model can take dot-to-a and then a-to-dot even though they came from different training names. It remembers only the current symbol, not the length or the full prefix.",
+    "tutor": [
+      "## You have a working language model\n\nYour generator passed all the tests, including the empty-name case, repeated sampling, and comparison against a reference generator using the same random seed.\n\nThe line that makes it a bigram generator is the one you wrote:\n\n```python\ncurrent = following\n```\n\nEvery prediction becomes the input to the next prediction.\n\n### What has it actually learned?\n\nLook at your toy results:\n\n```text\nTraining names:  ava, amy\nGenerated names: amy, amy, avava, avamy, ava, amy\n```\n\nConsider `avamy`. Neither training name contains that complete sequence, yet every individual transition is familiar:\n\n```text\n. → a → v → a → m → y → .\n    └───────┘\n       ava\n            └───────┘\n               amy\n```\n\nThe model has recombined learned transitions into a new sequence.\n\nYour reasoning about one-letter names also explains why your generator produced `staiyaubrtthrigotai`, even though the longest training name has only $15$ letters. It has no concept of how long a name has become.\n\n### Is it better than guessing randomly?\n\nWe can test that without changing your generator. Replace every count with one:\n\n```python\nuniform = torch.ones_like(N)\n```\n\nNow every possible next symbol, including stopping, has probability $1/27$, regardless of the current letter.\n\nI ran your generator with both tables, resetting the random seed for each comparison.\n\n**Learned bigram model:**\n```text\ncexze\nmomasurailezitynn\nkonimittain\n```\n\n**Uniform random model:**\n```text\ncexzm\nzoglkurkicqzktyhwmvmzimjttainrlkfukzkktda\nsfcxvpubjtbhrmgotzx\n```\n\nThe learned model appears to capture some name-like structure. But judging a handful of generated names by eye is subjective.\n\n> [!IMPORTANT]\n> We need a numerical way to measure how well a model predicts real names. That measurement will become our **loss function** — the very quantity we'll eventually teach a neural network to minimize.\n\nBefore deriving that measurement, there's one inefficiency in your generator worth fixing. Every time it encounters `a`, it calculates exactly the same $27$ probabilities again. The counts haven't changed, so neither have the probabilities.\n\nWe can calculate all $27$ distributions once and store them in a single tensor. Doing that efficiently will introduce one of PyTorch's most important mechanisms: **broadcasting**."
+    ],
+    "questions": []
+  },
+  {
+    "turn": 12,
+    "seconds": 76.886,
+    "modelCalls": 3,
+    "inputType": "text",
+    "learner": "The count-based generator makes sense now. For broadcasting I was about to write N.float() / N.sum(1), since sum(1) sounds like the row totals. I cannot picture how that one-dimensional list lines up with the table. Could you show a small playable visual of which cells get divided by which total? Then let me implement it.",
+    "tutor": [
+      "`N.sum(1)` does give the row totals. The catch is that **PyTorch aligns shapes from the right**. A shape of `(3,)` lines up with the last dimension of `(3, 3)` — the columns. PyTorch doesn't remember where those totals came from.\n\nWatch the `6` in the bottom-left cell. Switch between **Flat** and **Column** to see which total reaches it.",
+      "Playable artifact: Same row totals, two ways to broadcast",
+      "In **Column**, the trailing `1` expands across the columns, so `6` gets divided by `12` instead of `4`. PyTorch can reuse each divisor without making copies.\n\nThe `keepdim=True` option on `.sum()` keeps the dimension you summed over at size $1$ instead of dropping it. Use that to make your original idea work."
+    ],
+    "codingExercise": "Implement `normalize_rows(table)` using one sum and broadcasted division, without loops or changing `table`. Assume every row has a positive total. For the visual's table, the bottom row should become `[0.5, 0.25, 0.25]`. Before running, predict the shape of the divisor for a $2\\times 3$ table and explain why your original flat version would behave differently there.",
+    "questions": []
+  },
+  {
+    "turn": 13,
+    "seconds": 13.898,
+    "modelCalls": 1,
+    "inputType": "plugin-question-answer",
+    "learner": "import torch\nsmall=torch.tensor([[1,2,1],[2,1,5],[6,3,3]],dtype=torch.int32)\nprint('Flat row sums:',(small.float()/small.sum(1)).sum(1))\ndef normalize_rows(table):\n    counts=table.float()\n    totals=counts.sum(dim=1,keepdim=True)\n    return counts/totals\nQ=normalize_rows(small)\nprint('Correct:',Q,Q.sum(1))\nprint('Rectangular:',normalize_rows(small[:2]))\nP=normalize_rows(N)\nprint(P.shape,torch.allclose(P.sum(1),torch.ones(V)),torch.allclose(P[stoi['a']],next_probs(N,stoi['a'])))",
+    "learnerExplanation": "The divisor for a 2 by 3 table has shape (2,1): one total per row and a singleton column. A flat (2,) aligns to the last axis of length 3, so it fails there. On a square table it silently divides columns by different row totals; keeping the column axis at length one aligns each total to its own row.",
+    "tutor": [
+      "Your implementation passed every test, including the rectangular case. More importantly, you identified why the original version is dangerous: **a valid tensor shape does not guarantee a valid calculation.**\n\nYour experiment demonstrated that directly:\n\n| | Row sums |\n|---|---|\n| Flat divisor | $0.5833,\\ 1.0417,\\ 2.1250$ |\n| Column divisor | $1,\\ 1,\\ 1$ |\n\nYou now have a precomputed probability table `P`. Every row is a valid probability distribution, and you've verified that it agrees with your earlier `next_probs` function.\n\nIn your generator, this means you can replace:\n\n```python\nfollowing = draw_one(next_probs(table, current), g)\n```\n\nwith the following when using the precomputed table:\n\n```python\nfollowing = draw_one(P[current], g)\n```\n\nSame model, same probabilities, less repeated computation.\n\n### The next problem: measuring how good the model is\n\nWe can now ask two fundamentally different questions of the same table:\n\n- **Generation:** Given a current character, which character should I sample next?\n- **Evaluation:** Given a current character and the actual next character, how much probability did my model assign to the correct outcome?\n\nThat second question is where the loss function begins. We'll derive it from the probabilities you've already calculated, rather than introducing it as a formula to memorize."
+    ],
+    "questions": []
+  },
+  {
+    "turn": 14,
+    "seconds": 59.584,
+    "modelCalls": 3,
+    "inputType": "text",
+    "learner": "For jo I would multiply the probabilities of dot-to-j, j-to-o, and o-to-dot. How do we turn that into a useful score, especially when names have different lengths? Please take me through the loss and then let me implement the evaluation.",
+    "tutor": [
+      "Your product gives the probability of generating **exactly `jo`**. Including `o → .` matters: without it, you'd be scoring every name that *starts* with `jo`.\n\nFor comparing different lengths, there's a second question: **How well did the model predict each decision, on average?** Your model gives different answers to those two questions for `jo` and `anna`.\n\n### 1. Start with the probability of the whole name\n\nUsing your `P` table:\n\n| Decision | Probability of the observed outcome |\n|---|---:|\n| `. → j` | $0.07561$ |\n| `j → o` | $0.16517$ |\n| `o → .` | $0.10776$ |\n\nMultiplying gives about $0.001346$, or $0.135\\%$. This product is the **likelihood** of the observed name under the model.\n\nNow imagine a model that assigns $0.1$ to every correct next symbol along two paths. Three decisions give $0.1^3=0.001$. Five give $0.1^5=0.00001$. The longer name is $100$ times less likely as a whole, even though the model did equally well at every step.\n\n### 2. Turn the product into a sum\n\nAcross all $228{,}146$ decisions, multiplying probabilities would give a number so tiny the computer would round it to zero. A logarithm lets us avoid forming that product:\n\n$$\n\\ln(p_1p_2p_3)=\\ln p_1+\\ln p_2+\\ln p_3.\n$$\n\nTaking the log preserves the ranking: a larger probability still gets a larger log. So we can take the natural log of each probability **before** combining them. That's what PyTorch's `.log()` computes.\n\n### 3. Make lower scores better\n\nTraining will *minimize* a loss, so we flip the sign. Each observed outcome now costs $-\\ln p$:\n\n| Decision | Probability | Cost |\n|---|---:|---:|\n| `. → j` | $0.07561$ | $2.582$ |\n| `j → o` | $0.16517$ | $1.801$ |\n| `o → .` | $0.10776$ | $2.228$ |\n\nThe model expected `o` after `j` more than it expected either of the other outcomes, so that decision costs the least. An outcome assigned probability $1$ costs nothing. An observed outcome assigned probability $0$ gives infinite loss.\n\n### 4. Average over decisions\n\nThe costs for `jo` add up to $6.611$. Divide by **three decisions**, not two letters:\n\n$$\n\\text{Mean negative log-likelihood}\n= -\\frac{1}{T}\\sum_{t=1}^{T}\\ln p_t\n$$\n\nHere $T$ counts every prediction, including each stop. With natural logs, the unit is called *nats per decision*.\n\n| Name | Whole-name probability | Decisions | Mean loss ↓ |\n|---|---:|---:|---:|\n| `jo` | $0.001346$ | $3$ | $2.204$ |\n| `anna` | $0.0000731$ | $5$ | $1.905$ |\n\nSo `jo` is more likely to come out of the generator, but **`anna` is better predicted per decision**.\n\nFor a dataset containing both names, pool all eight costs and divide by eight. Averaging the two name scores equally would give each decision in `jo` more weight than each decision in `anna`.\n\n### Your evaluation\n\nDuring generation, you sampled a column. During evaluation, the actual name tells you which column to look up. No randomness is needed.\n\nUse the uniform model as a sanity check: every outcome has probability $1/27$, so its mean loss must be $\\ln 27\\approx3.296$ on any nonempty set of names."
+    ],
+    "codingExercise": "Implement `mean_nll(probs, names)` for a nonempty list of names, returning one mean loss per decision as a Python float or scalar tensor. For example, `mean_nll(P, ['jo'])` should be about $2.204$. Include every observed transition, even repeated ones and stops, and let an observed zero probability give infinite loss. Before running, predict which model will have lower loss on `words` and whether that comparison tells you how it performs on unseen names.",
+    "questions": []
+  },
+  {
+    "turn": 15,
+    "seconds": 20.866,
+    "modelCalls": 1,
+    "inputType": "plugin-question-answer",
+    "learner": "import torch\ndef mean_nll(probs,names):\n    total_cost=0.0\n    decisions=0\n    for name in names:\n        marked='.'+name+'.'\n        for current,following in zip(marked,marked[1:]):\n            i,j=stoi[current],stoi[following]\n            total_cost += -probs[i,j].log().item()\n            decisions += 1\n    return total_cost/decisions\nuniform=torch.full_like(P,1.0/V)\nfor sample in [['jo'],['anna'],['jo','anna']]:\n    print(sample,mean_nll(P,sample))\nprint('Uniform:',mean_nll(uniform,words))\nprint('Count:',mean_nll(P,words))",
+    "learnerExplanation": "I expect the count model to score lower on the same words used to build it, because it fits their observed frequencies. That alone does not establish performance on unseen names; we need data not used to set the probabilities. I pooled all transitions before averaging so longer names contribute their actual number of decisions, including stop.",
+    "tutor": [
+      "## Your first measured language model\n\nYour implementation passed every test, including repeated names, unequal lengths and zero-probability transitions.\n\nThese are your actual results:\n\n| Model | Mean negative log-likelihood ↓ |\n|---|---:|\n| Uniform random | 3.2958 |\n| Trained bigram | **2.4540** |\n\nWe now have numerical evidence that the bigram model predicts the training data better than uniform guessing.\n\n### What does 2.454 actually mean?\n\nWe can undo the negative logarithm to recover a more intuitive quantity.\n\n$$\n\\text{Geometric mean probability}=e^{-\\text{loss}}\n$$\n\n| Model | Geometric mean probability assigned to observed outcomes |\n|---|---:|\n| Uniform | $e^{-3.2958}=3.70\\%$ |\n| Bigram | $e^{-2.4540}=8.59\\%$ |\n\nYour model assigns the observed outcomes about **2.32 times as much probability** on a geometric-mean basis.\n\nThis isn't classification accuracy. It's a measure of how much probability the model places on what actually happened.\n\n### The connection to neural networks\n\nEverything you've built so far fits into one picture:\n\n```mermaid\ngraph TD\n    A[\"Training names\"] --> B[\"Count transitions\"]\n    B --> C[\"Normalize rows\"]\n    C --> D[\"Probability table P\"]\n    D --> E[\"Sample next characters\"]\n    D --> F[\"Evaluate observed characters\"]\n    F --> G[\"Mean NLL = 2.454\"]\n```\n\nWhen we build the neural network, we'll replace the counting and normalization mechanism with trainable parameters. The meaning of the probabilities and the loss will remain the same.\n\n> [!IMPORTANT]\n> The neural network's job is to discover, through gradient descent, probabilities that make the observed data likely. You've already implemented the mathematical objective it will optimize.\n\n### One problem remains before we move on\n\nYou correctly identified that evaluating on training names doesn't establish generalization.\n\nSuppose we encounter a new name containing a transition that never appeared in training. Its count is zero, so its probability is zero.\n\n$$\n-\\ln(0)=+\\infty\n$$\n\nEven if every other prediction is excellent, that single transition makes the entire evaluation loss infinite.\n\nThe underlying mistake is treating **something we've never observed as something impossible**.\n\nThat's the problem we'll solve next with **smoothing**, then measure its effect on held-out names before building the neural network."
+    ],
+    "questions": []
+  },
+  {
+    "turn": 16,
+    "seconds": 73.89,
+    "modelCalls": 4,
+    "inputType": "text",
+    "learner": "I understand why one zero-probability transition makes the loss infinite, but unseen should not mean impossible. Please continue with smoothing and a fair held-out evaluation before the neural network.",
+    "tutor": [
+      "### What happens on unseen names?\n\nI split the data by **spelling** before counting transitions. The $32{,}033$ entries contain only $29{,}494$ distinct spellings. A random split of entries could put one copy of a name in training and another in validation. Instead, every copy stays in the same split, and repeated observations still count.\n\n| Split | Entries | Purpose |\n|---|---:|---|\n| `train_names` | 25,640 | Estimate probabilities |\n| `val_names` | 3,196 | Choose how much to smooth |\n| `test_names` | 3,197 | Compare the final models after tuning |\n\nYour original `N` and `P` used all three splits. We'll rebuild from `train_names` only.\n\nOf the $22{,}801$ validation decisions, just **nine** involve a pair absent from training. For example, `p → b` occurs twice in validation but never in training. Those nine decisions make the unsmoothed validation loss infinite.\n\n### How much probability should we reserve?\n\nImagine a row with just three possible outcomes. We want to give the unseen one a chance, but the row already sums to $1$. Where should that probability come from?\n\nGive *every* outcome one extra ticket before normalizing:\n\n| | First | Second | Third | Total |\n|---|---:|---:|---:|---:|\n| Observed counts | 8 | 2 | 0 | 10 |\n| Smoothed counts | 9 | 3 | 1 | 13 |\n| New probabilities | $9/13$ | $3/13$ | $1/13$ | $1$ |\n\nThe first outcome is still the favorite, but its probability fell from $80\\%$ to about $69\\%$. That's the cost of reserving probability for less common outcomes.\n\nThe extra count is called a **pseudocount**, written $\\alpha$. It can be fractional. With $27$ possible outcomes, each row gains $27\\alpha$ tickets. That's a much bigger adjustment to a row with $217$ observations than to one with $25{,}640$.\n\nAs $\\alpha$ grows, the rows approach uniform guessing. So we need validation to find out when smoothing starts hurting.\n\n### Prepare the comparison\n\nWe'll try several values of $\\alpha$ on the *same* validation decisions. Rather than rerun the Python loop for each model, let's store the decisions once in two aligned PyTorch tensors. You'll also use them to train the neural network.\n\n```text\nname:       .  j  o  .\ncurrent:    .  j  o\ntarget:        j  o  .\n```\n\nAt each position, `xs[k]` is the row ID and `ys[k]` is the observed column ID. PyTorch's `probs[xs, ys]` selects those cells **in pairs**, giving one probability per decision. Your existing `mean_nll` provides an independent check."
+    ],
+    "codingExercise": "Complete `make_pairs(names)` to return two one-dimensional `torch.long` tensors of current and target IDs. For `['jo']`, expect `[0, 10, 15]` and `[10, 15, 0]`. Then implement `smoothed_probs(counts, alpha)` using your `normalize_rows`: for counts `[8, 2, 0]` and $\\alpha=1$, expect `[9/13, 3/13, 1/13]`. Predict what happens to training and validation loss as you move from no smoothing to very strong smoothing.",
+    "questions": []
+  },
+  {
+    "turn": 17,
+    "seconds": 34.919,
+    "modelCalls": 2,
+    "inputType": "plugin-question-answer",
+    "learner": "import torch\nN_train=count_table(train_names)\ndef make_pairs(names):\n    xs,ys=[],[]\n    for name in names:\n        ids=[stoi[c] for c in '.'+name+'.']\n        xs.extend(ids[:-1]);ys.extend(ids[1:])\n    return torch.tensor(xs,dtype=torch.long),torch.tensor(ys,dtype=torch.long)\ndef smoothed_probs(counts,alpha):\n    return normalize_rows(counts.float()+alpha)\ntrain_x,train_y=make_pairs(train_names)\nval_x,val_y=make_pairs(val_names)\nprint('jo:',make_pairs(['jo']))\nprint('Decisions:',train_x.numel(),val_x.numel())\ndef score(probs,xs,ys):\n    return -probs[xs,ys].log().mean().item()\nfor alpha in [0,.01,.1,.5,1,5,100]:\n    model=smoothed_probs(N_train,alpha)\n    print(alpha,score(model,train_x,train_y),score(model,val_x,val_y))",
+    "learnerExplanation": "The unsmoothed count model should have the best training likelihood, but it gives infinite validation loss when a held-out transition has zero count. A small positive alpha makes those losses finite and may help validation. Very strong smoothing throws away the learned frequency differences and moves both losses toward the uniform baseline. We select alpha on validation, leaving test names untouched.",
+    "tutor": [
+      "## Your first held-out evaluation\n\nYour predictions matched the experiment. Both implementations passed, and your vectorized loss agrees with your original Python loop.\n\nHere are your measured results:\n\n| Smoothing $\\alpha$ | Training loss ↓ | Validation loss ↓ |\n|---:|---:|---:|\n| 0 | **2.453615** | $\\infty$ |\n| 0.01 | 2.453621 | 2.458179 |\n| 0.1 | 2.453678 | 2.457320 |\n| **0.5** | 2.453967 | **2.456946** |\n| 1 | 2.454380 | 2.457067 |\n| 5 | 2.458465 | 2.460549 |\n| 100 | 2.554775 | 2.556745 |\n\n### What the experiment establishes\n\n**1. The best training model isn't necessarily the best validation model.**\n\nWithout smoothing, the model fits the observed training frequencies exactly. But it assigns zero probability to some real validation transitions.\n\n**2. Smoothing introduces a trade-off.**\n\nAdding pseudocounts sacrifices a little training performance in exchange for making the model less confident about what it hasn't seen.\n\n**3. Too much smoothing destroys information.**\n\nAt $\\alpha=100$, both losses have noticeably worsened. As $\\alpha$ approaches infinity, the learned frequencies become insignificant compared with the pseudocounts, and both losses approach the uniform baseline of $3.296$.\n\nThis is your first concrete encounter with **regularization**: deliberately constraining how closely a model fits the training data in the hope of improving generalization.\n\n### Our count-model baseline\n\nAmong the values you tested, $\\alpha=0.5$ achieved the lowest validation loss. The difference from $\\alpha=1$ is tiny, so we shouldn't conclude that $0.5$ is universally superior.\n\nI've saved your selected model as:\n\n```python\nalpha_count = 0.5\nP_count = smoothed_probs(N_train, alpha_count)\n```\n\n| Metric | Result |\n|---|---:|\n| Training decisions | 182,666 |\n| Validation decisions | 22,801 |\n| Training loss | 2.453967 |\n| Validation loss | 2.456946 |\n| Test loss | Reserved for final comparison |\n\nThe test split remains untouched by model selection.\n\n---\n\n## The bridge to neural networks\n\nYou have now built a complete count-based language model. You can train it, generate from it, evaluate it, smooth it and select a hyperparameter using held-out data.\n\nAnd you've already prepared the neural network's training dataset:\n\n```text\ntrain_x:  [ 0,  5, 13, 13,  1, ...]\ntrain_y:  [ 5, 13, 13,  1,  0, ...]\n```\n\nEach aligned pair is a supervised learning example.\n\nThe next model will solve exactly the same prediction problem, but through a different mechanism:\n\n```mermaid\ngraph TD\n    A[\"Current character ID\"] --> B[\"Count model\"]\n    A --> C[\"Neural network\"]\n    B --> D[\"Look up normalized counts\"]\n    C --> E[\"Compute scores using trainable weights\"]\n    E --> F[\"Convert scores to probabilities\"]\n    D --> G[\"27 next-symbol probabilities\"]\n    F --> G\n    G --> H[\"Same negative log-likelihood loss\"]\n```\n\n> [!IMPORTANT]\n> We're changing how the probabilities are learned, not what the probabilities mean, what information the model receives, or what we're trying to optimize.\n\nThat distinction will let us understand what the neural network actually contributes — and which limitations it cannot overcome simply by being a neural network."
+    ],
+    "questions": []
+  },
+  {
+    "turn": 18,
+    "seconds": 65.059,
+    "modelCalls": 4,
+    "inputType": "text",
+    "learner": "Let’s build the neural version now. I understand the aligned current-character and next-character IDs, and that the loss should stay the same. How does a character ID become an input to a linear layer? A small table or diagram is enough unless something needs motion.",
+    "tutor": [
+      "A character ID is an **address, not a quantity**. If we fed `a = 1` and `b = 2` directly into a linear layer with no bias, every score for `b` would be twice the corresponding score for `a`. Worse, the start symbol `.` has ID $0$, so every starting score would be zero regardless of what the layer learned.\n\n### Give each symbol its own input\n\nImagine a vocabulary of just `.`, `a`, and `m`. Instead of using the ID as a multiplier, use it to turn on one input:\n\n| Current symbol | ID | `.` input | `a` input | `m` input |\n|---|---:|---:|---:|---:|\n| `.` | 0 | 1 | 0 | 0 |\n| `a` | 1 | 0 | 1 | 0 |\n| `m` | 2 | 0 | 0 | 1 |\n\nThis is **one-hot encoding**. Even ID $0$ now activates an input.\n\n### What the linear layer does\n\nWe want one score for each possible next symbol. Give each output its own column of adjustable weights in a matrix `W`. For example:\n\n```text\n                      Next symbol\n                     .     a     m\n                  ┌                 ┐\nCurrent    .      │  0     1     2  │\n           a      │  2    -1     4  │\n           m      │  3     2     0  │\n                  └                 ┘\n```\n\nOne output neuron multiplies each input by its corresponding weight and adds the results. For current `a`, the score for next `m` uses the last column:\n\n$$\n0\\cdot 2+1\\cdot 4+0\\cdot 0=4.\n$$\n\nDo that for all three columns and you get `[2, -1, 4]` — exactly the `a` row. **Multiplying by a one-hot input selects a row of weights.** Unlike your probability table, these weights can be negative and needn't sum to one. We call the raw scores *logits*.\n\nPyTorch's `@` operator does those multiply-and-add calculations for every input row and output column at once. For the five decisions in `emma`:\n\n```text\none-hot inputs      weights         logits\n   (5, 27)     @    (27, 27)   →    (5, 27)\n```\n\nUse `F.one_hot(ids, num_classes=...)` to encode a batch of IDs. Specify the full vocabulary size: `emma` doesn't contain `z`, but the layer still needs its input slot. The result is integers, so convert it with `.float()` to match the weights. Leave the target IDs alone — they're the answers, not inputs."
+    ],
+    "codingExercise": "Complete `linear_scores(ids, weights)` using one-hot encoding and matrix multiplication. Return both the floating-point input matrix and the raw scores; for the three-symbol example above, ID `1` should give `[0, 1, 0]` and `[2, -1, 4]`. Before running, predict whether the two `m` positions in `emma` will get identical scores even though one target is `m` and the other is `a`.",
+    "questions": []
+  },
+  {
+    "turn": 19,
+    "seconds": 20.173,
+    "modelCalls": 1,
+    "inputType": "plugin-question-answer",
+    "learner": "import torch\nimport torch.nn.functional as F\nxs,ys=make_pairs(['emma'])\ng=torch.Generator().manual_seed(2147483647)\nW=torch.randn((V,V),generator=g,requires_grad=True)\ndef linear_scores(ids,weights):\n    xenc=F.one_hot(ids,num_classes=weights.shape[0]).to(weights.dtype)\n    return xenc,xenc@weights\nxenc,logits=linear_scores(xs,W)\nprint('Input and target IDs:',xs.tolist(),ys.tolist())\nprint('Shapes:',xenc.shape,logits.shape)\nprint('The two m positions have equal logits:',torch.equal(logits[2],logits[3]))\nprint('One-hot lookup agrees:',torch.equal(logits,W[xs]))\n",
+    "learnerExplanation": "Both m positions get identical scores because their current-character inputs are identical. Their different targets affect the loss, not the forward input. One-hot multiplication selects the same row of W for both.",
+    "tutor": [
+      "You've implemented the neural network's first linear layer, and your two checks establish something important about its architecture.\n\n```python\ntorch.equal(logits[2], logits[3])  # True\ntorch.equal(logits, W[xs])        # True\n```\n\nThe first confirms that the network cannot distinguish the two `m` positions in `emma`. The second confirms that one-hot matrix multiplication is mathematically equivalent to a row lookup.\n\nYour use of `.to(weights.dtype)` also makes the input encoding adapt to the weights' floating-point type.\n\n### What exactly have we built?\n\nCompare the two models:\n\n| | Count model | Neural model |\n|---|---|---|\n| Table | `P_count` | `W` |\n| Shape | $(27,27)$ | $(27,27)$ |\n| Input | Current character | Current character |\n| Contents | Probabilities | Raw scores |\n| Learned through | Counting | Gradient descent (coming next) |\n\nThe neural model has $27\\times27=729$ trainable weights. It has no hidden layers and no bias.\n\n> [!IMPORTANT]\n> Being a neural network hasn't given the model any additional context. It is still a bigram model. We've changed the mechanism for learning its predictions, not the information available to make them.\n\n### The remaining problem with logits\n\nLook at the beginning of your actual first output row:\n\n```python\n[1.5674, -0.2373, -0.0274, ...]\n```\n\nWe can't interpret these as probabilities:\n\n- Some are negative.\n- Some exceed $1$.\n- There's no guarantee they sum to $1$.\n\nYou already know how to solve the last problem from the count model: normalize each row by its sum.\n\nBut before we can reuse that operation, we need a way to turn arbitrary real scores into positive numbers while preserving their ordering — so a higher score still means a more likely outcome.\n\nThat's the motivation for **softmax**, the next piece of our neural network."
+    ],
+    "questions": []
+  },
+  {
+    "turn": 20,
+    "seconds": 69.861,
+    "modelCalls": 4,
+    "inputType": "text",
+    "learner": "The same current character selects the same scores, so the network still has one-character memory. Let’s continue with softmax and the training loss. I see why dividing raw scores by their sum is wrong, but I need the intuition for turning scores into positive weights and how the target probability becomes a loss.",
+    "tutor": [
+      "### Why exponentiate the scores?\n\nYour count model only cared about **ratios**. A row with counts `[1, 2, 4]` gives exactly the same probabilities as `[10, 20, 40]`. Either way, the last outcome is twice as likely as the middle one.\n\nWe'd like the network to express that same preference with a *difference* in scores. For example, adding $\\ln 2$ to a score should double that outcome's weight relative to its competitors. Exponentiation does exactly that:\n\n$$\ne^{z+\\ln 2}=e^z\\cdot 2.\n$$\n\nSo we interpret a logit $z$ as the **log of a weight**. The weight $e^z$ plays the role of a ticket count, except it can be fractional:\n\n| Logit | Weight | Probability after normalization |\n|---:|---:|---:|\n| $-\\ln 2$ | $1/2$ | $1/7$ |\n| $0$ | $1$ | $2/7$ |\n| $\\ln 2$ | $2$ | $4/7$ |\n\nA negative score means *less than one ticket*, not negative probability. Each equal step up in this example doubles the weight. Then you normalize the row just as you did with counts. Those two operations together are **softmax**:\n\n$$\np_j=\\frac{e^{z_j}}{\\sum_k e^{z_k}}.\n$$\n\nOne useful consequence: adding the same number to every score multiplies every weight by the same factor, which cancels out. So we can subtract each row's maximum before exponentiating. The largest weight becomes $e^0=1$, preventing overflow without changing the probabilities.\n\n### How one prediction becomes a loss\n\nLook at the two `m` positions in your actual `emma` batch. Your network made **the same prediction** both times. Here are two columns of that distribution:\n\n| Example | Current | Probability of `m` | Probability of `a` | Actual next |\n|---:|---|---:|---:|---|\n| 2 | `m` | **2.67%** | 7.37% | `m` |\n| 3 | `m` | 2.67% | **7.37%** | `a` |\n\nThe target tells us which column to score. For the first `m`, the cost is $-\\ln(0.0267)\\approx3.62$. For the second, it's $-\\ln(0.0737)\\approx2.61$. Same prediction, different costs: the second outcome was less surprising to the model.\n\nOnly the target probability goes into the logarithm, but **every score affects the loss**. Raise a competing score while keeping the target score fixed, and the denominator grows. The target gets a smaller share, so the loss goes up.\n\n### Implement the forward pass\n\nThere's one indexing change from your count model. In `P_count`, a row represented a *current character*. In this batch, a row represents an *example*. You've already used the current IDs to produce those rows.\n\n```text\nExample row:    0    1    2    3    4\nCurrent:        .    e    m    m    a\nTarget:         e    m    m    a    .\nTarget ID:      5   13   13    1    0\n```\n\n`torch.arange(5)` gives the example row numbers. Pair them with the target IDs, just as you paired indices in your earlier `score` function.\n\nThis time, keep the loss as a **scalar tensor**. Calling `.item()` is fine for printing, but returning a Python number would break the connection PyTorch needs to trace the loss back to `W`."
+    ],
+    "codingExercise": "Complete `softmax_nll(logits, targets)` without using built-in softmax or cross-entropy. Return the full probability matrix, one target probability per example, and the mean negative log-likelihood as a scalar tensor. For one row of three zero logits with target ID `1`, expect target probability $1/3$ and loss $\\ln 3\\approx1.099$. Before running, predict what adding $1000$ to every logit should do to the loss and why.",
+    "questions": []
+  },
+  {
+    "turn": 21,
+    "seconds": 22.317,
+    "modelCalls": 1,
+    "inputType": "plugin-question-answer",
+    "learner": "def softmax_nll(logits,targets):\n    shifted=logits-logits.amax(dim=1,keepdim=True)\n    weights=shifted.exp()\n    probs=weights/weights.sum(dim=1,keepdim=True)\n    rows=torch.arange(logits.shape[0],device=logits.device)\n    target_probs=probs[rows,targets]\n    loss=-target_probs.log().mean()\n    return probs,target_probs,loss\nxenc,logits=linear_scores(xs,W)\nprobs,target_probs,loss=softmax_nll(logits,ys)\nprint('Sums:',probs.sum(1).detach())\nprint('Target probabilities:',target_probs.detach())\nprint('Loss:',loss.item())\nprint('Shift by 1000:',softmax_nll(logits+1000,ys)[2].item())\nprint('Cross entropy:',F.cross_entropy(logits,ys).item())\nprint('Loss stays connected:',loss.requires_grad)\n",
+    "learnerExplanation": "A shared shift multiplies all unnormalized weights by the same factor, which cancels during normalization. Subtracting the row maximum first prevents overflow, so adding 1000 should leave the loss unchanged apart from floating point error. Row indices refer to examples, target indices select the correct next character, and the scalar tensor preserves gradients.",
+    "tutor": [
+      "## You've completed the neural network's forward pass\n\nYour implementation passed every test, including the numerical stability and gradient checks.\n\n| Check | Result |\n|---|---:|\n| All probability rows sum to one | Yes |\n| Your manually implemented loss | 3.769305 |\n| Loss after adding 1000 to every logit | 3.769304 |\n| PyTorch's `F.cross_entropy` | 3.769305 |\n| Loss remains connected to the weights | Yes |\n\nThe tiny difference after shifting is floating-point rounding, exactly as you predicted.\n\n### What you've actually built\n\nTrace the entire computation for `emma`:\n\n```text\nCurrent character IDs        (5,)\n         │\n         ▼ one-hot encoding\nInput matrix                 (5, 27)\n         │\n         ▼ multiply by W     (27, 27)\nLogits                       (5, 27)\n         │\n         ▼ softmax\nProbabilities                (5, 27)\n         │\n         ▼ select target columns\nTarget probabilities         (5,)\n         │\n         ▼ negative log and mean\nLoss                         scalar\n                             3.769305\n```\n\nEvery operation from `W` to the loss is differentiable. That's what makes training possible.\n\n### What is cross-entropy?\n\nYou've already implemented it.\n\nFor our single-target classification problem, cross-entropy applied to logits is precisely the mean negative log-likelihood of the correct next characters after softmax.\n\nFrom now on, we can use:\n\n```python\nloss = F.cross_entropy(logits, ys)\n```\n\nThis replaces your manual softmax and loss calculation with a numerically stable implementation of the same objective.\n\n**Pass raw logits, not probabilities.** The function handles the normalization internally.\n\n### Why the network isn't learning yet\n\nOur randomly initialized network scored $3.7693$ on `emma`. For comparison, on those same five decisions:\n\n| Model | Loss ↓ |\n|---|---:|\n| Randomly initialized neural network | 3.7693 |\n| Uniform guessing | 3.2958 |\n\nThe network is currently worse than uniform guessing on this example. It has preferences, but those preferences are random.\n\nWe now have everything except a mechanism for improving them.\n\n> [!IMPORTANT]\n> Training means finding changes to the weights that reduce the loss. The forward pass tells us how bad our predictions are. The backward pass tells us how each weight influences that result.\n\nConsider the weight `W[13, 1]`, which controls the score for `m → a`. Your network currently assigns that transition only $7.37\\%$ probability, even though one of the two `m` occurrences in `emma` is followed by `a`.\n\nWe have a reason to increase that weight. But how much should we increase it? And what about the other $728$ weights?\n\nThat's the problem **gradients and backpropagation** solve. Next, we'll inspect the gradient of this particular weight, understand its sign and magnitude, and let you implement your first actual learning step."
+    ],
+    "questions": []
+  },
+  {
+    "turn": 22,
+    "seconds": 58.809,
+    "modelCalls": 4,
+    "inputType": "text",
+    "learner": "Let’s do the learning step. I’m unsure about the sign: if the gradient for m→a is negative, does that mean I should decrease that weight? Please use a small numerical explanation, then let me implement the update and train the full bigram model.",
+    "tutor": [
+      "**No — a negative gradient means you should increase that weight** to reduce the loss locally. The gradient tells you what happens to the *loss* when the *weight goes up*. It isn't an instruction for which way to move.\n\nI changed only the `m → a` weight on a copy of your `emma` model:\n\n| Change to weight | New weight | Loss |\n|---|---:|---:|\n| $-0.01$ | $1.0432$ | $3.77101$ |\n| None | $1.0532$ | $3.76930$ |\n| $+0.01$ | $1.0632$ | $3.76760$ |\n\nIncreasing the weight by $0.01$ lowered the loss by about $0.00170$. That's a slope of roughly $-0.17$. PyTorch calculated $-0.17053$.\n\nGradient descent subtracts the slope. With a learning rate of $0.1$:\n\n$$\nw_{\\text{new}}=1.05322-0.1(-0.17053)=1.07027.\n$$\n\nThe two minus signs give you the increase. The learning rate controls how far you move. A slope describes the neighborhood you're in, so a very large step can overshoot.\n\n### Try one update on `emma`\n\n- `weights.grad = None` clears old gradients. Otherwise PyTorch adds the new ones to them.\n- `loss.backward()` computes the slopes and stores them in `weights.grad`. It doesn't change any weights.\n- Inside `with torch.no_grad():`, change the weights **in place** using `+=` or `-=`. This keeps the same tensor without recording the update as part of the next prediction.\n\nWe'll practice on a copy so the full model can start from your original random weights."
+    ],
+    "codingExercise": "Implement `step(weights, loss, lr)` to clear old gradients, backpropagate, and update all weights in place. With `lr=0.1`, the `m → a` weight should move from about $1.0532$ to $1.0703$. Predict whether the new loss will match the table's $3.76760$, given that you're now updating all the weights.",
+    "questions": []
+  },
+  {
+    "turn": 23,
+    "seconds": 46.28,
+    "modelCalls": 1,
+    "inputType": "plugin-question-answer",
+    "learner": "def step(weights,loss,lr):\n    weights.grad=None\n    loss.backward()\n    with torch.no_grad():\n        weights-=lr*weights.grad\ntrial=W.detach().clone().requires_grad_()\nm,a=stoi['m'],stoi['a']\ndef emma_loss(weights):\n    return F.cross_entropy(linear_scores(xs,weights)[1],ys)\nbefore=emma_loss(trial)\nprint('Before:',trial[m,a].item(),before.item())\nstep(trial,before,lr=.1)\nafter=emma_loss(trial)\nprint('Slope:',trial.grad[m,a].item())\nprint('After:',trial[m,a].item(),after.item())\nprint('Loss decreased:',after.item()<before.item())\n",
+    "learnerExplanation": "A negative slope means increasing the weight decreases loss locally, so subtracting the gradient increases that weight. Updating all weights should produce a different loss from perturbing only m→a. With a sufficiently small learning rate, all-coordinate descent should lower the loss; I should measure rather than assume the exact value.",
+    "tutor": [
+      "Your `m → a` weight rose from $1.05322$ to $1.07028$, and the five-decision loss fell from $3.76930$ to $3.74921$. That was a fresh measurement after updating the whole matrix, just as you intended.\n\n### Train on all 182,666 decisions\n\nYou verified that `xenc @ W` equals `W[xs]`. So the most direct full training loss is:\n\n```python\nF.cross_entropy(W[train_x], train_y)\n```\n\nThere's a shortcut specific to this model. Every occurrence of `m → a` has the same cost because the input `m` always selects the same row. If the pair occurs $k$ times, adding its cost $k$ times is equivalent to multiplying by $k$. You already have those multipliers in `N_train`.\n\nThat lets us compute the full loss using just $27\\times27$ cells:\n\n$$\nL=-\\frac{\\sum_{i,j}N_{ij}\\log P_{ij}}{\\sum_{i,j}N_{ij}}.\n$$\n\n`F.log_softmax(weights, dim=1)` gives all the $\\log P_{ij}$ values directly. The counts tell us **how often to charge each cost**. They don't set the weights; your `step` function still has to learn them.\n\nWe'll use a learning rate of $50$ for this particular full-batch mean loss. I checked it on a separate copy: the first step reduced training loss from $3.759$ to $3.371$. Don't carry that rate over to the five-example experiment or a different network without checking.\n\nAfter training, your existing `generate` function can sample from the learned probabilities. It normalizes its input rows again, but dividing an already normalized row by its sum leaves it unchanged apart from rounding."
+    ],
+    "codingExercise": "Implement `full_loss(weights, counts)` and `train(weights, counts, steps, lr)` using your `step` function. With counts `[[2, 0], [0, 1]]`, the loss should count the first diagonal cost twice and the second once, then divide by $3$. Recompute the loss for every update, train on `N_train` only, and convert the final weights into `P_neural` for sampling. Predict whether the training loss can beat the unsmoothed count model's $2.453615$ on the same data, and explain why.",
+    "questions": []
+  },
+  {
+    "turn": 24,
+    "seconds": 30.019,
+    "modelCalls": 1,
+    "inputType": "plugin-question-answer",
+    "learner": "import time\ndef full_loss(weights,counts):\n    return -(counts*F.log_softmax(weights,dim=1)).sum()/counts.sum()\ndef train(weights,counts,steps,lr):\n    for k in range(steps):\n        loss=full_loss(weights,counts)\n        step(weights,loss,lr)\n        if k+1 in (1,10,100,250,500):\n            with torch.no_grad():\n                print(f'{k+1:3d} steps: {full_loss(weights,counts).item():.6f}')\nW_train=W.detach().clone().requires_grad_()\ninitial=full_loss(W_train,N_train)\ndirect=F.cross_entropy(W_train[train_x],train_y)\nprint('Grouped and direct:',initial.item(),direct.item())\nassert torch.allclose(initial,direct)\ntraining_started=time.perf_counter()\ntrain(W_train,N_train,steps=500,lr=50.)\nprint('Training seconds:',time.perf_counter()-training_started)\nwith torch.no_grad():\n    P_neural=F.softmax(W_train,dim=1)\n    print('Neural train/validation:',score(P_neural,train_x,train_y),score(P_neural,val_x,val_y))\n    print('Count train/validation:',score(P_count,train_x,train_y),score(P_count,val_x,val_y))\n    sampler=torch.Generator().manual_seed(42)\n    print('Names:',[generate(P_neural,sampler) for _ in range(12)])\n",
+    "learnerExplanation": "Each current symbol still has an independently learned next-symbol distribution. The unsmoothed empirical row frequencies already maximize likelihood on this training data, so gradient descent cannot truly beat their training NLL. It can approach that optimum; with finite logits every probability stays positive, while the unsmoothed optimum can assign exact zeros. Grouping repeated identical pairs preserves both loss and gradients for this architecture.",
+    "tutor": [
+      "## You've trained your first neural language model\n\nYou implemented the forward pass, loss function, backward pass, parameter update and full training loop. Your generator is now sampling from probabilities learned through gradient descent.\n\n### 1. What happened during training?\n\n| Training step | Mean NLL ↓ |\n|---:|---:|\n| 0 | 3.758683 |\n| 1 | 3.370522 |\n| 10 | 2.688561 |\n| 100 | 2.472483 |\n| 250 | 2.460289 |\n| 500 | **2.456706** |\n\nNotice how the improvements become progressively smaller. The model quickly learns the major statistical patterns, then spends increasingly many updates refining its probabilities.\n\nYour grouped and ungrouped loss calculations also agreed to floating-point precision. You trained on all $182{,}666$ decisions without needing to materialize every prediction separately during each update.\n\n### 2. How does it compare with counting?\n\n| Model | Training loss | Validation loss |\n|---|---:|---:|\n| Uniform | 3.295837 | 3.295837 |\n| Unsmoothed counts | 2.453615 | $\\infty$ |\n| Smoothed counts | **2.453967** | **2.456946** |\n| Neural network | 2.456706 | 2.458467 |\n\nYour neural network has almost recovered the performance of the count model.\n\nAnd your reasoning identified exactly why: both models learn one independent next-character distribution for every current character.\n\n### 3. Why gradient descent rediscovers counting\n\nThere's a particularly useful connection between the two approaches.\n\nSuppose the letter `m` occurs as the current symbol $100$ times, and the next letter is `a` on $30$ of those occasions.\n\nThe count model immediately assigns:\n\n$$\nP(a\\mid m)=\\frac{30}{100}=0.30\n$$\n\nNow imagine the neural model currently predicts $0.10$ instead.\n\n| | Number of `m → a` transitions |\n|---|---:|\n| Observed in data | 30 |\n| Expected under the model | 10 |\n| Difference (expected − observed) | −20 |\n\nFor softmax with mean negative log-likelihood, the gradient for that weight is precisely this difference, divided by the total number of training decisions $T$:\n\n$$\n\\frac{\\partial L}{\\partial W_{m,a}}\n=\\frac{100(0.10)-30}{T}\n=\\frac{-20}{T}\n$$\n\nThe gradient is negative. As you demonstrated in your learning step, subtracting it **increases** the weight.\n\nNow imagine the model predicts $0.40$ instead. The difference becomes positive, so gradient descent decreases the weight.\n\nAt $0.30$, the difference is zero.\n\n> [!IMPORTANT]\n> Counting computes the empirical distribution directly. Gradient descent approaches that same distribution by repeatedly correcting the difference between what the model expects and what the data contains.\n\nThat explains why your two training losses converged toward the same value without relying on coincidence.\n\n### 4. Your working generator\n\nThese are actual samples from your trained neural network:\n\n```text\nanugeenvi       mabian\ns               dan\nstan            silaylelaremah\nli              lepiachalen\n```\n\nMore precisely, your run produced `le` and `epiachalen` as separate names, along with `diza`, `k` and `ach`.\n\nYou can generate another batch whenever you want:\n\n```python\ng = torch.Generator().manual_seed(123)\n\nfor _ in range(20):\n    print(generate(P_neural, g))\n```\n\nThe one-letter outputs `s` and `k` are not implementation errors. They're direct evidence of the architectural limitation you identified earlier: the model cannot distinguish a letter appearing at the beginning of a name from that same letter appearing near the end.\n\n### What's left to finish\n\nWe have three remaining pieces:\n\n- **Regularization:** how constraining neural weights relates to smoothing counts, and where the analogy breaks down.\n- **Final held-out evaluation:** compare both finished models on the reserved test names without tuning against them.\n- **An independent experiment:** construct a small dataset where one-character memory provably loses information, and demonstrate the limitation using your own generator.\n\nThe core implementation is complete. What remains is understanding precisely what your trained model can and cannot learn."
+    ],
+    "questions": []
+  },
+  {
+    "turn": 25,
+    "seconds": 57.089,
+    "modelCalls": 3,
+    "inputType": "text",
+    "learner": "The training result makes sense: counting and the linear neural model have the same one-character information. Let’s finish the planned sequence. Is shrinking neural weights exactly the same as adding pseudocounts? Help me run a small validation-only regularization comparison, then freeze the choices, evaluate the reserved test set once, and give me an independent memory-limit experiment.",
+    "tutor": [
+      "**No. Both encourage less extreme predictions, but they penalize different things.** You already ran the experiment that proves it: adding the same constant to every logit in a row left the probabilities unchanged.\n\nConsider two rows of logits:\n\n| Logits | Softmax probabilities | Mean squared weight |\n|---|---|---:|\n| `[0, 0]` | $[0.5, 0.5]$ | $0$ |\n| `[3, 3]` | $[0.5, 0.5]$ | $9$ |\n\nAdding pseudocounts is equivalent to making the model score extra observations of each possible outcome. Those observations cost exactly the same for both rows because the probabilities are identical. A squared-weight penalty, called **L2 regularization**, charges the second row more. So the two training objectives can't be identical.\n\nL2 can also shrink the *differences* between logits. That's what makes the probabilities more uniform. Unlike adding a fixed number of tickets, it acts on the scores themselves.\n\n### Compare four settings on validation\n\nTrain each candidate by minimizing\n\n$$\n\\underbrace{\\text{training NLL}}_{\\text{fit the names}}\n+\\lambda\\underbrace{\\operatorname{mean}(W^2)}_{\\text{favor small weights}}.\n$$\n\nWe'll hold the starting weights, $500$ updates, and learning rate of $50$ fixed. Choose the lowest **plain validation NLL**, without adding the penalty. That gives all four models the same scoring rule. The count model stays at $\\alpha=0.5$.\n\nOnce you've selected the neural model, we'll freeze both tables without refitting and score them together in one test run."
+    ],
+    "codingExercise": "Complete `fit_candidate` and select `best_lam` using only validation NLL. Store each result as `runs[lam] = (weights, val_nll)`; for example, `runs[0.0][1]` should reproduce your earlier validation loss of about $2.45847$. Predict whether the smallest mean squared weight must also give the best validation score.",
+    "questions": []
+  },
+  {
+    "turn": 26,
+    "seconds": 58.636,
+    "modelCalls": 3,
+    "inputType": "plugin-question-answer",
+    "learner": "strengths=[0.,.001,.01,.1]\ndef fit_candidate(initial,counts,lam,steps=500,lr=50.):\n    w=initial.detach().clone().requires_grad_()\n    for _ in range(steps):\n        objective=full_loss(w,counts)+lam*w.square().mean()\n        step(w,objective,lr)\n    return w.detach()\nruns={}\nprint('lambda mean W2 validation NLL')\nfor lam in strengths:\n    w=fit_candidate(W,N_train,lam)\n    val_nll=score(F.softmax(w,dim=1),val_x,val_y)\n    runs[lam]=(w,val_nll)\n    print(lam,w.square().mean().item(),val_nll)\nbest_lam=min(runs,key=lambda lam:runs[lam][1])\nprint('Selected:',best_lam)\n",
+    "learnerExplanation": "The smallest squared weights do not necessarily have the best validation score. If every logit becomes equal, predictions become uniform and discard useful data patterns. We select on unpenalized validation NLL, not the training objective or the test set. The shared-logit shift example also shows why L2 on weights differs from adding equal pseudocounts.",
+    "tutor": [
+      "The strongest penalty cut mean squared weight from $2.734$ to $0.831$, but validation loss rose from $2.45847$ to $2.50445$. Shrinking the weights worked; it didn't improve predictions in this sweep.\n\nThe choices are now fixed: **count $\\alpha=0.5$; neural $\\lambda=0$, $500$ steps, learning rate $50$**. I'll score those exact tables on the reserved names once, without refitting.",
+      "### Final held-out results\n\nBoth models scored the same $22{,}679$ decisions across $3{,}197$ reserved names. Lower is better; all scores are mean NLL in nats per decision.\n\n| Frozen model | Validation | Test |\n|---|---:|---:|\n| Count, $\\alpha=0.5$ | 2.456946 | **2.458227** |\n| Neural, $\\lambda=0$ | 2.458467 | **2.460050** |\n\nThe count model scored better by $0.00182$ nats per decision on this split. That's a small observed difference, not evidence that counting generally beats neural training. We won't use it to retune either model.\n\nOne caveat: the earlier exploratory model used the entire file. These frozen models were fitted on training names only, and the reserved split wasn't used to choose their settings. It's a held-out comparison of these fits, not a dataset we'd never encountered.\n\n### Independent experiment: different names, identical evidence\n\nCan you build two datasets with **no names in common** that look exactly the same to a bigram model?\n\nDesign the names yourself. Use your unsmoothed count generator so neither smoothing nor unfinished training can explain any unexpected outputs. Pass the raw count table to `generate`; it normalizes only the rows it visits, which avoids dividing by zero on unused letters.\n\nBefore running, predict how often the generator will produce a name from the second dataset when trained only on the first. Then use the exact counts, not just the samples, to explain whether more gradient steps could recover the missing distinction."
+    ],
+    "codingExercise": "Construct `corpus_a` and `corpus_b`, each with two distinct three-letter lowercase names, such that all four names differ but the complete bigram count tables match. In `corpus_a`, use two different initials, one shared middle letter, and two different endings, with five distinct letters overall. Predict the probability of generating a member of `corpus_b` from the unsmoothed model fitted to `corpus_a`, then estimate it with your generator. In your notes, explain what a model that sees the last two letters could distinguish.",
+    "questions": []
+  },
+  {
+    "turn": 27,
+    "seconds": 37.979,
+    "modelCalls": 1,
+    "inputType": "plugin-question-answer",
+    "learner": "from collections import Counter\ncorpus_a=['cat','dan']\ncorpus_b=['can','dat']\npredicted=.5\ntable_a=count_table(corpus_a)\ntable_b=count_table(corpus_b)\nprint('Same counts?',torch.equal(table_a,table_b))\nrng=torch.Generator().manual_seed(1234)\nn=1000\nsamples=[generate(table_a,rng) for _ in range(n)]\nobserved=sum(name in corpus_b for name in samples)/n\nprint('Generated:',Counter(samples))\nprint('Prediction and estimate:',predicted,observed)\nprint('Two-letter contexts in A:',{'ca':'t','da':'n'})\nprint('Two-letter contexts in B:',{'ca':'n','da':'t'})\n",
+    "learnerExplanation": "Both corpora have the same boundary pairs, c→a and d→a, and a→t and a→n, so their complete bigram counts match. The first letter is c or d with probability one half; at a, the ending is t or n with probability one half independently of that initial. Each of cat, can, dat, dan has probability one quarter, so half the samples should belong to corpus_b. More bigram gradient steps cannot recover the initial-ending association from identical count evidence. A two-character context distinguishes ca from da and can learn the different endings in each corpus.",
+    "tutor": [
+      "## You've completed the first Makemore model\n\nYour final experiment demonstrates something stronger than simply observing that bigram models generate strange names. You've constructed a case where **the architecture cannot possibly recover the correct pattern**, regardless of how well it is trained.\n\n### 1. Your experiment: an information bottleneck\n\nYou constructed two entirely different datasets:\n\n| Corpus A | Corpus B |\n|---|---|\n| `cat` | `can` |\n| `dan` | `dat` |\n\nYet their complete bigram count tables are identical.\n\n```mermaid\ngraph LR\n    S[\"Start\"] -->|50%| C[\"c\"]\n    S -->|50%| D[\"d\"]\n    C -->|100%| A[\"a\"]\n    D -->|100%| A\n    A -->|50%| T[\"t\"]\n    A -->|50%| N[\"n\"]\n    T --> E[\"Stop\"]\n    N --> E\n```\n\nNotice where the paths merge. Once the generator reaches `a`, the information about whether it came from `c` or `d` is lost.\n\nYour sampling experiment confirmed the mathematical prediction:\n\n| Generated name | Expected probability | Observed frequency |\n|---|---:|---:|\n| `cat` | 25% | 24.6% |\n| `dan` | 25% | 25.3% |\n| `can` | 25% | 24.6% |\n| `dat` | 25% | 25.5% |\n\nYou predicted that $50\\%$ of generated names would belong to the other corpus. You observed $50.1\\%$.\n\n### 2. Why even perfect training cannot fix this\n\nRecall the training loss you implemented:\n\n$$\nL(W)=-\\frac{1}{T}\\sum_{i,j}N_{ij}\\log P_{ij}(W)\n$$\n\nYour two datasets have identical $N$ and $T$.\n\nTherefore, for **every possible weight matrix** $W$:\n\n$$\nL_A(W)=L_B(W)\n$$\n\nNot just at initialization. Not just after training. Everywhere.\n\nTheir gradients are consequently identical too. With the same initialization and deterministic full-batch updates, both training runs would follow exactly the same trajectory.\n\nMore epochs, a different learning rate, or stronger regularization cannot recover the missing association.\n\n> [!IMPORTANT]\n> An optimization problem means the model could represent the desired behavior but hasn't learned it yet. A representational limitation means the model cannot express that behavior in the first place.\n\nYour experiment isolates the second problem.\n\n## 3. Final model comparison\n\nThese are the results from your completed implementation, with hyperparameters selected on validation and both models evaluated once on the reserved test split.\n\n| Model | Training NLL | Validation NLL | Test NLL |\n|---|---:|---:|---:|\n| Uniform baseline | 3.2958 | 3.2958 | 3.2958 |\n| Smoothed counts | 2.4540 | 2.4569 | **2.4582** |\n| Neural bigram | 2.4567 | 2.4585 | 2.4600 |\n\nBoth learned substantial predictive structure. Neither overcame the one-character memory limit.\n\nYou also established experimentally that weight regularization and pseudocount smoothing are related but not identical, and that stronger regularization doesn't automatically improve generalization.\n\n## 4. Your finished generator\n\nBoth frozen models are available to use with the generator you implemented:\n\n```python\nfor label, model in [\n    ('Count model', frozen_count),\n    ('Neural model', frozen_neural),\n]:\n    print(f'\\n{label}')\n    g = torch.Generator().manual_seed(42)\n\n    for _ in range(10):\n        print(generate(model, g))\n```\n\nYou now have two working implementations of a character-level language model, trained by fundamentally different procedures.\n\n## 5. What you can now build and explain\n\nYou started with basic Python and no PyTorch experience. Across the exercises, you implemented:\n\n- **Data representation:** character vocabularies, boundary symbols, bigrams and aligned training examples.\n- **Statistical language modeling:** counting, conditional probabilities, sampling and smoothing.\n- **PyTorch fundamentals:** tensor indexing, shapes, broadcasting, matrix multiplication and automatic differentiation.\n- **Neural language modeling:** one-hot encoding, trainable weights, softmax, cross-entropy and gradient descent.\n- **Model evaluation:** likelihood, mean NLL, validation-based hyperparameter selection and held-out testing.\n- **Model diagnosis:** an independently constructed counterexample demonstrating insufficient context.\n\n## Where the next model comes from\n\nYour own experiment motivates the next architectural change:\n\n| Context available | Corpus A | Corpus B |\n|---|---|---|\n| `a` | `t` or `n` | `t` or `n` |\n| `ca` | `t` | `n` |\n| `da` | `n` | `t` |\n\nGive the model two previous characters instead of one, and the ambiguity disappears for this dataset.\n\nWe could simply build a larger count table, but the number of possible contexts grows exponentially:\n\n| Context length | Possible contexts | Table entries for 27 outputs |\n|---:|---:|---:|\n| 1 | 27 | 729 |\n| 2 | 729 | 19,683 |\n| 3 | 19,683 | 531,441 |\n| 5 | 14,348,907 | 387,420,489 |\n\nThat motivates the next Makemore architecture: a **multilayer perceptron (MLP) with learned character embeddings**. Instead of learning an independent probability row for every possible context, it learns representations and shares parameters across contexts.\n\nThe important part is how much stays unchanged:\n\n```text\nPrevious characters\n        ↓\n Neural network       ← this is what changes\n        ↓\n      Logits\n        ↓\n      Softmax\n        ↓\n  Cross-entropy\n        ↓\n  Backpropagation\n        ↓\n Gradient descent\n```\n\nYou've already implemented and understood the machinery below the neural network. The next model gives that machinery richer information to learn from."
+    ],
+    "questions": []
+  }
+]

@@ -1,0 +1,107 @@
+{
+  "id": "makemore-v2",
+  "simulatedLearner": true,
+  "model": {
+    "provider": "openai-codex",
+    "id": "gpt-6.3-astra"
+  },
+  "thinkingLevel": "high",
+  "startedAt": "2026-12-24T00:07:02.554Z",
+  "endedAt": "2026-12-24T01:05:50.844Z",
+  "learningTurns": 27,
+  "completedCodingSubmissions": 15,
+  "ordinaryQuestionSubmissions": 3,
+  "animationAttempts": 3,
+  "deliveredAnimations": 2,
+  "allTurnsSeconds": {
+    "count": 27,
+    "total": 1177.704,
+    "min": 8.871,
+    "median": 38.176,
+    "p90": 71.473,
+    "max": 107.423
+  },
+  "turnsWithoutAnimationSeconds": {
+    "count": 25,
+    "total": 993.395,
+    "min": 8.871,
+    "median": 37.979,
+    "p90": 63.989,
+    "max": 73.89
+  },
+  "turnsWithAnimationSeconds": {
+    "count": 2,
+    "total": 184.309,
+    "min": 76.886,
+    "median": 92.154,
+    "p90": 104.369,
+    "max": 107.423
+  },
+  "firstTextSeconds": {
+    "count": 26,
+    "total": 578.67,
+    "min": 6.297,
+    "median": 18.464,
+    "p90": 37.703,
+    "max": 52.301
+  },
+  "simulatedWallClockSeconds": 3528.29,
+  "outsideTutorTurnSeconds": 2350.586,
+  "instrumentedModelRequests": 57,
+  "persistedProviderResponses": 61,
+  "assistantMessagesWithoutUsage": 0,
+  "summedStepAssistantMessages": 61,
+  "modelCallsPerTurn": {
+    "count": 27,
+    "total": 61,
+    "min": 1,
+    "median": 2,
+    "p90": 4,
+    "max": 5
+  },
+  "usage": {
+    "input": 114838,
+    "output": 37076,
+    "cacheRead": 4056192,
+    "cacheWrite": 0,
+    "totalTokens": 4208106
+  },
+  "tools": {
+    "probe_done": 1,
+    "youtube_transcript": 14,
+    "python_kernel": 15,
+    "plan_init": 1,
+    "coding_question": 15,
+    "quiz": 3,
+    "submit_animation": 3
+  },
+  "caveats": [
+    "Operator simulation; neither human completion time nor retention was measured.",
+    "Outside-turn time includes coding, tool execution, inspection, debugging, reporting and operator pauses.",
+    "The automatic opening handoff bypasses wrapper counters; persisted provider responses reconcile the count.",
+    "The slow-animation checker was corrected during this run; the entire course was not rerun after that fix.",
+    "First-text timing is available only for instrumented responses and is not necessarily first useful explanation.",
+    "Successful Code Lab grading and conceptual feedback were exercised; failed-code retry behavior was not.",
+    "No production animation-tool registration or simulated user learning progress was deployed."
+  ],
+  "animations": [
+    {
+      "index": 2,
+      "turn": 8,
+      "title": "Same tickets, different next row",
+      "artifactReadySeconds": 95.366,
+      "verificationSeconds": 2.722,
+      "bytes": 4888,
+      "sha256": "09a6e9691b52b908e30f6657023ed0ff36413a609b1852df13226e6311deb15e"
+    },
+    {
+      "index": 3,
+      "turn": 12,
+      "title": "Same row totals, two ways to broadcast",
+      "artifactReadySeconds": 51.937,
+      "verificationSeconds": 2.933,
+      "bytes": 4143,
+      "sha256": "2226d14bcd0af6c0d9a208a326d0f260b59ef731d8f6ba1c09b67c244b01572a"
+    }
+  ]
+}

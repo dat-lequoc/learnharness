@@ -1,0 +1,39 @@
+{
+  "preliminaryRun": {
+    "id": "makemore-v1",
+    "reason": "Injected factory omitted normal host plugin contributions after the automatic handoff. Instrumented turns lost Code Lab tools; this was a diagnostic adapter error, not a production tutor error.",
+    "learningTurns": 5,
+    "tutorSeconds": 163.412,
+    "persistedProviderResponses": 14,
+    "excludedFromValidJourney": true
+  },
+  "validJourneyAnimationAttempts": [
+    {
+      "index": 1,
+      "step": 8,
+      "title": "Same tickets, different next row",
+      "ok": false,
+      "error": "Error: No visible animation observed during either playback check.",
+      "startedAtSeconds": 879.465,
+      "endedAtSeconds": 882.129
+    },
+    {
+      "index": 2,
+      "step": 8,
+      "title": "Same tickets, different next row",
+      "ok": true,
+      "startedAtSeconds": 919.538,
+      "readyAtSeconds": 922.26
+    },
+    {
+      "index": 3,
+      "step": 12,
+      "title": "Same row totals, two ways to broadcast",
+      "ok": true,
+      "startedAtSeconds": 1708.476,
+      "readyAtSeconds": 1711.41
+    }
+  ],
+  "checkerChangedDuringJourney": true,
+  "wholeOptimizedCourseRerun": false
+}
