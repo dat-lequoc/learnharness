@@ -1,0 +1,68 @@
+{
+  "passed": true,
+  "appUrl": "http://localhost:3480/chat/chat_my0xrp2i_1b6eb8c5",
+  "results": [
+    {
+      "surface": "actual-app",
+      "viewport": "desktop",
+      "artifact": "broadcast-android",
+      "controls": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "actual-app",
+      "viewport": "desktop",
+      "artifact": "broadcast-replay",
+      "controls": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "actual-app",
+      "viewport": "desktop",
+      "artifact": "sampling",
+      "controls": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "review-page",
+      "viewport": "desktop",
+      "gifVisible": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "actual-app",
+      "viewport": "phone",
+      "artifact": "broadcast-android",
+      "controls": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "actual-app",
+      "viewport": "phone",
+      "artifact": "broadcast-replay",
+      "controls": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "actual-app",
+      "viewport": "phone",
+      "artifact": "sampling",
+      "controls": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "review-page",
+      "viewport": "phone",
+      "gifVisible": true,
+      "noHorizontalOverflow": true
+    }
+  ],
+  "roadmaps": {
+    "route": "/plugins/roadmaps/plans",
+    "visibleNamedNavigation": true,
+    "active": true,
+    "getStateStatus": 200,
+    "sidebarActionLabel": "Roadmaps",
+    "clickedFromReviewChat": true
+  }
+}

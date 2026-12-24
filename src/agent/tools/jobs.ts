@@ -4,6 +4,8 @@ import { ROOT } from "../../../config.ts";
 import { Type, type Static } from "typebox";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { lessonForDemo } from "../lesson-visuals/spec.ts";
+import { compileBrowserAnimation } from "../browser-animation/document.ts";
+import { fireJobAbort } from "../subagents/aborts.ts";
 import { serverExecute } from "../tool-execute.ts";
 import type { JobRecord } from "../../core/contracts.ts";
 import type { JobStore } from "../../core/ports.ts";
@@ -15,9 +17,10 @@ import { resolveSourcePath } from "./fs-shared.ts";
  * Async sub-agent job tools (vision §2.5; W2/W6 kinds + the pi-model
  * protocol). SERVER-EXECUTED: each call creates the job record, fires the
  * background runner (via the injected spawn seam — the agent layer never
- * imports one), and resolves IMMEDIATELY with a fire-and-forget ack. The
- * teacher's turn does NOT end at the call; the result arrives later as a
- * steer message that wakes the teacher in a new turn. See contracts.ts
+ * imports one). Most jobs resolve immediately; authored HTML waits for its
+ * short verification so the artifact can join the same turn. Results are
+ * durable steer messages that join the live turn or wake an idle teacher.
+ * See contracts.ts
  * "THE ASYNC PROTOCOL".
  */
 
@@ -63,8 +66,9 @@ export const demoInputSchema = Type.Object({
 	title: Type.String({ description: "Short title for the demo card, e.g. 'Damped harmonic oscillator'." }),
 	brief: Type.String({
 		description:
-			"Use the lesson specification from load_lesson_visuals, or a short description of your fragment's controls. Prose alone delegates to a separate builder.",
+			"Briefly describe the idea, actual controls and one useful experiment. Pair with html and probe for direct production. Prose alone delegates to a separate builder.",
 	}),
+	html: Type.Optional(Type.String({ minLength: 1, maxLength: 524288, description: "Complete self-contained HTML document with head, body, inline CSS and classic JavaScript. Freely choose the visual story, layout, colors and motion. No external resources, imports, storage or native bridges. Fit a 390px phone; provide meaningful controls and probe. No template or guide lookup is required." })),
 	fragment: Type.Optional(Type.String({ minLength: 1, description: "For a custom demo, author a compact HTML fragment with inline script inside the supplied main element. Pair with probe. Omit for lesson templates." })),
 	probe: Type.Optional(Type.String({ minLength: 1, description: "JavaScript expression that exercises a real control and returns true only on the expected state change in the preview." })),
 });
@@ -124,6 +128,31 @@ function dispatch(
 	return `Dispatched (job ${job.id}). ${ack}`;
 }
 
+/** Complete the short document check before the next model response. The
+ * existing runner queues the durable artifact while this tool is still live,
+ * so an open exercise cannot strand it behind an idle wake. */
+async function awaitAuthoredDemo(ctx: JobToolContext, toolCallId: string, signal?: AbortSignal): Promise<string> {
+	const admitted = ctx.jobStore.findJobByToolCallId(ctx.chatId, toolCallId);
+	if (!admitted) throw new Error("The animation job was not created.");
+	const deadline = Date.now() + 30_000;
+	for (;;) {
+		signal?.throwIfAborted();
+		const job = ctx.jobStore.getJob(admitted.id);
+		if (!job) throw new Error("The animation job was removed.");
+		if (job.status !== "running") {
+			const result = job.result as { html?: string; notes?: string } | undefined;
+			if (job.status !== "done" || !result?.html) throw new Error(result?.notes ?? job.error ?? "The animation preview failed.");
+			return `Verified (job ${job.id}). The tested demo is queued for this turn. Use its actual controls in one brief explanation or experiment; reuse it on follow-ups.`;
+		}
+		if (Date.now() >= deadline) {
+			ctx.jobStore.updateJob(job.id, { status: "error", error: "Animation verification timed out.", activity: "failed" });
+			fireJobAbort(job.id);
+			throw new Error("Animation verification timed out. Continue with text or a simple diagram.");
+		}
+		await new Promise(resolve => setTimeout(resolve, 50));
+	}
+}
+
 const RESEARCH_ACK =
 	"This call is fire-and-forget: continue your turn and keep teaching — do not wait, poll, or mention waiting. " +
 	"The researched brief arrives as a new message when ready and the lesson resumes from it; cite its sources when you use them.";
@@ -143,8 +172,8 @@ const RESEARCH_DESCRIPTION =
 	"as a new message and the lesson resumes from it. Cite the brief's sources when you use them. " +
 	"NEVER use it for things you know cold, internal reasoning, or math.";
 const DEMO_DESCRIPTION =
-	"Build and headlessly test an interactive demo requested by the learner. Read load_lesson_visuals first and use a template or author a custom fragment directly. " +
-	"The call is asynchronous. Continue teaching and use the tested demo when it arrives.";
+	"Display a playable explanation. Supply complete html plus a real interaction probe; phone/desktop browser checks run without another authoring model. " +
+	"For html, the call waits for the short checks and the artifact joins this turn. Legacy scene specifications and prose-only briefs are asynchronous.";
 const VISUAL_DESCRIPTION =
 	"Dispatch a background sub-agent that hand-authors ONE precise SVG figure, renders it, LOOKS at the render, and iterates " +
 	"until correct. Use it for exact spatial pictures auto-layout diagrams can't do: coordinate geometry, number lines, vectors, " +
@@ -196,9 +225,11 @@ export function jobTools(ctx: JobToolContext): Record<string, AgentTool<any>> {
 			label: "demo",
 			description: DEMO_DESCRIPTION,
 			parameters: demoInputSchema,
-			execute: serverExecute("demo", demoInputSchema, (input, { toolCallId }) => {
-				lessonForDemo(input); // Give the teacher a correction before creating a job.
-				return dispatch(ctx, "demo", toolCallId, DEMO_ACK, input);
+			execute: serverExecute("demo", demoInputSchema, async (input, { toolCallId, signal }) => {
+				if (input.html !== undefined) compileBrowserAnimation(input);
+				else lessonForDemo(input); // Correct invalid source before creating a job.
+				const ack = dispatch(ctx, "demo", toolCallId, DEMO_ACK, input);
+				return input.html !== undefined ? awaitAuthoredDemo(ctx, toolCallId, signal) : ack;
 			}),
 		},
 		visual: {

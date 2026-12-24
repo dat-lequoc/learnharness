@@ -1,0 +1,36 @@
+{
+  "base": "http://localhost:3480",
+  "startedAt": "2026-12-24T02:16:01.285Z",
+  "simulatedLearner": true,
+  "artifactReadySeconds": 66.861814624,
+  "seconds": 68.877780626,
+  "providerResponses": 4,
+  "artifacts": [
+    {
+      "title": "Same tickets, two ways to choose a row",
+      "tested": true
+    }
+  ],
+  "publicText": [
+    "**Replacement keeps the row intact. The last letter tells you which row to read.** Both generators start with A. Draw ticket 5 twice and watch which row each highlights for the next draw.",
+    "Click **Draw ticket 5** twice. Both generators produce `AN` on the first draw, but the second produces `ANN` on the left and `ANA` on the right.\n\nNotice that not a single probability changed — only **which conditional distribution we sampled from** changed."
+  ],
+  "toolNames": [
+    "probe_done",
+    "plan_init",
+    "demo"
+  ],
+  "jobs": [
+    {
+      "kind": "demo",
+      "status": "done",
+      "delivery": {
+        "kind": "result",
+        "status": "delivered"
+      }
+    }
+  ],
+  "roadmapsResponded": true,
+  "passed": true,
+  "cleanedUp": true
+}

@@ -1,0 +1,52 @@
+{
+  "focusedTests": {
+    "passed": 72,
+    "failed": 0,
+    "skipped": 0,
+    "workingSourceAndPublicationCheckout": true
+  },
+  "parentTypecheck": "passed in both checkouts",
+  "packagedServerSmoke": "passed including Roadmaps",
+  "liveDisplayChecks": 8,
+  "liveRoadmapsNavigationAndAPI": true,
+  "deployment": "release-20261224-021251",
+  "ports": {
+    "app": 3480,
+    "preview": 44762
+  },
+  "sourceLessonSha256": "a92335e4ee10a4418f10188ccc58cc9305fe79062dc9f71353567e3834b66891",
+  "archiveMetadataAllowlist": "passed",
+  "simulatedProgressImported": false,
+  "androidDisplay": {
+    "device": "Android 17 / API 37",
+    "liveServerSync": false,
+    "runs": [
+      {
+        "artifact": "broadcast-android",
+        "artifactSha256": "cf01f290fb137396c1f016bf55cf1526627edf743eb614daabac5c12ceebf4f0",
+        "configuredChecks": 6,
+        "passed": true,
+        "restart": true,
+        "reopen": true,
+        "fixtureCleanedUp": true,
+        "capturesVisuallyInspected": true
+      },
+      {
+        "artifact": "sampling",
+        "artifactSha256": "93717f8c08d6f322e221d1d904517db596b1daa588f5a4a439f96b2c0e79ecf3",
+        "configuredChecks": 5,
+        "passed": true,
+        "restart": true,
+        "reopen": true,
+        "fixtureCleanedUp": true,
+        "capturesVisuallyInspected": true
+      }
+    ]
+  },
+  "desktopSamplingCaptureRecheck": {
+    "cases": 2,
+    "passed": true,
+    "initialBlankCapturePreserved": true,
+    "capturesVisuallyInspected": true
+  }
+}

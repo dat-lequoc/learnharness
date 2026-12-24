@@ -75,3 +75,8 @@ The [selective-visual Makemore journey](JOURNEY-TRIAL.md) exercises a fresh cour
 through the real tutor and Python Code Lab, measures actual waiting and reserves
 animations for specific difficulties. Its [diagnostic harness](journey/README.md)
 keeps simulated learner progress isolated from the user's own lessons.
+
+The subsequent [production integration](../../docs/browser-explanations.md) adds
+freeform HTML authoring to the normal tutor's existing demo tool. It verifies and
+delivers the document in the same turn, preserves the author’s visual choices,
+and uses the existing web/Android player. The Remotion starter remains separate.

@@ -231,6 +231,8 @@ export interface DemoToolInput {
 	title: string;
 	/** A lesson specification, direct demo notes, or a delegated brief. */
 	brief: string;
+	/** A complete freely authored document; previewed without another model. */
+	html?: string;
 	fragment?: string;
 	probe?: string;
 }

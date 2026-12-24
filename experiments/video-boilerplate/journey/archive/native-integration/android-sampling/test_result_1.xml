@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<testsuites>
+  <testsuite name='' hostname='localhost' tests='1' failures='0' skipped='0' errors='0' time='20.832' timestamp='2026-12-23T18:33:20'>
+    <properties />
+    <testcase name='generatedAnimationDisplaysAndRespondsToTouch' classname='dev.evolvingbrain.app.BrowserAnimationTest' time='20.832' />
+  </testsuite>
+</testsuites>

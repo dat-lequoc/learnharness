@@ -1,0 +1,175 @@
+[
+  {
+    "run": "native-selective-v1",
+    "nativeFactory": true,
+    "injectedToolOrGuide": false,
+    "simulatedLearner": true,
+    "steps": [
+      {
+        "number": 1,
+        "seconds": 65.79,
+        "modelRequests": 5,
+        "error": null,
+        "inputType": "text",
+        "learner": "I'd like a short hands-on Makemore lesson covering just two ideas: normalize a matrix of next-character counts into row probabilities, then compute mean negative log likelihood. I already know how dictionaries and bigram counting work, but I'm new to PyTorch broadcasting. Use a small concrete count matrix, text and diagrams by default. Give me runnable exercises, keep moving after a pass, and stop after those two ideas. Save playable explanations for when I ask or a particular misconception needs one.",
+        "learnerNotes": null,
+        "tutor": [
+          "### From counts to next-character probabilities\n\nSuppose the current character is `a`. How often does `b` come next? Only the `a` row matters. Here `.` marks the start or end of a name.\n\n```text\n              next\n           .   a   b     total\ncurrent .  0   3   1       4\n        a  2   4   2       8\n        b  2   1   0       3\n```\n\nOf the $8$ transitions out of `a`, $2$ went to `b`. So $P(b\\mid a)=2/8=0.25$. The other two entries in that row need **the same divisor**.\n\nIn PyTorch, `counts.sum(dim=1)` adds across the columns. That gives the right numbers, but look at how PyTorch lines them up for division:\n\n```text\nshape (3,)            shape (3, 1)\n   4  8  3                4\n                          8\n                          3\n\nDivisors PyTorch uses after broadcasting:\n   4  8  3                4  4  4\n   4  8  3                8  8  8\n   4  8  3                3  3  3\n```\n\n**Broadcasting** aligns shapes from the right. A length-$3$ vector lines up with the columns. A $3\\times1$ column has one entry per row, which PyTorch reuses across that row. Pass `keepdim=True` to `sum` to keep the dimension you summed over at size $1$.\n\nBoth divisions run on this square matrix. Checking the row sums tells you whether you built a probability distribution for each current character."
+        ],
+        "pendingQuestionId": "dda607c5-0d2f-49fc-8b13-9927691af9e2",
+        "nextExercise": "Complete `normalize(counts)` using a PyTorch sum and broadcast division. Return the column of row totals and the probability matrix `P`; assume every row has a positive total. For `[[2, 4, 2]]`, expect `[[8]]` and `[[0.25, 0.5, 0.25]]`. Before running, predict the three row sums of `P`."
+      },
+      {
+        "number": 2,
+        "seconds": 8.295000000000002,
+        "modelRequests": 1,
+        "error": null,
+        "inputType": "plugin-question-answer",
+        "learner": "import torch\ncounts=torch.tensor([[0,3,1],[2,4,2],[2,1,0]])\ndef normalize(counts):\n    totals=counts.sum(dim=1)\n    P=counts/totals\n    return totals,P\ntotals,P=normalize(counts)\nprint('Totals and shape:',totals,totals.shape)\nprint('Probabilities:',P)\nprint('Row sums:',P.sum(dim=1))\n",
+        "learnerNotes": "The row totals are 4, 8, and 3, so I expected dividing by this vector to give each row its own total. I predicted every output row would sum to one.",
+        "tutor": [
+          "Your row totals are correct. Look at the first row: the count $3$ became $0.375$.\n\n**Which of your three totals did PyTorch actually divide that count by?**"
+        ],
+        "pendingQuestionId": "dda607c5-0d2f-49fc-8b13-9927691af9e2",
+        "nextExercise": "Complete `normalize(counts)` using a PyTorch sum and broadcast division. Return the column of row totals and the probability matrix `P`; assume every row has a positive total. For `[[2, 4, 2]]`, expect `[[8]]` and `[[0.25, 0.5, 0.25]]`. Before running, predict the three row sums of `P`."
+      },
+      {
+        "number": 3,
+        "seconds": null,
+        "modelRequests": 0,
+        "error": "Error: {\"error\":\"Answer or dismiss the pending plugin question first\"}",
+        "inputType": "text",
+        "learner": "It divided 3 by 8, which is the second row’s total, not the first row’s 4. I still cannot picture how a flat vector lines up with columns. Please show me a short playable explanation with controls, using a separate tiny example. Keep my current coding exercise open and let me make the fix myself.",
+        "learnerNotes": null,
+        "tutor": null,
+        "pendingQuestionId": null,
+        "nextExercise": null
+      },
+      {
+        "number": 4,
+        "seconds": 43.56999999999999,
+        "modelRequests": 3,
+        "error": null,
+        "inputType": "plugin-question-answer",
+        "learner": "import torch\ncounts=torch.tensor([[0,3,1],[2,4,2],[2,1,0]])\ndef normalize(counts):\n    totals=counts.sum(dim=1)\n    P=counts/totals\n    return totals,P\ntotals,P=normalize(counts)\nprint('Totals and shape:',totals,totals.shape)\nprint('Probabilities:',P)\nprint('Row sums:',P.sum(dim=1))\n",
+        "learnerNotes": "It divided 3 by 8, the second row’s total, rather than the first row’s 4. I have not edited the code yet because I still cannot picture why a flat vector lines up with columns. Please show me a short playable explanation using a different tiny example, with controls I can try. Keep this exercise open and let me write the correction myself.",
+        "tutor": [
+          "PyTorch lines up shapes from the **right**, so a flat vector’s only axis matches the matrix’s last axis: columns.",
+          "PyTorch doesn't remember that the vector came from summing rows. It only sees its **shape** when deciding how to broadcast it.",
+          "Playable artifact: Which divisor reaches each cell?",
+          "Watch the top-right cell as you switch from **Flat** to **Column**. Notice how the colors change from vertical stripes to horizontal stripes — the same two numbers are now being reused in a different direction.\n\nWhich pattern do you need for your normalization exercise? Try making that change in your code."
+        ],
+        "pendingQuestionId": "dda607c5-0d2f-49fc-8b13-9927691af9e2",
+        "nextExercise": "Complete `normalize(counts)` using a PyTorch sum and broadcast division. Return the column of row totals and the probability matrix `P`; assume every row has a positive total. For `[[2, 4, 2]]`, expect `[[8]]` and `[[0.25, 0.5, 0.25]]`. Before running, predict the three row sums of `P`."
+      },
+      {
+        "number": 5,
+        "seconds": 26.41900000000004,
+        "modelRequests": 1,
+        "error": null,
+        "inputType": "plugin-question-answer",
+        "learner": "import torch\ncounts=torch.tensor([[0,3,1],[2,4,2],[2,1,0]])\ndef normalize(counts):\n    totals=counts.sum(dim=1,keepdim=True)\n    P=counts/totals\n    return totals,P\ntotals,P=normalize(counts)\nprint('Totals and shape:',totals,totals.shape)\nprint('Probabilities:',P)\nprint('Row sums:',P.sum(dim=1))\n",
+        "learnerNotes": "I need the horizontal color stripes: each row uses one divisor across every column. Keeping the summed axis with size one gives totals shape (3,1), so each row divides by its own total. The probability rows should all sum to one.",
+        "tutor": [
+          "Your row sums are now `[1., 1., 1.]`. With `keepdim=True`, each row shares one divisor across all its columns, just like the horizontal stripes.\n\n### Mean negative log likelihood\n\nHow much probability did your model give the name `ab`, including the decision to stop? Trace the path through your `P`:\n\n```text\n      0.75       0.25        2/3\n  . ───────▶ a ───────▶ b ───────▶ .\n```\n\nAll three transitions have to happen, so their conditional probabilities multiply. The likelihood is $0.75\\times0.25\\times\\frac23=\\frac18$.\n\nMultiplying many small probabilities can round the result to zero. Taking logs **before** multiplying lets us add instead. Flip the sign so more probable transitions have a lower loss, then divide by the number of predictions to get a per-transition score:\n\n$$\n\\text{mean NLL}=-\\frac{\\ln(0.75)+\\ln(0.25)+\\ln(2/3)}{3}\n\\approx 0.6931.\n$$\n\nIn PyTorch, `P[rows, cols]` pairs the indices position by position: `P[rows[0], cols[0]]`, then `P[rows[1], cols[1]]`, and so on. That selects only the transitions that happened. A zero elsewhere in `P` costs nothing; a zero on the observed path gives infinite loss."
+        ],
+        "pendingQuestionId": "a6b7c0f3-f366-45f9-a589-3918cf7e1640",
+        "nextExercise": "Complete `mean_nll(P, current, following)` to return the observed probabilities in order and their mean negative log likelihood as a scalar tensor. For `.ab.`, expect approximately `[0.75, 0.25, 0.6667]` and `0.6931`. Before running, predict which transition will contribute the largest individual loss, then check the printed losses."
+      },
+      {
+        "number": 6,
+        "seconds": 13.444999999999936,
+        "modelRequests": 1,
+        "error": null,
+        "inputType": "plugin-question-answer",
+        "learner": "import torch\nids=torch.tensor([0,1,2,0])\ncurrent=ids[:-1]\nfollowing=ids[1:]\ndef mean_nll(P,current,following):\n    observed=P[current,following]\n    losses=-observed.log()\n    return observed,losses.mean()\nobserved,score=mean_nll(P,current,following)\nprint('Observed probabilities:',observed)\nprint('Individual losses:',-observed.log())\nprint('Mean NLL:',score)\n",
+        "learnerNotes": "a→b has the smallest observed probability, 0.25, so it contributes the largest negative log. We score the three actual transitions, including b→stop, and average their individual negative log probabilities. The other zero entries in P do not matter for this observed path.",
+        "tutor": [
+          "**Both exercises passed.** Your prediction was correct: `a → b` contributed the largest loss, $1.3863$, because it had the lowest observed probability.\n\n### The two ideas, together\n\n```python\n# 1. Turn counts into conditional probabilities\nP = counts / counts.sum(dim=1, keepdim=True)\n\n# 2. Evaluate the observed transitions\nmean_nll = -P[current, following].log().mean()\n```\n\n| Operation | What it answers |\n|---|---|\n| Row normalization | Given the current character, how probable is each next character? |\n| Mean NLL | On average, how much loss did the model incur on the characters that actually followed? |\n\nYour result for `ab` was **0.6931 nats per transition**.\n\nThe broadcasting mistake is worth remembering: PyTorch aligns dimensions by shape, not by what the numbers represent. You corrected that by preserving the summed dimension, giving each row its own divisor.\n\nThat completes both requested ideas."
+        ],
+        "pendingQuestionId": null,
+        "nextExercise": null
+      }
+    ],
+    "jobs": [
+      {
+        "id": "job_my0wtaim_31c5e74c",
+        "kind": "demo",
+        "status": "done",
+        "createdAt": "2026-12-24T01:55:23.902Z",
+        "updatedAt": "2026-12-24T01:55:38.747Z",
+        "title": "Which divisor reaches each cell?",
+        "delivery": {
+          "kind": "result",
+          "status": "delivered"
+        }
+      }
+    ]
+  },
+  {
+    "run": "native-selective-v2",
+    "nativeFactory": true,
+    "injectedToolOrGuide": false,
+    "simulatedLearner": true,
+    "steps": [
+      {
+        "number": 1,
+        "seconds": 43.32299999999999,
+        "modelRequests": 2,
+        "error": null,
+        "inputType": "plugin-question-answer",
+        "learner": "import torch\ncounts=torch.tensor([[0,3,1],[2,4,2],[2,1,0]])\ndef normalize(counts):\n    totals=counts.sum(dim=1)\n    P=counts/totals\n    return totals,P\ntotals,P=normalize(counts)\nprint('Totals and shape:',totals,totals.shape)\nprint('Probabilities:',P)\nprint('Row sums:',P.sum(dim=1))\n",
+        "learnerNotes": "It divided 3 by 8, the second row’s total, rather than the first row’s 4. I have not edited the code yet because I still cannot picture why a flat vector lines up with columns. Please show me a short playable explanation using a different tiny example, with controls I can try. Keep this exercise open and let me write the correction myself.",
+        "tutor": [
+          "PyTorch matches dimensions **from the right**, so the only dimension of a flat vector sits under the matrix’s column dimension.",
+          "Playable artifact: Which way do the divisors repeat?",
+          "Watch the colored divisors as you switch from **Flat** to **Column**. The numbers themselves haven't changed — only their shape has, which changes the direction PyTorch repeats them.\n\nWhich shape makes every entry in a row share the same divisor?"
+        ],
+        "pendingQuestionId": "dda607c5-0d2f-49fc-8b13-9927691af9e2",
+        "nextExercise": "Complete `normalize(counts)` using a PyTorch sum and broadcast division. Return the column of row totals and the probability matrix `P`; assume every row has a positive total. For `[[2, 4, 2]]`, expect `[[8]]` and `[[0.25, 0.5, 0.25]]`. Before running, predict the three row sums of `P`."
+      },
+      {
+        "number": 2,
+        "seconds": 29.373999999999995,
+        "modelRequests": 1,
+        "error": null,
+        "inputType": "plugin-question-answer",
+        "learner": "import torch\ncounts=torch.tensor([[0,3,1],[2,4,2],[2,1,0]])\ndef normalize(counts):\n    totals=counts.sum(dim=1,keepdim=True)\n    P=counts/totals\n    return totals,P\ntotals,P=normalize(counts)\nprint('Totals and shape:',totals,totals.shape)\nprint('Probabilities:',P)\nprint('Row sums:',P.sum(dim=1))\n",
+        "learnerNotes": "I need the horizontal color stripes: each row uses one divisor across every column. Keeping the summed axis with size one gives totals shape (3,1), so each row divides by its own total. The probability rows should all sum to one.",
+        "tutor": [
+          "Your horizontal stripes explain why all three row sums are $1$: `keepdim=True` made each row share one divisor, and that divisor is exactly the sum of its counts.\n\n### Mean negative log likelihood\n\nHow much probability did your model give the name `ab`, including the decision to stop?\n\n```text\n             .  →  a  →  b  →  .\nprobability   3/4    1/4    2/3\n```\n\nAll three transitions have to happen in sequence, so the model’s probability for the whole name is their product:\n\n$$\nL=\\frac34\\cdot\\frac14\\cdot\\frac23=\\frac18.\n$$\n\nWe want a score **per prediction**. Taking the natural log turns the product into a sum, so each prediction contributes a separate term. Negating makes unlikely transitions cost more, and dividing by the number of transitions gives the average cost:\n\n$$\n\\text{mean NLL}\n=\\frac{-\\ln(3/4)-\\ln(1/4)-\\ln(2/3)}{3}\n\\approx 0.6931.\n$$\n\nIn PyTorch, two equal-length index vectors select cells **in pairs**:\n\n```text\ncurrent:     0      1      2\nfollowing:   1      2      0\n             ↓      ↓      ↓\n           P[0,1] P[1,2] P[2,0]\n```\n\nUse `P[current, following]` for those lookups. Apply `.log()` to the selected probabilities **before** taking `.mean()`: you want the average cost of the predictions, not the cost of their average probability."
+        ],
+        "pendingQuestionId": "0d2891cf-5662-45a0-b25d-de1d8027b6d6",
+        "nextExercise": "Complete `mean_nll(P, current, following)` to return the observed probabilities in order and the scalar mean negative log likelihood. For `.ab.`, expect approximately `[0.75, 0.25, 0.6667]` and `0.6931`. Predict which transition contributes the largest cost, then check the printed costs."
+      },
+      {
+        "number": 3,
+        "seconds": 12.456000000000017,
+        "modelRequests": 1,
+        "error": null,
+        "inputType": "plugin-question-answer",
+        "learner": "import torch\nids=torch.tensor([0,1,2,0])\ncurrent=ids[:-1]\nfollowing=ids[1:]\ndef mean_nll(P,current,following):\n    observed=P[current,following]\n    losses=-observed.log()\n    return observed,losses.mean()\nobserved,score=mean_nll(P,current,following)\nprint('Observed probabilities:',observed)\nprint('Individual losses:',-observed.log())\nprint('Mean NLL:',score)\n",
+        "learnerNotes": "a→b has the smallest observed probability, 0.25, so it contributes the largest negative log. We score the three actual transitions, including b→stop, and average their individual negative log probabilities. The other zero entries in P do not matter for this observed path.",
+        "tutor": [
+          "Both exercises passed. Your prediction about `a → b` was correct: its probability of $0.25$ produced the largest loss, $1.3863$.\n\n### The two ideas, connected\n\n**1. Normalize counts into probabilities.**\n\n```python\nP = counts / counts.sum(dim=1, keepdim=True)\n```\n\nEach row represents a distribution over possible next characters. Keeping the summed dimension ensures each row shares its own divisor.\n\n**2. Evaluate those probabilities against actual observations.**\n\n```python\nobserved = P[current, following]\nmean_nll = -observed.log().mean()\n```\n\nOnly observed transitions contribute to the loss. Your result was **$0.6931$ nats per transition**.\n\n> [!IMPORTANT]\n> Normalization answers: *What does the model predict?*  \n> Mean NLL answers: *How much probability did the model assign to what actually happened?*\n\nThe higher the probabilities assigned to observed transitions, the lower the loss.\n\nThat completes both requested ideas."
+        ],
+        "pendingQuestionId": null,
+        "nextExercise": null
+      }
+    ],
+    "jobs": [
+      {
+        "id": "job_my0xcpop_a8c9cb91",
+        "kind": "demo",
+        "status": "done",
+        "createdAt": "2026-12-24T02:10:30.025Z",
+        "updatedAt": "2026-12-24T02:10:38.878Z",
+        "title": "Which way do the divisors repeat?",
+        "delivery": {
+          "kind": "result",
+          "status": "delivered"
+        }
+      }
+    ]
+  }
+]

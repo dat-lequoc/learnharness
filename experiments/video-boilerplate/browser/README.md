@@ -45,3 +45,7 @@ The subsequent [Makemore journey](../JOURNEY-TRIAL.md) tests selective use insid
 a full learning sequence: ordinary text and diagrams first, with a new playable
 artifact only for a concrete sticking point or an explicit request. Its original
 slow draft exposed the short-motion-sample false rejection described above.
+
+The [production implementation](../../../docs/browser-explanations.md) now lives
+in `src/agent/browser-animation/` and the existing demo job pipeline. This directory
+retains the original experimental adapter for reproducing its measurements.

@@ -1,0 +1,37 @@
+{
+  "base": "http://localhost:3480",
+  "startedAt": "2026-12-24T02:00:41.682Z",
+  "simulatedLearner": true,
+  "artifactReadySeconds": 73.75051043500001,
+  "seconds": 75.766533194,
+  "providerResponses": 5,
+  "artifacts": [
+    {
+      "title": "One table, two ways to draw",
+      "tested": true
+    }
+  ],
+  "publicText": [
+    "Watch the highlighted row. **Replacement keeps the probabilities in each row fixed.** The bigram rule chooses which row to read next.",
+    "The sampled letter plays two roles: it becomes part of the generated name **and** determines which conditional distribution to sample from next.\n\nThe probability table never changes. Only your position in it does.",
+    "Press **Draw #5** twice. Both generators first produce `an`, but the second draw produces `ann` on the left and `ana` on the right.\n\nSame ticket, different result — because the fixed generator is still asking *what follows `a`?*, while the bigram generator is now asking *what follows `n`?*"
+  ],
+  "toolNames": [
+    "probe_done",
+    "plan_init",
+    "demo"
+  ],
+  "jobs": [
+    {
+      "kind": "demo",
+      "status": "done",
+      "delivery": {
+        "kind": "result",
+        "status": "delivered"
+      }
+    }
+  ],
+  "roadmapsResponded": true,
+  "passed": true,
+  "cleanedUp": true
+}

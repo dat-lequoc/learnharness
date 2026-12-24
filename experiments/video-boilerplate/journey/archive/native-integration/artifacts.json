@@ -1,0 +1,20 @@
+[
+  {
+    "slug": "broadcast-android",
+    "title": "Which divisor reaches each cell?",
+    "bytes": 2946,
+    "sha256": "cf01f290fb137396c1f016bf55cf1526627edf743eb614daabac5c12ceebf4f0"
+  },
+  {
+    "slug": "broadcast-replay",
+    "title": "Which way do the divisors repeat?",
+    "bytes": 2905,
+    "sha256": "80fa23e9d7f6054dec4bd669259645549fd2e2ac224a68ed9c83ffec74ee85bf"
+  },
+  {
+    "slug": "sampling",
+    "title": "Same tickets, two ways to choose a row",
+    "bytes": 4889,
+    "sha256": "93717f8c08d6f322e221d1d904517db596b1daa588f5a4a439f96b2c0e79ecf3"
+  }
+]

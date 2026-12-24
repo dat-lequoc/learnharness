@@ -1,0 +1,29 @@
+{
+  "artifactSha256": "93717f8c08d6f322e221d1d904517db596b1daa588f5a4a439f96b2c0e79ecf3",
+  "passed": true,
+  "checks": [
+    {
+      "step": 1,
+      "passed": true
+    },
+    {
+      "step": 2,
+      "passed": true
+    },
+    {
+      "step": 3,
+      "passed": true
+    },
+    {
+      "step": 4,
+      "passed": true
+    },
+    {
+      "step": 5,
+      "passed": true
+    }
+  ],
+  "restart": true,
+  "reopen": true,
+  "fixtureCleanedUp": true
+}

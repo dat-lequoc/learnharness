@@ -29,6 +29,7 @@ import type { ModelRole } from "../../../config.ts";
 import { ROLE_SLOT, modelsNotConfigured, type ModelSlotName, type ProviderKeyMissing } from "../../core/settings.ts";
 import type { ChatStore, JobStore } from "../../core/ports.ts";
 import { buildLesson } from "../lesson-visuals/build.ts";
+import { buildBrowserAnimation } from "../browser-animation/build.ts";
 import { lessonForDemo } from "../lesson-visuals/spec.ts";
 import { runDemoBuilder } from "./demo-builder.ts";
 import { runPdfReaderAgent } from "./pdf-reader.ts";
@@ -254,14 +255,17 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 			// but need neither a second model nor its provider credentials.
 			if (job.kind === "demo") {
 				const demo = resolveInput(job, input) as DemoToolInput | undefined;
-				const lesson = typeof demo?.brief === "string" ? lessonForDemo(demo) : null;
-				if (demo && lesson) {
+				const authored = demo?.html !== undefined;
+				const lesson = !authored && typeof demo?.brief === "string" ? lessonForDemo(demo) : null;
+				if (demo && (authored || lesson)) {
 					if (!jobContext(jobId)) return;
 					const controller = new AbortController();
 					registerJobAbort(jobId, controller);
 					try {
 						jobStore.updateJob(jobId, { activity: "testing lesson controls" });
-						const result = await buildLesson(demo.title.trim() || "Interactive demo", lesson, controller.signal);
+						const result = authored
+							? await buildBrowserAnimation(demo, controller.signal)
+							: await buildLesson(demo.title.trim() || "Interactive demo", lesson!, controller.signal);
 						await finishJob(jobId, result);
 					} finally {
 						unregisterJobAbort(jobId);

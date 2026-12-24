@@ -837,7 +837,7 @@ describe("built-in interactive lessons", () => {
 
 	it("loads compact examples only on demand, without dispatching a job", async () => {
 		const prompt = composeInstructions("teacher");
-		assert.match(prompt, /only when the learner asks for an interactive visual/);
+		assert.match(prompt, /when requested, or when manipulating a specific quantity or viewpoint/);
 		assert.ok(!prompt.includes("lesson:{"));
 		const tools = createTeacherTools({
 			chatId: "skill-lookup", chatStore, jobStore,
@@ -905,6 +905,49 @@ describe("built-in interactive lessons", () => {
 		} finally {
 			headlessOverride.current = undefined;
 		}
+	});
+
+	it("recovers a complete authored document and delivers it without a builder model", async () => {
+		const { runner, steers } = testRunner();
+		const chat = chatStore.createChat("Test: complete authored animation");
+		createdChats.push(chat.id);
+		const authored = { title: "Freeform", brief: "Press Add.",
+			html: '<!doctype html><html><head><style>body{background:purple}</style></head><body><button>Add</button><script>document.querySelector("button").onclick=e=>e.target.textContent="Done"</script></body></html>',
+			probe: '(()=>{document.querySelector("button").click();return document.querySelector("button").textContent==="Done"})()' };
+		const job = jobStore.createJob({ kind: "demo", chatId: chat.id, toolCallId: "complete", input: authored });
+		createdJobs.push(job.id);
+		headlessOverride.current = { ...fakeHeadless(), async runDemo(html, options) {
+			assert.equal(options?.document, true);
+			assert.equal(options?.probe, authored.probe);
+			assert.ok(html.includes("background:purple"));
+			return { ...CLEAN_RUN, probeResult: true, views: [390, 1100].map(width => ({ width, height: 760, interaction: true, overflow: false })) };
+		} };
+		try {
+			await runner.runJob(job.id);
+			assert.equal(jobStore.getJob(job.id)?.status, "done");
+			assert.equal(jobStore.getJob(job.id)?.usage, undefined);
+			assert.equal(steers.length, 1);
+		} finally { headlessOverride.current = undefined; }
+	});
+
+	it("waits for authored verification before releasing the teacher's next response", async () => {
+		const { runner, steers } = testRunner();
+		const chat = chatStore.createChat("Test: same-turn document");
+		createdChats.push(chat.id);
+		const authored = { title: "One control", brief: "Press Step.",
+			html: '<!doctype html><html><head></head><body><button>Step</button><script>document.querySelector("button").onclick=e=>e.target.textContent="Changed"</script></body></html>',
+			probe: '(()=>{document.querySelector("button").click();return document.querySelector("button").textContent==="Changed"})()' };
+		headlessOverride.current = { ...fakeHeadless(), async runDemo() {
+			await new Promise(resolve => setTimeout(resolve, 75));
+			return { ...CLEAN_RUN, probeResult: true, views: [390, 1100].map(width => ({ width, height: 760, interaction: true, overflow: false })) };
+		} };
+		const tools = jobTools({ chatId: chat.id, jobStore, spawn: (job, input) => { createdJobs.push(job.id); void runner.runJob(job.id, input); } });
+		try {
+			const result = await tools.demo!.execute("same-turn", authored);
+			assert.match(String(result.details), /Verified/);
+			assert.equal(steers.length, 1, "the delivery was queued before the tool returned");
+			assert.equal(jobStore.findJobByToolCallId(chat.id, "same-turn")?.status, "done");
+		} finally { headlessOverride.current = undefined; }
 	});
 
 	it("recovers saved data, previews once without a builder model, and delivers escaped labels", async () => {

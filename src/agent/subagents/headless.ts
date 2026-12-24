@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { PDFPageProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { pdfWasmDir, standardFontsDir } from "./pdf-ops";
 import { svgImageSource } from "../../../lib/svg-image-source";
+import { runBrowserDocumentOnPage } from "./browser-document.ts";
 
 /**
  * Verification engines for sub-agents: demos use the app's own Electron
@@ -32,6 +33,8 @@ export interface DemoRunResult {
 	probeResult?: unknown;
 	/** True when nothing above recorded anything. */
 	ok: boolean;
+	/** Present only for a complete document checked at phone and desktop sizes. */
+	views?: Array<{ width: number; height: number; interaction: boolean; overflow: boolean }>;
 }
 
 export interface RunDemoOptions {
@@ -40,8 +43,11 @@ export interface RunDemoOptions {
 	/** Optional JS expression evaluated in the page after settling; its value
 	 * is returned to the builder so it can assert on internal state. */
 	probe?: string;
-	/** Only the local Three.js template requests a software GL context. */
+	/** Only local Three.js templates request a software GL context. */
 	bundledWebGL?: boolean;
+	/** Complete self-contained HTML, verified in the clients' sandbox shape. */
+	document?: boolean;
+	signal?: AbortSignal;
 }
 
 export interface RenderSvgOptions {
@@ -291,7 +297,7 @@ async function withBrowserPage<T>(
 		try {
 			return { value: await fn(page) };
 		} catch (error) {
-			if (error instanceof IsolatedPageCleanupError) {
+			if (error instanceof IsolatedPageCleanupError || page.isClosed()) {
 				// A failed retirement must never leave a live untrusted document
 				// on the shared target. The next job starts a fresh owned helper.
 				helper.proc.kill();
@@ -385,7 +391,9 @@ export async function loadIsolatedPage(page: IsolatedPage, html: string): Promis
 // ─── Demo execution ──────────────────────────────────────────────────────────
 
 async function runDemo(html: string, opts: RunDemoOptions = {}): Promise<DemoRunResult> {
-	return withBrowserPage(page => runDemoOnPage(page, html, opts), opts.bundledWebGL);
+	return withBrowserPage(page => opts.document
+		? runBrowserDocumentOnPage(page, html, opts, loadIsolatedPage)
+		: runDemoOnPage(page, html, opts), opts.bundledWebGL);
 }
 
 /** Production execution on an owned page; the packaged gate uses this same

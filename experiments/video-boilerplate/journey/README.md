@@ -74,3 +74,14 @@ and review are standalone; rerunning the tutor is a separate integration task.
 
 See [the completed trial report](../JOURNEY-TRIAL.md) for results, failed-attempt
 accounting and the difference between software waiting and learning time.
+
+For the integrated production tool, launch a fresh run with `--native`. This uses
+the ordinary agent factory, plugin discovery, retry gating and job delivery;
+it does not inject `journeyGuide`, `submit_animation` or the diagnostic factory.
+`modelRequests` is reconciled from actual persisted provider responses, and
+`nativeJobs`/`native-artifacts` record the existing job pipeline. Keep comparisons
+between this mode and the historical adapter explicit. The historical
+`report.mjs` exporter is for the original adapter's archive structure.
+
+See [production verification](../../../docs/browser-explanations.md) and the
+[native integration archive](archive/native-integration/index.html).

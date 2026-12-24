@@ -1,0 +1,49 @@
+{
+  "reports": [
+    {
+      "mode": "single",
+      "geometry": {
+        "x": 1009,
+        "y": 44,
+        "width": 351,
+        "height": 877,
+        "visibleAtCenter": true,
+        "coveringTag": "IFRAME",
+        "coveringClass": "block min-h-0 w-full flex-1 bg-white"
+      },
+      "content": {
+        "width": 351,
+        "scrollWidth": 351,
+        "bodyHeight": 628
+      },
+      "screenshot": "ui-sampling-desktop-single.png",
+      "controls": true
+    },
+    {
+      "mode": "three-panels",
+      "geometry": {
+        "x": 1009,
+        "y": 44,
+        "width": 351,
+        "height": 877,
+        "visibleAtCenter": true,
+        "coveringTag": "IFRAME",
+        "coveringClass": "block min-h-0 w-full flex-1 bg-white"
+      },
+      "content": {
+        "width": 351,
+        "scrollWidth": 351,
+        "bodyHeight": 628
+      },
+      "screenshot": "ui-sampling-desktop-three-panels.png",
+      "controls": true
+    }
+  ],
+  "updatedPreview": true,
+  "initialCapture": {
+    "blank": true,
+    "screenshot": "ui-sampling-desktop-initial-blank.png"
+  },
+  "capturesVisuallyInspected": true,
+  "note": "The initial saved capture was blank despite passing control checks. Rechecking a single panel and three open panels with paint settling produced complete visible content. No production change was required."
+}

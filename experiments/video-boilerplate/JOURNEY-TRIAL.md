@@ -1,5 +1,9 @@
 # Makemore from scratch with selective visual explanations
 
+Follow-up: the [production integration](../../docs/browser-explanations.md) is now
+deployed. The measurements and experimental-scope statements below describe this
+earlier complete-course trial.
+
 Measured on 2026-12-24 using Astra High, a fresh isolated lesson, the real
 LearnHarness chat handler and Python Code Lab. The operator played a simulated
 learner with basic Python and no PyTorch experience. This is a workflow and

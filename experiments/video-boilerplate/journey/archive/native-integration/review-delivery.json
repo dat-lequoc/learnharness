@@ -1,0 +1,22 @@
+{
+  "chatId": "chat_my0xrp2i_1b6eb8c5",
+  "url": "http://localhost:3480/chat/chat_my0xrp2i_1b6eb8c5",
+  "artifacts": [
+    {
+      "slug": "broadcast-android",
+      "title": "Which divisor reaches each cell?",
+      "sha256": "cf01f290fb137396c1f016bf55cf1526627edf743eb614daabac5c12ceebf4f0"
+    },
+    {
+      "slug": "broadcast-replay",
+      "title": "Which way do the divisors repeat?",
+      "sha256": "80fa23e9d7f6054dec4bd669259645549fd2e2ac224a68ed9c83ffec74ee85bf"
+    },
+    {
+      "slug": "sampling",
+      "title": "Same tickets, two ways to choose a row",
+      "sha256": "93717f8c08d6f322e221d1d904517db596b1daa588f5a4a439f96b2c0e79ecf3"
+    }
+  ],
+  "simulatedProgressImported": false
+}
