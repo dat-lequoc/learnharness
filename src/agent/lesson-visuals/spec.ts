@@ -4,7 +4,46 @@ import type { DemoToolInput } from "../../core/contracts.ts";
 const label = z.string().min(1).max(10).refine((s) => s.trim().length > 0, "use a nonempty label");
 const position = z.int().positive();
 const coordinate = z.number().min(-99).max(99).multipleOf(0.1);
+const component = z.number().min(-100).max(100);
+const vector = z.tuple([component, component, component]);
+const weight = z.number().min(0.5).max(10);
+const size = z.int().min(1).max(6);
 const schema = z.discriminatedUnion("kind", [
+	z.strictObject({
+		kind: z.literal("tensor"),
+		shape: z.tuple([size, size, size]),
+		values: z.array(z.number().min(-999).max(999)).max(216).optional(),
+		dim: z.int().min(0).max(2).default(1),
+		operation: z.enum(["slice", "sum", "mean"]).default("slice"),
+		focus: z.tuple([z.int(), z.int(), z.int()]).default([0, 0, 0]),
+		keepdim: z.boolean().default(false),
+	}).refine(s => !s.values || s.values.length === s.shape[0] * s.shape[1] * s.shape[2],
+		"give one value per element in row-major order")
+		.refine(s => s.focus.every((index, axis) => index >= 0 && index < s.shape[axis]!),
+			"focus must be a valid zero-based input index"),
+	z.strictObject({
+		kind: z.literal("projection"),
+		vector,
+		onto: vector,
+	}).refine(s => Math.hypot(...s.onto) >= 0.001, "use a nonzero direction for the line"),
+	z.strictObject({
+		kind: z.literal("descent"),
+		weights: z.tuple([weight, weight]).default([1, 3]),
+		start: z.tuple([component, component]).default([-3, 2]),
+		rate: z.number().min(0.001).max(2).default(0.28),
+	}).refine(s => Math.hypot(...s.start) >= 0.001, "start away from the minimum"),
+	z.strictObject({
+		kind: z.literal("transform"),
+		matrix: z.tuple([vector, vector, vector]),
+	}),
+	z.strictObject({
+		kind: z.literal("neighbors"),
+		points: z.array(z.tuple([label, component, component, component])).min(3).max(8),
+		focus: z.int().nonnegative().default(0),
+		metric: z.enum(["euclidean", "cosine"]).default("euclidean"),
+	}).refine(s => s.focus < s.points.length && new Set(s.points.map(p => p[0])).size === s.points.length
+		&& s.points.every(([, x, y, z]) => Math.hypot(x, y, z) >= 0.001),
+	"give distinct labels, nonzero vectors and a valid zero-based focus"),
 	z.strictObject({
 		kind: z.literal("embedding"),
 		rows: z.array(z.tuple([label, coordinate, coordinate])).min(2).max(8),
@@ -55,6 +94,7 @@ const schema = z.discriminatedUnion("kind", [
 ]);
 
 type Template = z.infer<typeof schema>;
+export const lessonTopics = [...schema.options.map(option => option.shape.kind.value), "custom"];
 export type Lesson = Template | { kind: "custom"; fragment: string; probe: string; notes: string };
 
 /** Validate both at dispatch and when resuming a persisted job. */

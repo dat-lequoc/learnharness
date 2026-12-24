@@ -1,0 +1,149 @@
+main {
+  padding: clamp(10px, 2.6vw, 20px);
+  --rose: #ff9189;
+}
+header { margin-bottom: 12px; }
+h1 { font-size: clamp(18px, 3vw, 22px); }
+.stage {
+  position: relative;
+  background: radial-gradient(ellipse at 48% 42%, #203755, #101d30 70%);
+  isolation: isolate;
+}
+.viewport {
+  position: relative;
+  height: clamp(250px, 52vw, 370px);
+  overflow: hidden;
+}
+canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+canvas:active { cursor: grabbing; }
+.tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-weight: 650;
+  font-size: 13px;
+  line-height: 1.2;
+  border-radius: 5px;
+  background: #0a1729dc;
+  padding: 2px 5px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+button.tag {
+  pointer-events: auto;
+  min-height: 28px;
+  border: 1px solid currentColor;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.toolbar, .readout, .track, .matrix-row, .mode, .rank {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.readout {
+  padding: 9px 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  background: #101d30;
+  font-size: 14px;
+  border-top: 1px solid #94baff26;
+}
+.readout b, output { color: var(--gold); }
+.toolbar { margin: 10px 0; flex-wrap: wrap; }
+.track {
+  flex: 1 1 155px;
+  font-size: 14px;
+  white-space: nowrap;
+  min-height: 38px;
+}
+.track input { flex: 1; width: 1px; min-width: 44px; }
+output { min-width: 3.4em; text-align: right; }
+#play { min-width: 68px; }
+#details { display: grid; gap: 9px; }
+#details p { font-size: 14px; color: #c1cfe0; }
+#tip { font-size: 12px; text-align: center; margin: 0 0 6px; color: var(--sub); }
+.mode button { flex: 1; }
+.cells { display: grid; gap: 4px; }
+.voxel-value {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: clamp(11px, 3.6vw, 15px);
+  pointer-events: none;
+  color: #08192c;
+  font-weight: 800;
+  text-shadow: 0 0 3px #ffffff80;
+}
+.equation { width: 100%; color: var(--gold); }
+@media (max-width: 350px) {
+  .stage:has(+ .toolbar #coefficient) .readout { flex-direction: column; align-items: start; }
+  .toolbar:has(#coefficient) .track { order: 1; flex-basis: 100%; }
+  #closest { margin-left: auto; }
+}
+.cells button {
+  padding: 4px 1px;
+  font-size: clamp(11px, 3.1vw, 14px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.cells button[aria-pressed='true'] {
+  background: #513c24;
+  color: var(--gold);
+  border-color: #b18c55;
+}
+.matrix-row { gap: 5px; justify-content: center; }
+.matrix-row button { display: grid; flex: 1; min-width: 0; justify-items: center; gap: 2px; white-space: normal; overflow-wrap: anywhere; }
+.matrix-row b { font-size: 15px; }
+.matrix-row span { font-size: 13px; font-variant-numeric: tabular-nums; }
+.rank { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 6px; }
+.rank button { display: flex; gap: 6px; justify-content: space-between; align-items: center; padding-inline: 9px; }
+.rank span { text-overflow: ellipsis; overflow: hidden; }
+.rank b { font-size: 13px; font-weight: 500; }
+.rank .best { border-color: #a78656; color: var(--gold); }
+.notice { padding: 12px; font-size: 14px; color: var(--sub); }
+.leader {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 1px;
+  transform-origin: left;
+  background: #c7d8ee88;
+  pointer-events: none;
+}
+.tag { z-index: 1; }
+.readout > * { overflow-wrap: anywhere; }
+@media (max-width: 430px) {
+  .toolbar { gap: 6px; }
+  .matrix-row button { padding-inline: 1px; }
+  .matrix-row span { font-size: 12px; }
+  .readout { padding-inline: 9px; font-size: 13px; }
+  .mode button { padding-inline: 4px; }
+}
+@media (max-width: 305px) {
+  main { padding: 8px; }
+  .viewport { height: 218px; }
+  .matrix-row { display: grid; }
+  .matrix-row button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    text-align: right;
+    padding-inline: 10px;
+    gap: 10px;
+  }
+  .track { flex-wrap: wrap; gap: 4px; }
+  .track input { order: 1; flex-basis: 100%; }
+  .track output { margin-left: auto; }
+  #play { min-width: 56px; }
+  .mode { gap: 4px; }
+  .mode button { font-size: 12px; }
+  h1 { font-size: 16px; }
+}

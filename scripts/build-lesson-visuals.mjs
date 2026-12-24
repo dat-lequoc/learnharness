@@ -22,7 +22,7 @@ function shell(dependencyLicenses = []) {
 		font.toString("base64") + ') format("woff2");font-weight:100 1000}' + common;
 }
 
-async function bundle(kind, dependencies) {
+async function bundle(kind, dependencies, styleDir = kind) {
 	const { outputFiles } = await build({
 		entryPoints: [path.join(source, kind, "main.js")],
 		bundle: true,
@@ -33,7 +33,7 @@ async function bundle(kind, dependencies) {
 		legalComments: "inline",
 	});
 	const script = outputFiles[0].text.replace(/<\/script/gi, "<\\/script");
-	const styles = await readFile(path.join(source, kind, "style.css"), "utf8");
+	const styles = await readFile(path.join(source, styleDir, "style.css"), "utf8");
 	const notices = await Promise.all(dependencies.map(
 		(name) => readFile(path.join(packages, name, "LICENSE"), "utf8"),
 	));
@@ -47,4 +47,14 @@ await writeFile(path.join(output, "custom.json"), JSON.stringify({
 	before: shell() + "</style></head><body><main>",
 	after: "</main></body></html>",
 }));
-await Promise.all([bundle("embedding", []), bundle("mask", []), bundle("scores", ["@observablehq/plot"]), bundle("waves", ["three"])]);
+await Promise.all([
+	bundle("embedding", []),
+	bundle("mask", []),
+	bundle("scores", ["@observablehq/plot"]),
+	bundle("waves", ["three"]),
+	bundle("descent", ["three"], "spatial"),
+	bundle("transform", ["three"], "spatial"),
+	bundle("neighbors", ["three"], "spatial"),
+	bundle("projection", ["three"], "spatial"),
+	bundle("tensor", ["three"], "spatial"),
+]);

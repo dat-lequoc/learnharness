@@ -3,7 +3,7 @@ import path from "node:path";
 import { ROOT } from "../../../config.ts";
 import { Type, type Static } from "typebox";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { lessonForDemo } from "../lesson-visuals/spec.ts";
+import { lessonForDemo, lessonTopics } from "../lesson-visuals/spec.ts";
 import { compileBrowserAnimation } from "../browser-animation/document.ts";
 import { fireJobAbort } from "../subagents/aborts.ts";
 import { serverExecute } from "../tool-execute.ts";
@@ -51,15 +51,22 @@ export const researchInputSchema = Type.Object({
 });
 
 // A read-only skill lookup, separate from dispatch: no job, browser or builder.
-const lessonSkillInput = Type.Object({});
+const lessonSkillInput = Type.Object({
+	kind: Type.Optional(Type.String({ enum: lessonTopics, description: "Exact template ID. Omit to browse." })),
+});
 export const lessonSkillTool: AgentTool<typeof lessonSkillInput> = {
 	name: "load_lesson_visuals",
 	label: "Interactive lesson guide",
-	description: "Read the guide for requested interactive demos. Includes embedding lookups, attention masks, softmax, z-scores, rotating sine vectors and direct custom controls. Skip for ordinary explanations and static figures.",
+	description: "Get a demo recipe by kind. Use tensor for slicing/reductions, projection for lines, scores for softmax/z-scores, neighbors for similarity, embedding for lookups.",
 	parameters: lessonSkillInput,
-	execute: serverExecute("load_lesson_visuals", lessonSkillInput, () =>
-		fs.readFile(path.join(ROOT, "src", "agent", "lesson-visuals", "SKILL.md"), "utf8"),
-	),
+	execute: serverExecute("load_lesson_visuals", lessonSkillInput, async ({ kind }) => {
+		const guide = await fs.readFile(path.join(ROOT, "src", "agent", "lesson-visuals", "SKILL.md"), "utf8");
+		if (!kind) return guide;
+		const [intro, ...recipes] = guide.split(/^## /m);
+		const recipe = recipes.find(part => part.startsWith(kind + "\n"));
+		if (!recipe) throw new Error("Choose a template ID or omit kind for the full guide.");
+		return intro + "## " + recipe.trimEnd();
+	}),
 };
 
 export const demoInputSchema = Type.Object({
@@ -157,8 +164,8 @@ const RESEARCH_ACK =
 	"This call is fire-and-forget: continue your turn and keep teaching — do not wait, poll, or mention waiting. " +
 	"The researched brief arrives as a new message when ready and the lesson resumes from it; cite its sources when you use them.";
 const DEMO_ACK =
-	"This call is fire-and-forget: continue your turn and keep teaching — do not wait, poll, or mention waiting. " +
-	"The tested demo arrives as a new message when ready and is rendered in the lesson; teach with it then.";
+	"This call is fire-and-forget. The demo arrives in a separate message. Give at most two sentences on the core idea now. " +
+	"Save one concrete interaction for delivery. Skip duplicate illustrations, quizzes and progress reports.";
 const VISUAL_ACK =
 	"This call is fire-and-forget: continue your turn and keep teaching — do not wait, poll, or mention waiting. " +
 	"The verified figure arrives as a new message when ready and is rendered in the lesson; reference it then.";

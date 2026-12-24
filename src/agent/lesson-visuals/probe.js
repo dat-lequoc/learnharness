@@ -27,6 +27,61 @@
     document.querySelector('#full').click();
     return !state().causal && state().keys.length === spec.tokens.length;
   }
+  if (['descent', 'transform', 'neighbors', 'tensor', 'projection'].includes(spec.kind)) {
+    const gl = document.querySelector('canvas').getContext('webgl2');
+    if (!gl || gl.isContextLost() || !gl.drawingBufferWidth) return false;
+  }
+  if (spec.kind === 'tensor') {
+    document.querySelector('#dim-1').click();
+    document.querySelector('#operation-sum').click();
+    document.querySelector('.cells button:last-child').click();
+    const [p, q, r] = spec.shape;
+    let expected = 0;
+    for (let j = 0; j < q; j++) {
+      const flat = ((p - 1) * q + j) * r + r - 1;
+      expected += spec.values?.[flat] ?? flat;
+    }
+    const sum = state();
+    document.querySelector('#keepdim').click();
+    return sum.dim === 1 && sum.operation === 'sum' && close(sum.result, expected) &&
+      sum.output.length !== state().output.length && close(state().result, expected);
+  }
+  if (spec.kind === 'projection') {
+    setValue('coefficient', 500);
+    if (!close(state().distance, Math.hypot(...spec.vector))) return false;
+    document.querySelector('#closest').click();
+    const s = state();
+    return !s.running && close(s.alignment, 0) &&
+      spec.vector.every((v, i) => close(v, s.residual[i] + s.t * spec.onto[i]));
+  }
+  if (spec.kind === 'descent') {
+    setValue('rate', 0.1);
+    document.querySelector('#step').click();
+    const [a, b] = spec.weights;
+    const [x, y] = spec.start;
+    const s = state();
+    return !s.running && s.index === 1 && close(s.rate, 0.1) &&
+      close(s.x, x - 0.2 * a * x) && close(s.y, y - 0.2 * b * y) &&
+      close(s.loss, a * s.x ** 2 + b * s.y ** 2);
+  }
+  if (spec.kind === 'transform') {
+    setValue('progress', 100);
+    document.querySelectorAll('.matrix-row button')[1].click();
+    const s = state();
+    return !s.running && s.active === 1 && spec.matrix.every((row, i) =>
+      row.every((value, j) => close(value, s.columns[j][i])));
+  }
+  if (spec.kind === 'neighbors') {
+    const focus = (spec.focus + 1) % spec.points.length;
+    document.querySelectorAll('.rank button')[focus].click();
+    document.querySelector('#euclidean').click();
+    const s = state();
+    const origin = spec.points[focus].slice(1);
+    if (s.focus !== focus || !spec.points.every((p, i) =>
+      close(Math.hypot(...origin.map((x, j) => x - p[j+1])), s.scores[i]))) return false;
+    document.querySelector('#cosine').click();
+    return state().metric === 'cosine' && state().rows.every(row => close(Math.hypot(...row), 1));
+  }
   if (spec.kind === 'waves') {
     if (!state().running || !document.querySelector('canvas').getContext('webgl2')) return false;
     setValue('time', 35);

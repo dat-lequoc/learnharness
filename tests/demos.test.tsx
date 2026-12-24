@@ -847,8 +847,21 @@ describe("built-in interactive lessons", () => {
 		const guide = String(result.details);
 		assert.match(guide, /name: lesson-visuals/);
 		const examples = [...guide.matchAll(/lesson:\{[^}]+\}/g)].map(([brief]) => parseLessonBrief(brief)?.kind);
-		assert.deepEqual(examples, ["embedding", "mask", "scores", "waves"]);
+		assert.deepEqual(examples, ["embedding", "mask", "scores", "waves", "descent", "transform", "neighbors", "tensor", "projection"]);
 		assert.ok(!jobStore.findJobByToolCallId("skill-lookup", "guide"));
+	});
+
+	it("loads only the requested visual recipe on demand", async () => {
+		const tools = createTeacherTools({
+			chatId: "skill-focus", chatStore, jobStore,
+			spawn: () => assert.fail("reading the skill must not dispatch a job"),
+		});
+		const result = await tools.load_lesson_visuals!.execute("tensor-guide", { kind: "tensor" });
+		const focused = String(result.details);
+		assert.match(focused, /^---[\s\S]*## tensor\n/);
+		assert.match(focused, /kind":"tensor/);
+		assert.doesNotMatch(focused, /## (embedding|projection|descent|neighbors)\n/);
+		assert.ok(!jobStore.findJobByToolCallId("skill-focus", "tensor-guide"));
 	});
 
 	function lessonJob() {

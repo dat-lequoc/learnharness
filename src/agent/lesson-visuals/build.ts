@@ -7,6 +7,16 @@ import type { Lesson } from "./spec.ts";
 
 function controlNotes(lesson: Lesson): string {
 	switch (lesson.kind) {
+		case "tensor":
+			return "Choose the dimension and Slice, Sum or Mean. Tap an output cell to trace its inputs. The index slider picks the gold input. keepdim retains a length-one axis.";
+		case "projection":
+			return "Move t to slide the gold point along the line. Compare the error length and residual dot product. Closest snaps to the perpendicular projection.";
+		case "descent":
+			return "Change Learning rate to restart from the same point. Pause, Step or scrub Path to compare the gold path, current loss and per-axis multipliers. Drag to orbit.";
+		case "transform":
+			return "Scrub Transform from the original unit cube to the matrix image. Tap a basis vector to highlight where it goes. The volume follows the absolute determinant. Drag to orbit.";
+		case "neighbors":
+			return "Choose the anchor by label. Compare Euclidean distance (shortest wins) and Cosine similarity (largest wins, arrows normalized). Drag to orbit. Gold marks the closest match, including ties.";
 		case "custom":
 			return lesson.notes;
 		case "embedding":
@@ -41,7 +51,7 @@ export async function buildLesson(
 	const result = await headless.runDemo(html, {
 		probe: lesson.kind === "custom" ? lesson.probe : template.probe,
 		settleMs: 350,
-		bundledWebGL: lesson.kind === "waves",
+		bundledWebGL: ["waves", "descent", "transform", "neighbors", "projection", "tensor"].includes(lesson.kind),
 	});
 	signal.throwIfAborted();
 	if (!result.ok || result.probeResult !== true) {
